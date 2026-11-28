@@ -116,18 +116,34 @@ const Diff = (() => {
        （請求項を1つ削って番号を繰り上げた文書で、【請求項２】どうしではなく、旧３の本文と新２の本文を組にするため）
      - 大きなまとまり（25万セル超）は、対角線の近く（帯）だけを調べる。さらに大きいものは上から順に
      same(i, j)：比較条件の上で同じ行かどうか（省略時は文字が同じかどうか） */
-  const SIM_MIN = 0.3, FULL_CELLS = 250000, BAND = 80, ALIGN_MAX = 20000;
+  /* WORK_MAX：似ている度合いを調べる手間の上限。
+     似ている度合い（2文字の組の重なり）を1組求めるのに、行の長さに比例した手間がかかる。
+     「調べるます目の数 × 行の長さ」がこれを超えるときは、上から順に対応させる（安い方法）に切り替える。
+     4回目のレビューで、違う行が多いファイル（3万行のログで 25,490 行が変更）だと、
+     ここだけで 16 秒ブラウザが止まっていた（R08・R10 が報告） */
+  const SIM_MIN = 0.3, FULL_CELLS = 250000, BAND = 80, ALIGN_MAX = 20000, WORK_MAX = 2e7;
+  /* 1回の比較の中で、似ている度合いを調べるのに使ってよい手間の合計。
+     小さな変更のまとまりでも、数が多いと積み上がる（3万行のログで 360 個のまとまり＝16 秒かかっていた）。
+     使い切ったあとのまとまりは、上から順に対応させる（表示は少し粗くなるが、画面が止まるよりよい） */
+  let alignBudget = WORK_MAX;
   function align(dl, il, A, B, same) {
     const n = dl.length, m = il.length;
     const idx = () => { const r = []; for (let i = 0; i < Math.max(n, m); i++) r.push([i < n ? i : -1, i < m ? i : -1]); return r; };
     if (!n || !m) return idx();
     if (n === 1 && m === 1) return [[0, 0]]; // 1行の置き換えは、似ていなくても左右に並べる
     if (n + m > ALIGN_MAX) return idx();
-    const ga = dl.map(i => bigrams(A[i])), gb = il.map(j => bigrams(B[j]));
     const la = dl.map(i => A[i].trim().length), lb = il.map(j => B[j].trim().length);
+    // 調べる手間の見積もり。多すぎるときは、似ている度合いを使わず、上から順に対応させる
+    const band0 = n * m > FULL_CELLS ? Math.max(BAND, Math.abs(n - m) + BAND) : Infinity;
+    const cellsUsed = band0 === Infinity ? n * m : n * Math.min(m, 2 * band0 + 1);
+    const avgLen = ((la.reduce((x, y) => x + Math.min(y, 400), 0) + lb.reduce((x, y) => x + Math.min(y, 400), 0)) / (n + m)) || 1;
+    const work = cellsUsed * avgLen;
+    if (work > alignBudget) { alignBudget = Math.min(0, alignBudget); return idx(); }
+    alignBudget -= work;
+    const ga = dl.map(i => bigrams(A[i])), gb = il.map(j => bigrams(B[j]));
     const sim = (i, j) => (same ? same(dl[i], il[j]) : A[dl[i]] === B[il[j]]) || (!la[i] && !lb[j]) ? 1 : dice(ga[i], gb[j]);
     const wt = (i, j) => 1 + Math.sqrt(Math.min(la[i], lb[j], 400));
-    const band = n * m > FULL_CELLS ? Math.max(BAND, Math.abs(n - m) + BAND) : Infinity;
+    const band = band0;
     const lo = new Int32Array(n + 1), hi = new Int32Array(n + 1), S = [];
     for (let i = 0; i <= n; i++) {
       const c = band === Infinity ? 0 : Math.round(i * m / n);
@@ -175,6 +191,7 @@ const Diff = (() => {
    */
   const WEAK_CHARS = 16, WEAK_LINES = 3;
   function buildRows(ops, A, B, opts = {}) {
+    alignBudget = WORK_MAX;   // 1回の比較ごとに、使える手間を戻す
     const rows = [], blocks = [];
     const same = opts.same || ((i, j) => A[i] === B[j]);
     let ai = 0, bi = 0, k = 0;

@@ -205,9 +205,9 @@ const Office = (() => {
         wBlock(d.documentElement, ls, { pageFields: true });
         const t = ls.filter(l => l.trim()), key = t.join('\n');
         if (!t.length || seen.has(key)) continue;
-        seen.add(key); lines.push(...t);
+        seen.add(key); for (const x of t) lines.push(x);   // 行数が多いシートでも、引数の数の上限に当たらないように
       }
-      if (lines.length) out.push('', `===== ${label} =====`, ...lines);
+      if (lines.length) { out.push('', `===== ${label} =====`); for (const x of lines) out.push(x); }
     }
     for (const extra of [['word/footnotes.xml', '脚注'], ['word/endnotes.xml', '文末脚注'], ['word/comments.xml', 'コメント']]) {
       const d = await xmlOf(zip, extra[0]); if (!d) continue;

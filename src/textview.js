@@ -850,7 +850,9 @@ const TV = (() => {
       }
       const stop = Math.min(R.length, j + ctx);
       const body = []; let dels = [], ins = [], ac = 0, bc = 0;
-      const flush = () => { body.push(...dels, ...ins); dels = []; ins = []; };
+      // 配列を push(...配列) で展開すると、要素が数万を超えたときに引数の数の上限に当たって失敗する
+      // （4回目のレビューで、12万行のファイルのパッチ出力が、通知もエラーもなく何も出なかった。R10 が報告）
+      const flush = () => { for (const x of dels) body.push(x); for (const x of ins) body.push(x); dels = []; ins = []; };
       for (let r = start; r < stop; r++) {
         const x = R[r];
         if (x.t === 'e') { flush(); body.push(lineA(' ', x.a)); ac++; bc++; }
@@ -858,7 +860,7 @@ const TV = (() => {
       }
       flush();
       const as = ac ? aBefore[start] + 1 : aBefore[start], bs = bc ? bBefore[start] + 1 : bBefore[start];
-      out.push(`@@ -${as},${ac} +${bs},${bc} @@\n`, ...body);
+      out.push(`@@ -${as},${ac} +${bs},${bc} @@\n`); for (const x of body) out.push(x);
       hunks++; i = stop;
     }
     if (!hunks) return null;
@@ -866,7 +868,11 @@ const TV = (() => {
   }
   function exportPatch() {
     if (!S[0] || !S[1]) return toast('左右にファイルを読み込んでください');
-    const p = unified(); if (!p) return toast('差分がないため出力するものはありません');
+    let p;
+    // 失敗したときに、何も起きないまま終わらせない（4回目のレビューで、12万行のファイルで
+    // 通知もエラーもなく、ダウンロードも始まらなかったと R10 が報告）
+    try { p = unified(); } catch (e) { console.error(e); return toast(`パッチを作れませんでした（${e && e.name || 'エラー'}）。ファイルが大きすぎる可能性があります`, true, 9000); }
+    if (!p) return toast('差分がないため出力するものはありません');
     // 両方が同じ日本語の文字コードなら、その文字コードで書き出す（元ファイルに当てられるように）
     const e0 = S[0].kind === 'text' ? S[0].enc : 'utf-8', e1 = S[1].kind === 'text' ? S[1].enc : 'utf-8';
     let enc = e0 === e1 && /^(shift_jis|euc-jp|iso-2022-jp)$/.test(e0) ? e0 : 'utf-8';
