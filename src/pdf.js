@@ -98,6 +98,23 @@ const PDF = (() => {
     }
     return out.join('\n');
   }
+  /* 文字情報のない PDF が「紙を取り込んだスキャン」か、「文字をアウトライン化した版下・図面（ベクター）」かを見分ける。
+     スキャンのページは、ページ全体に画像を1枚貼っただけなので、描画の命令がごく少ない。
+     ベクターの版下・図面は、線や文字の形を描く命令が何百もある。
+     4回目のレビューで、アウトライン化した版下を「スキャン」と判定し、ずれの許容 2px が入って
+     「目立った変更はありません」と出た（R12）。言い方も「スキャン」で誤解させていた（R12・R16） */
+  async function isScan(doc) {
+    try {
+      const pg = await doc.getPage(1), ops = await pg.getOperatorList();
+      const OPS = globalThis.pdfjsLib.OPS, fn = ops.fnArray;
+      let img = 0, draw = 0;
+      for (const f of fn) {
+        if (f === OPS.paintImageXObject || f === OPS.paintInlineImageXObject || f === OPS.paintImageMaskXObject) img++;
+        else if (f === OPS.fill || f === OPS.stroke || f === OPS.eoFill || f === OPS.fillStroke || f === OPS.closeFillStroke || f === OPS.constructPath) draw++;
+      }
+      return img > 0 && draw <= 8;   // 画像があり、図形をほとんど描いていない＝紙の取り込み
+    } catch (e) { console.warn('isScan', e); return true; }   // 分からないときは、安全側（スキャン扱い）に
+  }
   async function pages(doc) {
     const res = [];
     const ready = new Set(); // 描画の命令と部品（フォント・画像）がそろっているページ（下の exact の説明を参照）
@@ -139,5 +156,5 @@ const PDF = (() => {
     }
     return res;
   }
-  return { open, text, pages, lib };
+  return { open, isScan, text, pages, lib };
 })();

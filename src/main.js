@@ -35,8 +35,12 @@ const App = (() => {
       s.pdf = await PDF.open(b, undefined, s.name);
       s.pageCount = s.pdf.numPages;
       setText(s, await PDF.text(s.pdf, (i, n) => { $('#busyMsg').textContent = `PDFのテキストを抽出中… ${i} / ${n}`; }));
-      // 文字情報がない（スキャン画像だけの）PDFか
+      // 文字情報がない PDF か。そのうち「紙を取り込んだスキャン」なのか「アウトライン化した版下・図面」なのかも分ける
       s.noTextLayer = !s.lines.some(l => l.trim() && !/^===== ページ \d+ =====$/.test(l));
+      if (s.noTextLayer) {
+        s.paperScan = await PDF.isScan(s.pdf);
+        if (!s.paperScan) toast(`「${s.name}」は文字の情報がない PDF です（文字をアウトライン化した版下・図面のようです）。文字では比較できないため、「重ね合わせ」で見た目を比べてください`, true, 9000);
+      }
       s.getPages = async () => (s._pages || (s._pages = await PDF.pages(s.pdf)));
       return;
     }
@@ -47,6 +51,11 @@ const App = (() => {
       s.lines = []; s.orig = ''; s.eol = '\r\n';
       s.getPages = async () => (s._pages || (s._pages = await Pages.fromImage(b, sn)));
       await s.getPages();
+      /* 劣化のない形式（PNG・BMP・GIF・WebP）は、画面の取り込み・版下・書き出した図とみなし、ずれを許さずに比べる。
+         JPEG は、写真と紙の取り込みで使われる形式なので、ずれを 2px まで許す側にする。
+         （中身から見分けることも試したが、スキャンと書き出した図を安定して分けられなかった。
+           JPEG で書き出した図を厳しく比べたいときは、ずれの許容を 0 にする。その案内を重ね合わせの結果に出す） */
+      s.paperScan = /jpeg/.test(sn);
       return;
     }
     if (sn === 'zip') {
@@ -191,6 +200,9 @@ const App = (() => {
     autoTab();
   }
   const visualOnly = s => !!(s && (s.kind === 'image' || s.noTextLayer));
+  /* 「紙を取り込んだもの」か（重ね合わせで、ずれの許容と2段階のしきい値を使うかどうかの判断に使う）。
+     画面の取り込み・版下・ベクターの図面は、画素がぴったり合うので許容を入れてはいけない（要件 FR-OV-06） */
+  const paperScan = s => !!(s && s.paperScan);
   /* 文字情報のない画像・スキャンPDFが含まれていたら、重ね合わせ比較へ自動で切り替える */
   function autoTab() {
     if (!S[0] || !S[1] || app.tab !== 'text') return;
@@ -683,7 +695,7 @@ PDF・画像のページを重ねて、変わった部分を色分けします�
 <span class="muted">すべての処理はこのブラウザの中だけで行われ、ファイルが外部に送信されることはありません（ネットワーク接続なしで動作します）。</span>`
   });
 
-  Object.assign(app, { resetDrag: () => { dragDepth = 0; }, setMode, showSlots, setFull, loadFile, loadPair, newTextSide, afterEdit, openEditor, setTab, updateSlot, visualOnly });
+  Object.assign(app, { resetDrag: () => { dragDepth = 0; }, setMode, showSlots, setFull, loadFile, loadPair, newTextSide, afterEdit, openEditor, setTab, updateSlot, visualOnly, paperScan });
   return app;
 })();
 

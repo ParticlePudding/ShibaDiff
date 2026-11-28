@@ -7,7 +7,13 @@ const OV = (() => {
     align: new Map() // ページの組み合わせごとの位置合わせ量 "l:r" -> [dx, dy]
   };
   /* スキャン画像（画像ファイル・文字情報のないPDF）を含むか */
-  const scanMode = () => [0, 1].some(i => App.visualOnly(S[i]));
+  /* 「紙を取り込んだもの」が含まれるか。ずれの許容（2px）・2段階のしきい値・自動の位置合わせは、これが真のときだけ。
+     v1.5.14 までは「画像ファイルか、文字のない PDF」を一律スキャン扱いにしていたため、
+     画面の取り込み・版下・ベクター図面でも 2px のずれを許してしまい、1px のずれ・小さな文字・色の違いを
+     見落としていた（4回目のレビューで R02・R07・R10・R12 が報告。要件 FR-OV-06 にも反していた） */
+  const scanMode = () => [0, 1].some(i => App.paperScan(S[i]));
+  // 見た目だけで比べる組か（文字で比べられない）。言葉の使い分けに使う
+  const visualPair = () => [0, 1].some(i => App.visualOnly(S[i]));
   const pairKey = () => `${st.l}:${st.r}`;
   function showOffset() { $('#ovDx').value = st.dx; $('#ovDy').value = st.dy; $('#ovRot').value = st.ang; }
   const pages = async side => (S[side] ? S[side].getPages() : null);
@@ -151,7 +157,14 @@ const OV = (() => {
       cm = new Uint8Array(W * H);
       // 色のしきい値は、明るさのしきい値の 0.6 倍（既定で 36）。同じにすると、紫 (165,77,202) → えんじ (171,62,103) のように、
       // 明るさが近く色あいだけが変わった図形を、既定の感度で見落とす
-      const da = ca.d, db = cb.d, T = Math.max(24, thr * 0.6), T2 = T * T * 9;
+      /* 色の違いのしきい値。T は「1色あたりの平均の差」に当たり、T を超えた画素を「色が変わった」とする。
+       素材で3段階に分ける（4回目のレビューで、写真の色味・ブランドカラー #E60012→#D7000F・
+       ボタンの地色 ΔG=7 が、感度を最大にしても出なかった。R07・R11・R12・R15 が報告）：
+       - 紙を取り込んだもの：地色のムラを拾わないよう 24 を下限に（これまでどおり）
+       - 画素がぴったり合うもの（同じ大きさ・ずれ0・写真でない）：違いはすべて本物なので 3 まで下げる
+       - それ以外（写真、大きさの違うもの）：6 を下限に */
+    const exact = !scan && !o.dx && !o.dy && !o.ang && cl.width === cr.width && cl.height === cr.height && !photoPair(cl, cr);
+    const da = ca.d, db = cb.d, T = Math.max(scan ? 24 : exact ? 3 : 6, thr * (scan ? 0.6 : exact ? 0.05 : 0.18)), T2 = T * T * 9;
       const cdist = (p, i, q, k) => { const dr = p[i] - q[k], dg = p[i + 1] - q[k + 1], dbb = p[i + 2] - q[k + 2]; return dr * dr * 2 + dg * dg * 4 + dbb * dbb * 3; };
       const near = (p, i, q, x, y) => {
         for (let yy = Math.max(0, y - rad); yy <= Math.min(H - 1, y + rad); yy++) for (let xx = Math.max(0, x - rad); xx <= Math.min(W - 1, x + rad); xx++) if (cdist(p, i, q, (yy * W + xx) * 4) <= T2) return true;
@@ -192,7 +205,11 @@ const OV = (() => {
     // regions: connected components of changed cells (with 1-cell dilation)
     const mark = new Uint8Array(gw * gh);
     // ます目の画素数の下限も解像度に合わせて換算する（軽量で小さな文字の変更を落とさないように）
-    const cellMin = Math.max(2, Math.round(3 * o.resF)), regMin = Math.max(4, Math.round(8 * o.resF));
+    /* 写真どうしは、JPEG の圧縮で小さな塊ができる。色の違いを拾えるようにしきい値を下げた分、
+       採用する最小の大きさを上げて、保存し直しただけの写真で「1箇所」と騒がないようにする
+       （4回目のレビューで、R11 は「騒がないのが助かる」、R12 は「色の変更を見落とす」と、両方を求めていた） */
+    const photo = !scan && photoPair(cl, cr);
+    const cellMin = Math.max(2, Math.round(3 * o.resF)), regMin = Math.max(4, Math.round(8 * o.resF)) * (photo ? 12 : 1);
     for (let i = 0; i < grid.length; i++) if (grid[i] >= cellMin) mark[i] = 1;
     const seen = new Uint8Array(gw * gh), regions = [];
     for (let i = 0; i < mark.length; i++) {
@@ -396,18 +413,30 @@ const OV = (() => {
     });
   }
   const pctText = p => p < 0.01 ? '0.01%未満' : (p >= 100 ? '100' : p >= 10 ? p.toFixed(1) : p.toFixed(2)) + '%';
+  /* 左右のページの大きさが大きく違うときの注意。同じ幅に縮めて重ねるので、中身の倍率がずれて全面が差になる
+     （4回目のレビューで R12 が、トンボ付き 230×317mm と仕上がり 210×297mm で全面が差になると報告） */
+  const mm = pt => Math.round(pt * 25.4 / 72);
+  function sizeNote(a, b) {
+    if (!a || !b || !a.w || !b.w) return '';
+    const ra = a.w / a.h, rb = b.w / b.h;
+    if (Math.abs(a.w - b.w) < a.w * 0.02 && Math.abs(a.h - b.h) < a.h * 0.02) return '';
+    return `左右でページの大きさが違います（左 ${mm(a.w)}×${mm(a.h)}mm ／ 右 ${mm(b.w)}×${mm(b.h)}mm）。`
+      + `同じ幅にそろえて重ねるため、${Math.abs(ra - rb) > 0.02 ? '縦横の比も違い、' : ''}中身の大きさがずれて差が多く出ます`;
+  }
   function resultHtml(res, autoMsg) {
     const pct = res.ink ? Math.min(100, res.changed / res.ink * 100) : 0;
     // 見落としやすい場合の注意：スキャンは、ずれを許す分だけ小さな文字の違いを拾えない。Word・Excel などは元の見た目ではない
     const notes = [];
-    if (res.scan) notes.push('スキャンの比較では、小さな文字1字の違い（数字の 8 と 9 など）に枠が付かないことがあります。大事な数字は「並べて表示」「点滅」でも確かめてください');
+    if (res.scan) notes.push('紙を取り込んだ画像の比較では、小さな文字1字の違い（数字の 8 と 9 など）に枠が付かないことがあります。大事な数字は「並べて表示」「点滅」でも確かめてください');
     const ex = [0, 1].filter(i => S[i] && !['pdf', 'image'].includes(S[i].kind));
     if (ex.length) notes.push(`${ex.map(i => i ? '右' : '左').join('・')}は、文書から取り出した文字を並べた画像です（元の見た目ではありません）。中身の違いはテキスト比較で確かめてください`);
     if (res.W && res.cw && res.ch && ((res.aw > res.ah * 1.15 && res.ch > res.cw * 1.15) || (res.ah > res.aw * 1.15 && res.cw > res.ch * 1.15))) notes.unshift('左右でページの向き（縦・横）が違います。90°回った文書は、重ね合わせでは合わせられません（向きをそろえた文書で比べてください）');
+    // ページの大きさが違うと、同じ幅に縮めて重ねるので中身の倍率がずれ、全面が差になる（トンボ付き↔仕上がりなど）
+    else if (res.sizeNote) notes.unshift(res.sizeNote);
     autoMsg += notes.map(t => `<br><span class="muted" style="color:#8a5a00">※ ${t}</span>`).join('');
     return (res.regions.length
-      ? `<b style="color:#b42318">${res.regions.length} 箇所</b>の変更を検出<br><span class="muted">変化量: ${pct.toFixed(2)}%（文字・図の部分に対する割合）</span>`
-      : (res.changed ? `<b>目立った変更はありません</b><br><span class="muted">わずかな差 ${pct.toFixed(3)}%（位置ずれや描画の違い）</span>` : '<b style="color:#21752f">✓ 差異は見つかりませんでした</b>')) + autoMsg;
+      ? `<b style="color:#b42318">${res.regions.length} 箇所</b>の変更を検出<br><span class="muted">変化量: ${pctText(pct)}（文字・図の部分に対する割合）</span>`
+      : (res.changed ? `<b>目立った変更はありません</b><br><span class="muted">わずかな差 ${pctText(pct)}（位置ずれや描画の違い）</span>` : '<b style="color:#21752f">✓ 差異は見つかりませんでした</b>')) + autoMsg;
   }
 
   /* ---- 1組のページを描く（1ページ表示・全ページ表示で共通） ---- */
@@ -432,17 +461,17 @@ const OV = (() => {
       off = st.slots ? await autoAlign(cl, cr) : await withBusy('スキャン画像の位置を合わせています…', () => autoAlign(cl, cr));
       if (stale()) return null;
       st.align.set(key, off);
-      autoMsg = `<br><span class="muted">${S.every(s => s && s.kind === 'image') ? '画像' : 'スキャン画像'}のため自動で位置合わせしました（X ${off[0]} / Y ${off[1]}px${off[2] ? ` / 回転 ${off[2]}°` : ''}）</span>`;
-      // 画面キャプチャや書き出した図など、同じ大きさでぴったり重なる画像ファイルどうしは、紙のスキャンではない。
-      // スキャン用の比べ方（文字や線が「あるか・ないか」だけを見る）だと、文字の色を濃くした、のような変更を見落とすので、
-      // 濃さの違いも見る、ふつうの比べ方にする（diffImage の exactPair。ずれの許容はそのまま：書き出し直した図の 1px のずれは拾わない）
-      if (exactPair(cl, cr, off)) autoMsg = '<br><span class="muted">同じ大きさでぴったり重なる画像なので、色の濃さの違いも拾う比べ方にしています</span>';
+      const jpegOnly = S.every(s => s && s.kind === 'image') && S.some(s => /jpeg/.test(s.mime || ''));
+      autoMsg = `<br><span class="muted">${jpegOnly ? 'JPEG は写真や紙の取り込みに使う形式のため、ずれを許して' : '紙を取り込んだ画像のため、'}自動で位置合わせしました（X ${off[0]} / Y ${off[1]}px${off[2] ? ` / 回転 ${off[2]}°` : ''}）`
+        + `${jpegOnly ? '。画面から書き出した図なら、「ずれの許容」を 0 にすると小さな違いも拾えます' : ''}</span>`;
     }
+    if (!autoMsg && cl && cr && !scanMode() && visualPair()) autoMsg = '<br><span class="muted">ぴったり重なる画像として、ずれを許さずに比べています（位置がずれているときは「自動位置合わせ」を押してください）</span>';
     const [dx, dy, ang] = off;
     let res = null;
     if (cl && cr && (st.mode === 'diff' || (st.mode === 'side' && ($('#ovSideHl').checked || $('#ovBoxes').checked)))) {
       res = await diffImage(cl, cr, thrVal(), $('#ovFaint').checked, { dx, dy, ang, resF, tolF });
       if (stale()) return null;
+      res.sizeNote = sizeNote(pgL, pgR);
     }
     return { l, r, cl, cr, dx, dy, ang, res, autoMsg, scale, resF, both: !!(pl && pr) };
   }
@@ -1145,7 +1174,10 @@ const OV = (() => {
     // 「1px程度のずれを無視」はスキャン画像のときだけ既定でON（CADやWordから作ったPDFでは小さな変更を見落とさないようOFF）
     $('#ovTolPx').value = scanMode() ? 2 : 0; $('#ovTolVal').textContent = $('#ovTolPx').value;
     // 紙のスキャン（文字のないPDF）は、紙の地色や印刷のムラを拾わないよう色の比較を既定でオフ。画像・文字のあるPDFはオン
-    $('#ovColor').checked = ![0, 1].some(i => S[i] && S[i].noTextLayer);
+    /* 色の検出の既定：紙を取り込んだスキャン PDF（地色のムラを拾いやすい）だけオフ。
+       画像ファイルは、写真の色味・版下の特色・朱書きなど、色の違いこそ見たい場面が多いのでオン
+       （4回目のレビューで R12・R15 が「色だけの変更を見つけられない」と報告） */
+    $('#ovColor').checked = ![0, 1].some(i => S[i] && S[i].noTextLayer && S[i].paperScan);
     $('#ovMatchInfo').innerHTML = ''; // 前のファイルの対応付けの結果を残さない
     if (App.tab === 'overlay') { update(); refreshMatch(); }
   }
