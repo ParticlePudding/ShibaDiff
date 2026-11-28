@@ -63,11 +63,12 @@ ${body}</body></html>`;
      戻り値：{scope: 押したボタンの値, …各項目の値}（キャンセルなら null） */
   async function options(kind, title, intro, fields, choices) {
     const saved = store.get('report:' + kind) || {};
-    const val = f => (saved[f.k] !== undefined && (f.type === 'check' || f.choices.some(c => c[0] === saved[f.k]))) ? saved[f.k] : f.def;
+    const val = f => (!f.note && saved[f.k] !== undefined && (f.type === 'check' || f.choices.some(c => c[0] === saved[f.k]))) ? saved[f.k] : f.def;
     const radios = fields.filter(f => f.type === 'radio'), checks = fields.filter(f => f.type === 'check');
     const html = `<div class="rep-intro">${intro}</div><div class="rep-opts">` +
       radios.map(f => `<div class="rep-row" role="radiogroup" aria-label="${esc(f.label)}"><span class="rep-lbl">${esc(f.label)}</span>` +
-        f.choices.map(([v, l]) => `<label><input type="radio" name="rep_${f.k}" data-k="${f.k}" value="${v}"${val(f) === v ? ' checked' : ''}>${esc(l)}</label>`).join('') + '</div>').join('') +
+        f.choices.map(([v, l]) => `<label><input type="radio" name="rep_${f.k}" data-k="${f.k}" value="${v}"${val(f) === v ? ' checked' : ''}>${esc(l)}</label>`).join('') +
+        (f.note ? `<div class="rep-note">※ ${esc(f.note)}</div>` : '') + '</div>').join('') +
       (checks.length ? `<div class="rep-row"><span class="rep-lbl">載せる内容</span><span class="rep-chk">` +
         checks.map(f => `<label><input type="checkbox" data-k="${f.k}"${val(f) ? ' checked' : ''}>${esc(f.label)}</label>`).join('') + '</span></div>' : '') + '</div>';
     const read = m => {

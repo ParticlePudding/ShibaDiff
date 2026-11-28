@@ -447,6 +447,7 @@ button:has(>.ic),summary:has(>.ic){display:inline-flex;align-items:center;justif
 /* レポートの出力設定 */
 .rep-intro{margin-bottom:10px;line-height:1.6}
 .rep-opts{display:flex;flex-direction:column;gap:8px;border:1px solid var(--line2);border-radius:6px;padding:10px 12px;background:#f8fafc}
+.rep-note{flex-basis:100%;color:#8a5a00;font-size:12px;margin:2px 0 0 1px;line-height:1.5}
 .rep-row{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center}
 .rep-lbl{font-weight:600;min-width:7em}
 .rep-row label{display:inline-flex;align-items:center;gap:4px}

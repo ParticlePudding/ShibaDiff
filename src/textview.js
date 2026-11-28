@@ -51,11 +51,14 @@ const TV = (() => {
   }
 
   // 比較用の行（表示の行と1対1。編集して中身が変わっているときは使わない）
-  const PAGE_SEP = /^===== ページ [0-9]+ =====$/;
+  /* 区切りの行の番号は、1ページ（1枚）増えただけで以降が全部ずれるので、比較のときは番号を落とす。
+     PowerPoint のスライドの区切りも同じにする（4回目のレビューで R11 が、1枚足しただけで
+     33箇所中18箇所が番号だけの差になったと報告） */
+  const PAGE_SEP = /^===== (ページ|スライド) [0-9]+ =====$/;
   function keysOf(side, lines) {
     const s = S[side]; if (!s || s.dirty) return null;
     if (s.cmpKeys && s.cmpKeys.length === lines.length) return s.cmpKeys;
-    if (s.kind === 'pdf') return s._sepKeys && s._sepKeys.src === lines ? s._sepKeys.keys : (s._sepKeys = { src: lines, keys: lines.map(l => PAGE_SEP.test(l) ? '===== ページ =====' : l) }).keys;
+    if (s.kind === 'pdf' || s.kind === 'pptx') return s._sepKeys && s._sepKeys.src === lines ? s._sepKeys.keys : (s._sepKeys = { src: lines, keys: lines.map(l => PAGE_SEP.test(l) ? l.replace(/ [0-9]+ / , ' ') : l) }).keys;
     return null;
   }
   function compare(keepPos = false) {
@@ -728,13 +731,13 @@ const TV = (() => {
     const A = L(0), B = L(1), o = Notes.all();
     const rows = st.blocks.map((b, i) => {
       const v = o[st.noteIds[i]] || {};
-      return { no: i + 1, kind: blockKind(b), left: lineRange(b.a0, b.a1), right: lineRange(b.b0, b.b1), before: A.slice(b.a0, b.a1).join('\n'), after: B.slice(b.b0, b.b1).join('\n'), st: v.st || '', text: v.text || '', by: v.by || '', at: v.at || 0 };
+      return { no: i + 1, blkIdx: i, kind: blockKind(b), left: lineRange(b.a0, b.a1), right: lineRange(b.b0, b.b1), before: A.slice(b.a0, b.a1).join('\n'), after: B.slice(b.b0, b.b1).join('\n'), st: v.st || '', text: v.text || '', by: v.by || '', at: v.at || 0 };
     });
     // 末尾の改行の有無の違いも、変更点の1つとして一覧の最後に載せる（差分の件数には数えない）
     const nn = noNLSide();
     if (nn >= 0) {
       const v = o[EOL_ID] || {};
-      rows.push({ no: '末尾', kind: '末尾の改行', left: nn === 0 ? '改行なし' : '改行あり', right: nn === 1 ? '改行なし' : '改行あり', before: '', after: '', st: v.st || '', text: v.text || '', by: v.by || '', at: v.at || 0 });
+      rows.push({ no: '末尾', blkIdx: -1, kind: '末尾の改行', left: nn === 0 ? '改行なし' : '改行あり', right: nn === 1 ? '改行なし' : '改行あり', before: '', after: '', st: v.st || '', text: v.text || '', by: v.by || '', at: v.at || 0 });
     }
     return rows;
   }
@@ -885,10 +888,21 @@ const TV = (() => {
       : !applicable ? `差分を UTF-8 で出力しました（差分の記録用です）。${/^utf-16/.test(e0) || /^utf-16/.test(e1) ? 'UTF-16 のファイルには' : '左右の文字コードが違うため、元のファイルには'}、そのままでは当てられません`
         : `パッチを出力しました（git形式・${Enc.NAMES[enc]}）。適用: ${S[0].rel ? 'フォルダの直下で ' : ''}git apply / patch -p1`, false, applicable ? undefined : 9000);
   }
+  /* レポートの大きさの見込み（MB）。1行あたり、左右の文字数＋タグの分をざっと見込む */
+  function estReportMB() {
+    const A = L(0), B = L(1), n = Math.max(A.length, B.length);
+    const sample = Math.min(n, 300); let len = 0;
+    for (let i = 0; i < sample; i++) len += (A[i] || '').length + (B[i] || '').length;
+    return (n * (len / Math.max(1, sample) + 120)) / 1e6;
+  }
+  const bigReport = () => estReportMB() > 8;
   async function exportReport() {
     if (!S[0] || !S[1]) return toast('左右にファイルを読み込んでください');
     const o = await Report.options('text', 'テキスト比較のレポート', '出力する内容を選んでください。',
-      [{ k: 'range', label: '載せる行', type: 'radio', def: 'view', choices: [['view', '画面と同じ（差分のみ表示の設定に従う）'], ['all', 'すべての行'], ['ctx', '差分と前後3行だけ']] },
+      [{ k: 'range', label: '載せる行', type: 'radio', def: bigReport() ? 'ctx' : 'view',
+        choices: [['view', '画面と同じ（差分のみ表示の設定に従う）'], ['all', 'すべての行'], ['ctx', '差分と前後3行だけ']],
+        // 行数が多いと、すべての行を載せたレポートは数十MBになり、開くのに何分もかかる（4回目のレビューで4人が報告）
+        note: bigReport() ? `行数が多いので「差分と前後3行だけ」を選んでいます（すべての行にすると、およそ ${fmtNum(Math.round(estReportMB()))}MB になります）` : '' },
         { k: 'layout', label: '並べ方', type: 'radio', def: 'side', choices: [['side', '左右に並べる'], ['unified', '一列（変更前→変更後の順）']] },
         { k: 'files', label: 'ファイル情報（SHA-256）', type: 'check', def: true },
         { k: 'cond', label: '比較条件と凡例', type: 'check', def: true },
@@ -971,11 +985,31 @@ tr.fold td{background:#eef3fb;color:#4c6a96;text-align:center;font-family:sans-s
     const nrows = o.notes ? noteRows() : [];
     const nst = { ok: '<span class="ok">確認済</span>', ask: '<span class="ask">要確認</span>', '': '<span class="none">未確認</span>' };
     // 長いまとまりは先頭の6行まで（1行は200文字まで）。省いたときは、残りの行数を示す（下の「比較結果」には全部載る）
-    const cut = t => { const ls = t.split('\n'), n = ls.length; return ls.slice(0, 6).map(l => esc(l.length > 200 ? l.slice(0, 200) + '…' : l)).join('<br>') + (n > 6 ? `<br><span style="color:#777">…（ほか ${n - 6} 行）</span>` : ''); };
+    /* 一覧の変更前・変更後。
+       - 「違う行」を優先して載せる（先頭から6行だと、番号ずれの行ばかりで肝心の変更が落ちていた。R06 が報告）
+       - 文字単位の印（取り消し線・下線）を付ける（一覧だけ印がなく、番号ずれと中身の変更が見分けられなかった。
+         R01・R09・R13 が報告）
+       - 空白だけ・見えない文字だけの違いは、記号と文字コードで見せる */
+    const cutRows = (x, side) => {
+      const rs = st.rows.filter(r => r.blk === x.blkIdx);
+      if (!rs.length) return esc(side ? x.after : x.before);
+      const chg = rs.filter(r => r.t !== 'e'), use = (chg.length ? chg : rs);
+      const show = use.slice(0, 6), rest = use.length - show.length;
+      const one = r => {
+        const li = side ? r.b : r.a; if (li < 0) return '';
+        const line = L(side)[li];
+        const txt = r.t === 'c' ? inlineHtml(r, side) : (looksSame(L(0)[r.a] || '', L(1)[r.b] || '') ? oddHtml(line) : esc(line));
+        return (line.length > 200 ? txt.slice(0, 2000) + '…' : txt);
+      };
+      const body = show.map(one).filter(t => t !== '').join('<br>');
+      return body + (rest > 0 ? `<br><span style="color:#777">…（ほか ${rest} 行）</span>` : '');
+    };
     const nOk = nrows.filter(x => x.st === 'ok').length, nAsk = nrows.filter(x => x.st === 'ask').length;
-    const noteTable = !nrows.length ? '' : `<h2>変更点の一覧</h2><div class="meta">確認済 ${nOk}・要確認 ${nAsk}・未確認 ${nrows.length - nOk - nAsk}（全 ${nrows.length} 箇所）</div>` +
+    // 「全 n 箇所」は本文の差分の件数と合わせる。末尾の改行は差分に数えないので、別に書く
+    const nEol = nrows.some(x => x.no === '末尾');
+    const noteTable = !nrows.length ? '' : `<h2>変更点の一覧</h2><div class="meta">確認済 ${nOk}・要確認 ${nAsk}・未確認 ${nrows.length - nOk - nAsk}（全 ${st.blocks.length} 箇所${nEol ? ' ＋ 末尾の改行' : ''}）</div>` +
       `<table class="nt"><colgroup><col style="width:42px"><col style="width:64px"><col style="width:110px"><col><col><col style="width:62px"><col style="width:24%"></colgroup><thead><tr><th>番号</th><th>種類</th><th>行（左・右）</th><th>変更前（左）</th><th>変更後（右）</th><th>確認</th><th>コメント</th></tr></thead><tbody>` +
-      nrows.map(x => `<tr><td>#${x.no}</td><td>${x.kind}</td><td>${x.left}<br>${x.right}</td><td class="b">${cut(x.before)}</td><td class="a">${cut(x.after)}</td><td>${nst[x.st]}</td><td>${esc(x.text).replace(/\n/g, '<br>')}${x.text && (x.by || x.at) ? `<div class="by">${esc(x.by)}${x.by ? '・' : ''}${x.at ? fmtDate(x.at) : ''}</div>` : ''}</td></tr>`).join('') + '</tbody></table><h2>比較結果</h2>';
+      nrows.map(x => `<tr><td>#${x.no}</td><td>${x.kind}</td><td>${x.left}<br>${x.right}</td><td class="b">${cutRows(x, 0)}</td><td class="a">${cutRows(x, 1)}</td><td>${nst[x.st]}</td><td>${esc(x.text).replace(/\n/g, '<br>')}${x.text && (x.by || x.at) ? `<div class="by">${esc(x.by)}${x.by ? '・' : ''}${x.at ? fmtDate(x.at) : ''}</div>` : ''}</td></tr>`).join('') + '</tbody></table><h2>比較結果</h2>';
     const html = `<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>比較レポート - ${esc(S[0].name)} / ${esc(S[1].name)}</title><style>${css}</style></head><body>
 <h1>比較レポート</h1>
 <div class="meta">作成日時: ${fmtDate(Date.now())}　<b>差分 ${st.blocks.length} 箇所</b>（変更 ${cl} 行・左のみ ${dl} 行・右のみ ${il} 行）${noNLSide() >= 0 ? `　<b style="color:#b45309">末尾の改行の有無も異なります（${noNLSide() ? '右' : '左'}は改行なしで終わる）</b>` : ''}${extra.map(t => `<br>※ ${esc(t)}`).join('')}${o.cond ? `${extra.length ? '<br>' : '　'}比較条件: ${esc(cond)}<br>
