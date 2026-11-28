@@ -85,6 +85,14 @@ function modal({ title, html, buttons = [{ label: '閉じる', value: null }], o
     h3.id = 'dlgTitle'; dlg.setAttribute('aria-labelledby', 'dlgTitle');
     head();
     bodyEl.innerHTML = html;
+    /* 本文が画面に収まらないときは、本文自体にフォーカスを当てられるようにする。
+       そうしないと、キーボードだけの人は本文を送れず、後半が読めない（Space を押すとボタンが押されて閉じてしまう）。
+       4回目のレビューで R17 が「ヘルプの後半が読めない」と報告 */
+    requestAnimationFrame(() => {
+      const long = bodyEl.scrollHeight > bodyEl.clientHeight + 2;
+      if (long) { bodyEl.tabIndex = 0; bodyEl.setAttribute('role', 'group'); bodyEl.setAttribute('aria-label', '本文（↑↓・PageUp・PageDown で送れます）'); }
+      else { bodyEl.removeAttribute('tabindex'); bodyEl.removeAttribute('role'); bodyEl.removeAttribute('aria-label'); }
+    });
     foot.innerHTML = '';
     let closed = false, saved = null;
     const me = {
@@ -139,7 +147,11 @@ function modal({ title, html, buttons = [{ label: '閉じる', value: null }], o
     // 中身の初期化で例外が出たら、開いたままにせず閉じる（閉じられないダイアログが modalStack に残らないように）
     try { if (onOpen) onOpen(m, close); } catch (e) { console.error(e); close(null); return; }
     if (!dlg.contains(document.activeElement)) {
-      const first = $('textarea,input:not([type=checkbox]),select', bodyEl) || $('button.primary', foot) || focusables()[0];
+      /* 取り消しのきかない操作（閉じる・消す・捨てる）の確認では、安全な側（キャンセル）にフォーカスを置く。
+         主ボタンに当てると、Enter を続けて押しただけで消えてしまう（4回目のレビューで R17 が報告） */
+      const risky = /閉じる|消え|破棄|捨て|削除/.test(String(title) + bodyEl.textContent);
+      const safe = risky ? $$('button', foot).find(b => !b.classList.contains('primary')) : null;
+      const first = $('textarea,input:not([type=checkbox]),select', bodyEl) || safe || $('button.primary', foot) || focusables()[0];
       if (first) first.focus();
     }
   });

@@ -785,6 +785,11 @@ const OV = (() => {
   const endPan = () => { if (pan && pan.moved) st.panAt = Date.now(); pan = null; view.classList.remove('panning'); };
   view.addEventListener('pointerup', endPan); view.addEventListener('pointercancel', endPan);
 
+  /* いま何番目の変更箇所にいるかを、読み上げにも伝える（見た目は枠が太くなるだけだった。4回目のレビューで R17 が報告） */
+  function sayRegion(v) {
+    const n = v && v.regions ? v.regions.length : 0;
+    if (n && v.regIdx >= 0) $('#busyLive').textContent = `変更箇所 ${v.regIdx + 1} / ${n}`;
+  }
   function gotoRegion(d) {
     const v = st.cur;
     if ((st.mode !== 'diff' && st.mode !== 'side') || !v || !v.regions.length) return toast('このページに変更箇所はありません');
@@ -799,6 +804,7 @@ const OV = (() => {
   // 変更箇所を選ぶ（枠を太くし、右のパネルの入力欄をその箇所にする）。scroll なら表示位置も合わせる
   function selectRegion(v, i, scroll) {
     v.regIdx = i; if (v === st.cur) st.regIdx = i;
+    sayRegion(v);
     drawBoxes(v);
     if (v !== st.cur && st.slots) { const s = st.slots.find(q => q.v === v); if (s) markCurrent(s); }
     renderOvNotes();

@@ -562,6 +562,8 @@ const App = (() => {
       bar.scrollLeft += e.deltaY; e.preventDefault();
     }, { passive: false });
     new ResizeObserver(sync).observe(bar);
+    // キーボードで送ったとき、フォーカスした部品が画面の外にいると見えない（4回目のレビューで R17 が報告）
+    bar.addEventListener('focusin', e => { if (e.target.scrollIntoView) e.target.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
   });
   // 記号だけのボタン（文字のないボタン）に、読み上げ用の名前を付ける。文字のあるボタンには付けない：
   // 見えている文字がそのまま名前になる。title の長い説明で上書きすると、見えている名前と読み上げの名前が食い違う（WCAG 2.5.3）
@@ -572,6 +574,7 @@ const App = (() => {
     // （消えてはいない。もう一度入れ替えると戻る）
     const had = S[0] && S[1] ? Object.keys(Notes.all()).length : 0;
     S = [S[1], S[0]]; TV.resetHistory(); updateSlot(0); updateSlot(1);
+    $('#busyLive').textContent = `左右を入れ替えました（左 ${S[0] ? S[0].name : 'なし'} ／ 右 ${S[1] ? S[1].name : 'なし'}）`;
     TV.invalidate(); PageMatch.invalidate(); PV.invalidate(0); PV.invalidate(1); OV.invalidate();
     if (had) toast(`左右を入れ替えました。変更点のコメント ${had} 件は、入れ替える前の左右の組に付いているため表示されません（もう一度入れ替えると戻ります）`, false, 7000);
   };

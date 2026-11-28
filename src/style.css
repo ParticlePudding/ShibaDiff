@@ -318,6 +318,18 @@ svg .selbox{fill:none;stroke:#1f6feb;stroke-dasharray:4 3;stroke-width:1}
   #hdrFiles .hf{max-width:170px}
   #tabs button{padding:8px 11px 9px}
 }
+/* 900px 付近では、ヘッダのファイル欄のチップ2つ・戻るボタン・右のボタン4つが収まらず、重なって描かれていた
+   （4回目のレビューで R18 が、768×1024 で「ファイル欄の開閉」と「全画面」が重なり、
+     2回目のタップで全画面になってしまうと報告）。縮んでも重ならないようにする */
+@media (max-width:900px){
+  #top{gap:8px;padding:0 8px}
+  #hdrFiles{flex:1 1 0;min-width:0;overflow:hidden}
+  #hdrFiles .hf{min-width:0;max-width:none;flex:1 1 0;padding:3px 5px;gap:3px}
+  #hdrFiles .hf .badge{padding:0 4px}
+  #top .right{flex:none;gap:2px}
+  #top .right button{padding:3px 5px}
+  #btnClear{display:none}
+}
 @media (max-width:760px){
   body{font-size:13px}
   #top{height:42px;gap:6px;padding:0 6px}
