@@ -209,7 +209,7 @@ const OV = (() => {
        採用する最小の大きさを上げて、保存し直しただけの写真で「1箇所」と騒がないようにする
        （4回目のレビューで、R11 は「騒がないのが助かる」、R12 は「色の変更を見落とす」と、両方を求めていた） */
     const photo = !scan && photoPair(cl, cr);
-    const cellMin = Math.max(2, Math.round(3 * o.resF)), regMin = Math.max(4, Math.round(8 * o.resF)) * (photo ? 12 : 1);
+    const cellMin = Math.max(2, Math.round(3 * o.resF)), regMin = Math.max(4, Math.round(8 * o.resF)) * (photo ? 4 : 1);
     for (let i = 0; i < grid.length; i++) if (grid[i] >= cellMin) mark[i] = 1;
     const seen = new Uint8Array(gw * gh), regions = [];
     for (let i = 0; i < mark.length; i++) {
@@ -322,7 +322,7 @@ const OV = (() => {
     const [w, h] = dims(el);
     const vw = view.clientWidth - 30, vh = view.clientHeight - 30 - (st.slots ? 24 : 0);
     if (st.zoom === 'fit') return half ? Math.max(150, (view.clientWidth - 50) / 2) : Math.max(200, vw);
-    if (st.zoom === 'fith') return Math.max(100, vh) * w / h;
+    if (st.zoom === 'fith') return Math.max(100, vh) * w / h;   // 縦に合わせる：高さは左右とも同じになる
     return w * (+st.zoom) * (96 / 72) / scaleOf(el);
   }
   function placeCanvas(el, half = false) {
@@ -489,7 +489,17 @@ const OV = (() => {
     const W2 = Math.max(cl.width, cr.width + Math.max(0, dx)), H2 = Math.max(cl.height, cr.height + Math.max(0, dy));
     if (st.mode === 'side') {
       const pair = document.createElement('div'); pair.className = 'pair';
-      const canvases = [0, 1].map(() => { const x = mkCanvas(W2, H2, d.scale); placeCanvas(x, true); pair.appendChild(x); return x; });
+      /* 左右をそれぞれの枠に入れ、横のスクロールを連動させる。
+         1本の帯にしていたため、拡大すると「左の右半分」と「右の左半分」が並び、別の場所を見比べてしまっていた
+         （4回目のレビューで R12・R13 が報告） */
+      const cols = [0, 1].map(() => { const c = document.createElement('div'); c.className = 'pcol'; pair.appendChild(c); return c; });
+      const canvases = [0, 1].map(i => { const x = mkCanvas(W2, H2, d.scale); placeCanvas(x, true); cols[i].appendChild(x); return x; });
+      let syncing = false;
+      cols.forEach((c, i) => c.addEventListener('scroll', () => {
+        if (syncing) return; syncing = true;
+        cols[1 - i].scrollLeft = c.scrollLeft;
+        requestAnimationFrame(() => { syncing = false; });
+      }, { passive: true }));
       v.side = { canvases, res: d.res }; v.regions = d.res ? d.res.regions : []; v.out = canvases[0]; v.el = pair;
       v.noteIds = d.res ? v.regions.map(g => Notes.ovId(d.l, d.r, g, d.res.W, d.res.H)) : [];
       canvases.forEach(cv => cv.addEventListener('click', e => pickRegion(v, cv, e)));
