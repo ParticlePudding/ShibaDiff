@@ -229,15 +229,36 @@ const Diff = (() => {
   const DIG = /[0-9０-９]/;
   // 数字のまとまり（3桁区切りのカンマは、後ろがちょうど3桁のときだけ数字の一部とみなす。CSVの区切りと区別するため）
   // 符号は、直前が英数字でないときだけ数字の一部とみなす（2026-11-26 や ABC-123 のハイフンを負号と誤認しない）
-  const NUM_RE = /(?:(?<![0-9０-９A-Za-zＡ-Ｚａ-ｚ])[-+−])?(?:[0-9０-９]{1,3}(?:[,，][0-9０-９]{3})+(?![0-9０-９])|[0-9０-９]+)(?:[.．][0-9０-９]+)?/gu;
-  // CSV では、カンマは区切りなので3桁区切りとみなさない（S12,300,156 を 12,300,156 と読まない）
-  const NUM_RE_CSV = /(?:(?<![0-9０-９A-Za-zＡ-Ｚａ-ｚ])[-+−])?[0-9０-９]+(?:[.．][0-9０-９]+)?/gu;
-  function numberSpans(arr, csv) {
-    const s = arr.join(''), out = []; let cp = 0, last = 0;
-    for (const m of s.matchAll(csv ? NUM_RE_CSV : NUM_RE)) {
-      cp += Array.from(s.slice(last, m.index)).length; last = m.index;
-      const len = Array.from(m[0]).length; out.push({ st: cp, en: cp + len, text: m[0] });
+  // △ ▲ ▽ ▼ は、会計・金融の書類で負の数を表す（△1,000 ＝ −1,000）ので、符号として読む
+  const SIGN = '(?:(?<![0-9０-９A-Za-zＡ-Ｚａ-ｚ])[-+−]|[△▲▽▼])?';
+  const NUM_RE = new RegExp(SIGN + '(?:[0-9０-９]{1,3}(?:[,，][0-9０-９]{3})+(?![0-9０-９])|[0-9０-９]+)(?:[.．][0-9０-９]+)?', 'gu');
+  // CSV では、カンマは区切りなので3桁区切りとみなさない（S12,300,156 を 12,300,156 と読まない）。
+  // ただし引用符の中は1つの項目なので、そこだけは3桁区切りとして読む（"1,137,400" を 1,137 と 400 に割らない）
+  const NUM_RE_CSV = new RegExp(SIGN + '[0-9０-９]+(?:[.．][0-9０-９]+)?', 'gu');
+  /* CSV の行を、引用符の外と中の区間に分ける。返り値：[{ from, to, quoted }]（文字の位置は UTF-16 の添字） */
+  function csvParts(s) {
+    const out = []; let st = 0, q = false;
+    for (let i = 0; i < s.length; i++) {
+      if (s[i] !== '"') continue;
+      if (q && s[i + 1] === '"') { i++; continue; }   // "" は項目の中の引用符
+      out.push({ from: st, to: i + (q ? 1 : 0), quoted: q }); st = i + (q ? 1 : 0); q = !q;
     }
+    out.push({ from: st, to: s.length, quoted: q });
+    return out.filter(p => p.to > p.from);
+  }
+  function numberSpans(arr, csv) {
+    const s = arr.join(''), out = [];
+    // UTF-16 の添字 → コードポイントの添字（絵文字などで2つ分になる文字があるため）
+    const cpAt = i => Array.from(s.slice(0, i)).length;
+    const scan = (from, to, re) => {
+      for (const m of s.slice(from, to).matchAll(re)) {
+        const st = cpAt(from + m.index);
+        out.push({ st, en: st + Array.from(m[0]).length, text: m[0] });
+      }
+    };
+    if (csv) for (const p of csvParts(s)) scan(p.from, p.to, p.quoted ? NUM_RE : NUM_RE_CSV);
+    else scan(0, s.length, NUM_RE);
+    out.sort((x, y) => x.st - y.st);
     return out;
   }
   // 変わった範囲が数字にかかっていたら、数字全体（1,200 など）まで広げる
@@ -334,8 +355,20 @@ const Diff = (() => {
   /* 数字の変化（差額・増減率）。変わった範囲にかかる数字どうしを順に対応付ける */
   // 量ではない数字（日付・時刻・番号）には差を付けない。％の値は「ポイント」で示す
   const DATE_NEAR = /[年月日時分秒曜\/:：／]/;
+  /* その数字が、Excel から取り出した数式（「値 ‹=数式›」の形）の中にあるか。
+     数式の中の数字（=ROUNDDOWN(G67*0.05,0) の 0.05 や、=SUMIF(A$2:A$492,…) の 492）に増減を出すと、
+     式そのものが書き換わったように見える（4回目のレビューで R04・R06・R09 が報告） */
+  function inFormula(arr, n) {
+    for (let i = n.st - 1; i >= 0; i--) { if (arr[i] === '›') return false; if (arr[i] === '‹') return true; }
+    return false;
+  }
   function kindOf(arr, n) {
     if (arr[0] === '=' && arr.slice(0, 5).join('') === '=====') return 'skip';           // 「===== ページ 3 =====」などの区切り
+    if (inFormula(arr, n)) return 'skip';                                                 // 数式の中（‹=…›）
+    // 桁の多い整数で、区切りも小数点もないもの：JAN コード・口座番号・伝票番号など、量ではない番号
+    if (/^[0-9０-９]{7,}$/.test(n.text)) return 'skip';
+    // 行頭の「4.8」「5.」：節番号・手順番号（前に文字がなく、後ろが空白か「.」のとき）
+    if (/^[\s　]*$/.test(arr.slice(0, n.st).join('')) && (/^[\s　]/.test(arr.slice(n.en).join('')) || /^[.．][\s　]/.test(arr.slice(n.en).join('')))) return 'skip';
     const b = arr[n.st - 1] || '', b2 = arr[n.st - 2] || '', a = arr[n.en] || '', a2 = arr[n.en + 1] || '';
     // 「年1.475％」のように後ろが ％ なら、前に「年」があっても日付ではなく割合
     if (/[%％]/.test(a) && !/[\/:：／]/.test(b)) return 'pct';
@@ -363,9 +396,10 @@ const Diff = (() => {
     if (/[%％]/.test(a)) return 'pct';
     return 'num';
   }
-  function numbersIn(arr, ranges, csv) {
-    return numberSpans(arr, csv).filter(n => ranges.some(([a, b]) => a < n.en && b > n.st)).map(n => {
-      const t = n.text.normalize('NFKC').replace(/[,，]/g, '').replace('−', '-');
+  function numbersIn(arr, ranges, csv) { return numbersWhere(arr, csv, n => ranges.some(([a, b]) => a < n.en && b > n.st)); }
+  function numbersWhere(arr, csv, keep) {
+    return numberSpans(arr, csv).filter(keep).map(n => {
+      const t = n.text.normalize('NFKC').replace(/[,，]/g, '').replace('−', '-').replace(/^[△▲▽▼]/, '-');
       return { st: n.st, en: n.en, v: parseFloat(t), t, dec: (t.split('.')[1] || '').length, kind: kindOf(arr, n) };
     }).filter(n => isFinite(n.v));
   }
@@ -380,14 +414,51 @@ const Diff = (() => {
     const s = (b < 0n ? -b : b).toString().padStart(dec + 1, '0'), i = s.slice(0, s.length - dec);
     return i.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (dec ? '.' + s.slice(-dec) : '');
   }
+  /* 左右の数字を組にする。
+     表の行（タブ区切り。Excel・TSV）で、左右のセルの数が同じときは「同じセルの中の、同じ順番の数字」どうしを組にする。
+     そうしないと、旧の税込と新の税抜がたまたま同じ値だったときに列が1つずれて組まれ、
+     別の列どうしを引き算した札が出る（4回目のレビューで R16 が報告。R15 の XML の属性の並べ替えも同じ）。
+     タブのない行は、これまでどおり出てきた順に組にする */
+  // 行をタブで区切ったセルの範囲 [from, to) の一覧
+  function cellSpans(arr) {
+    const out = []; let st = 0;
+    for (let i = 0; i < arr.length; i++) if (arr[i] === '\t') { out.push([st, i]); st = i + 1; }
+    out.push([st, arr.length]);
+    return out;
+  }
+  /* 表の行（タブ区切り。Excel・TSV）で、左右のセルの数が同じときは、**セルごとに**数字を組にする。
+     行全体で「出てきた順」に組にすると、旧の税込と新の税抜がたまたま同じ値だったときに列が1つずれて組まれ、
+     別の列どうしを引き算した札が出る（4回目のレビューで R16 が報告。R15 の XML の属性の並べ替えも同じ）。
+     返り値：[[左の数, 右の数], …]。組にできないときは null */
+  function pairByCell(A, B, csv) {
+    if (!A.includes('\t') || !B.includes('\t')) return null;
+    const sa = cellSpans(A), sb = cellSpans(B);
+    if (sa.length !== sb.length) return null;
+    const out = [];
+    for (let i = 0; i < sa.length; i++) {
+      const [a0, a1] = sa[i], [b0, b1] = sb[i];
+      if (A.slice(a0, a1).join('') === B.slice(b0, b1).join('')) continue;   // 変わっていないセル
+      const na = numbersWhere(A, csv, n => n.st >= a0 && n.en <= a1), nb = numbersWhere(B, csv, n => n.st >= b0 && n.en <= b1);
+      if (na.length !== nb.length) continue;                                  // 数字の個数が違うセルは組にしない
+      na.forEach((o, k) => out.push([o, nb[k]]));
+    }
+    return out;
+  }
+  // 数字のすぐ後ろの文字（単位）。「1か月」→「2週間」のように単位が変わったものは、差を出しても意味がない
+  const unitAfter = (arr, n) => arr.slice(n.en, n.en + 3).join('').replace(/[\s　].*$/, '').replace(/[)）,，。、].*$/, '');
   function numberDeltas(cd) {
-    const na = numbersIn(cd.A, cd.a, cd.csv), nb = numbersIn(cd.B, cd.b, cd.csv);
+    let pairs = pairByCell(cd.A, cd.B, cd.csv);
+    if (!pairs) {
+      const na = numbersIn(cd.A, cd.a, cd.csv), nb = numbersIn(cd.B, cd.b, cd.csv);
+      if (na.length !== nb.length) return [];
+      pairs = na.map((o, i) => [o, nb[i]]);
+    }
     // 1行に数字の変更が多すぎるとき（1行だけのデータなど）は付けない：札で右だけ行が長くなり、左右の同じ場所が並ばなくなる
-    if (!na.length || na.length !== nb.length || nb.length > 60) return [];
+    if (!pairs.length || pairs.length > 60) return [];
     const res = [];
-    nb.forEach((n, k) => {
-      const o = na[k];
+    pairs.forEach(([o, n]) => {
       if (n.kind === 'skip' || o.kind === 'skip') return;
+      if (unitAfter(cd.A, o) !== unitAfter(cd.B, n)) return;   // 単位が変わった（1か月 → 2週間）
       const dec = Math.max(n.dec, o.dec), d = scaled(n.t, dec) - scaled(o.t, dec); if (d === 0n) return;
       const up = d > 0n;
       let t = (up ? '+' : '−') + fmtScaled(d, dec);

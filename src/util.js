@@ -6,6 +6,20 @@ const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
    見える形（[U+202E]）に置き換える。ファイルの中身・保存するときの名前・パッチには手を付けない */
 const BIDI_CTL = /[\u202A-\u202E\u2066-\u2069]/g;
 const showCtl = s => String(s).replace(BIDI_CTL, c => `[U+${c.charCodeAt(0).toString(16).toUpperCase()}]`);
+/* 「変わったのに、見ても分からない」文字。4回目のレビューで5人が報告した：
+     異体字セレクタ（葛＋U+E0100）、半角カナの濁点（ﾊﾟ→ﾊﾞ）、空白だけの違い、µ(U+00B5) と μ(U+03BC)、
+     〜(U+301C) と ～(U+FF5E)、ハイフンの仲間（- ‐ – — ― −）、「が」と「か」＋結合濁点。
+   - 見えない文字（幅がない・結合する）：印（◊）と文字コードを出す
+   - 見分けのつかない文字（形が似ている）：文字はそのまま出し、文字コードを添える */
+const ZW_RE = /[\u200B-\u200F\u2060\uFEFF\uFE00-\uFE0F\u0300-\u036F\u3099\u309A\u{E0100}-\u{E01EF}]/u;
+const LOOKALIKE_RE = /[\u002D\u2010-\u2015\u2212\u30FC\uFF0D\u301C\uFF5E\u00B5\u03BC\uFF9E\uFF9F\u00A0\u3000\u2018\u2019\u201C\u201D\u2032\u2033]/u;
+const cpOf = c => 'U+' + c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0');
+/* 見た目では同じに見える2つの文字列か（違いが、空白・見えない文字・見分けのつかない文字だけ） */
+function looksSame(x, y) {
+  if (x === y) return false;
+  const skel = s => Array.from(s).filter(c => !ZW_RE.test(c)).map(c => /\s/.test(c) ? '' : c.normalize('NFKC')).join('');
+  return skel(x) === skel(y);
+}
 const esc = s => showCtl(s).replace(/[&<>"]/g, c => c === '&' ? '&amp;' : c === '<' ? '&lt;' : c === '>' ? '&gt;' : '&quot;');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const nextFrame = () => new Promise(r => requestAnimationFrame(() => r()));

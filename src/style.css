@@ -134,13 +134,17 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
 .row.t-i .cd,.row.t-c.side1 .cd{background:var(--ins-ch);border-radius:2px;text-decoration:underline;text-decoration-color:var(--ins-strong);text-decoration-thickness:1.5px;text-underline-offset:2px}
 .ipt{display:inline-block;width:0;height:1.1em;vertical-align:-.18em;border-left:2px solid var(--del-strong);margin:0 1px}
 .row.t-c.side0 .ipt,.row.t-d .ipt{border-left-color:var(--ins-strong)}
-.dnum{display:inline-block;font-family:var(--ui);font-size:.78em;line-height:1.35;color:var(--ins-strong);background:#fff;border:1px solid #a8d4ff;border-radius:8px;padding:0 5px;margin:0 3px;vertical-align:.08em;white-space:nowrap;text-decoration:none}
+.dnum{display:inline-block;font-family:var(--ui);font-size:.78em;line-height:1.35;color:#0b4a8f;background:#eaf4ff;border:1px solid #7fbcf5;border-radius:8px;padding:0 5px 0 3px;margin:0 3px;vertical-align:.08em;white-space:nowrap;text-decoration:none;letter-spacing:.02em}
 .wsc{position:relative;color:transparent}
 .wsc::before{position:absolute;left:0;top:0;color:#9aa5b1;font-size:.8em;pointer-events:none}
 .wsp::before{content:"·";left:.15em}
 .wzsp::before{content:"□";left:.05em}
 .wtab::before{content:"→"}
 .wzw::before{content:"◊";color:#b45309;font-size:.75em;font-family:var(--ui)}
+/* 見えない文字・見分けのつかない文字に、文字コードを小さく添える（変わった文字の中だけ）。
+   4回目のレビューで、異体字・半角カナの濁点・空白だけ・µ と μ の違いが「画面から分からない」と5人が報告した */
+.wzw::after,.cpc::after{content:attr(data-cp);font-family:var(--ui);font-size:.68em;color:#b45309;vertical-align:super;margin:0 1px;letter-spacing:0}
+.cpc{outline:1px dotted #b45309;border-radius:2px}
 .weol{color:#9aa5b1;font-size:.8em;margin-left:2px}
 .weol::before{content:none}
 .row .msg{font-family:var(--ui);color:var(--muted)}

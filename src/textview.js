@@ -230,12 +230,21 @@ const TV = (() => {
   /* zw：幅のない見えない文字（ゼロ幅スペース・ゼロ幅接合子・向きの印など）も印で示す。空白の記号表示がオンのときと、
      変わった文字の中（印がないと、何が違うのか画面から分からない）で使う */
   const WS = { '\t': '<span class="wsc wtab">\t</span>', ' ': '<span class="wsc wsp"> </span>', '\u3000': '<span class="wsc wzsp">\u3000</span>' };
-  const zwHtml = c => `<span class="wzw" title="見えない文字（幅のない文字 U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}）">${c}</span>`;
+  const zwHtml = c => `<span class="wzw" data-cp="${cpOf(c)}" title="見えない文字（${cpOf(c)}）">${esc(c)}</span>`;
+  const lkHtml = c => `<span class="cpc" data-cp="${cpOf(c)}" title="見分けのつかない文字（${cpOf(c)}）">${esc(c)}</span>`;
+  /* zw が true（変わった文字の中）のときは、見えない文字と見分けのつかない文字に文字コードを添える。
+     空白の記号表示がオンなら、変わっていない所の空白にも記号を出す */
   function txt(str, zw = false) {
-    const h = esc(str), ws = Settings.get('showWs');
-    if (!ws && !zw) return h;
-    // 1回の置換で行う（置換後のタグ内の空白を壊さない）
-    return h.replace(ws ? /[\t \u3000\u200B-\u200F\u2060\uFEFF]/g : /[\u200B-\u200F\u2060\uFEFF]/g, c => WS[c] || zwHtml(c));
+    const ws = Settings.get('showWs');
+    if (!ws && !zw) return esc(str);
+    let out = '';
+    for (const c of String(str)) {
+      if (ws && WS[c]) out += WS[c];
+      else if (ZW_RE.test(c)) out += zwHtml(c);
+      else if (zw && (LOOKALIKE_RE.test(c) || /\s/.test(c))) out += WS[c] || lkHtml(c);
+      else out += esc(c);
+    }
+    return out;
   }
   // 末尾の改行の有無が左右で違うか（テキストどうしで、どちらかに行があるとき）。違えば改行のない側（0／1）を返す
   function noNLSide() {
@@ -261,7 +270,9 @@ const TV = (() => {
     const ins = new Map();
     const add = (at, h) => ins.set(at, (ins.get(at) || '') + h);
     for (const q of pts) add(q, `<span class="ipt" title="${side ? 'ここにあった文字が削除されました' : 'ここに文字が追加されました'}"></span>`);
-    if (side === 1 && Settings.get('numDelta') && S[0].kind !== 'binary' && S[1].kind !== 'binary') for (const d of Diff.numberDeltas(cd)) add(d.at, `<span class="dnum">${esc(d.text)}</span>`);
+    // 札は本文と混ざらないように、頭に「Δ」を付ける（図面の公差「±0.02 −0.03」や、数式の一部に見えないように）。
+    // 読み上げには、記号ではなく意味を伝える（R17 が「計10プラス1スラッシュプラス11.1パーセント名」と読まれると報告）
+    if (side === 1 && Settings.get('numDelta') && S[0].kind !== 'binary' && S[1].kind !== 'binary') for (const d of Diff.numberDeltas(cd)) add(d.at, `<span class="dnum" role="img" aria-label="変更前との差 ${esc(d.text.replace('−', 'マイナス').replace('+', 'プラス').replace(' / ', '、'))}">Δ${esc(d.text)}</span>`);
     let out = '', buf = '', m = 0;
     // 変わった文字は、del（左：変更前）・ins（右：変更後）の要素にする（色と線だけでなく、読み上げにも「削除」「挿入」と伝わる）
     const tag = side ? 'ins' : 'del';
@@ -277,6 +288,12 @@ const TV = (() => {
   }
   // 行頭の印（− +）。読み上げには、記号ではなく意味（変更前・変更後・左のみ・右のみ）を伝える
   const mkHtml = (mk, name) => name ? `<span class="mk" role="img" aria-label="${name}">${mk}</span>` : `<span class="mk" aria-hidden="true">${mk}</span>`;
+  /* 見た目で分からない違いを、記号と文字コードで見せる（変更点の一覧・レポートで使う。設定によらず必ず出す） */
+  function oddHtml(str) {
+    let out = '';
+    for (const c of String(str)) out += WS[c] || (ZW_RE.test(c) ? zwHtml(c) : LOOKALIKE_RE.test(c) ? lkHtml(c) : esc(c));
+    return out;
+  }
   const foldHtml = (v, e) => `<div class="row fold" data-v="${v}"><span class="ln">⋯</span><span class="tx">${fmtNum(e.to - e.from)} 行の一致部分を省略（クリックで展開）</span></div>`;
   const MK = { c: ['−', '+'], d: ['−', '+'], i: ['−', '+'] };
   /* 左右表示の1行（v: 表示上の行番号） */
@@ -644,7 +661,10 @@ const TV = (() => {
     const rest = b.r1 - b.r0 - 1, more = rest > 0 ? `<div class="more muted">ほか ${fmtNum(rest)} 行（このまとまり：${[c ? `変更 ${fmtNum(c)}` : '', d ? `左のみ ${fmtNum(d)}` : '', n ? `右のみ ${fmtNum(n)}` : ''].filter(Boolean).join('・')}）</div>` : '';
     return `<div class="nt-item${i === st.cur ? ' cur' : ''}${st.noteCls[i] || ''}" data-b="${i}" tabindex="-1">` +
       `<div class="nt-h"><b>#${i + 1}</b> <span class="nt-k">${blockKind(b)}</span> <span class="muted">左 ${lineRange(b.a0, b.a1)}・右 ${lineRange(b.b0, b.b1)}</span></div>` +
-      `<div class="nt-pv">${a !== null ? `<div class="del">− ${esc(ex(a))}</div>` : ''}${bb !== null ? `<div class="add">＋ ${esc(ex(bb))}</div>` : ''}${more}</div>` +
+      // 左右が見た目で同じになるとき（空白だけ・見えない文字だけの違い）は、記号と文字コードを出す
+      // （そうしないと「変更」と書いてあるのに変更前・変更後が同じに見え、ツールの誤りを疑われる）
+      `<div class="nt-pv">${(() => { const hid = a !== null && bb !== null && looksSame(ex(a), ex(bb)), f = s => hid ? oddHtml(s) : esc(s);
+        return `${a !== null ? `<div class="del">− ${f(ex(a))}</div>` : ''}${bb !== null ? `<div class="add">＋ ${f(ex(bb))}</div>` : ''}`; })()}${more}</div>` +
       `<div class="nt-sum">${Notes.chip(id)}</div></div>`;
   }
   function noteCounts() {
@@ -925,9 +945,11 @@ td{white-space:pre-wrap;overflow-wrap:anywhere;padding:1px 6px;vertical-align:to
 td.ln{width:${lnW}px;text-align:right;color:#999;background:#f7f7f7;white-space:nowrap;overflow-wrap:normal}td.ln b{color:#444;margin-right:4px}th{background:#eee;padding:6px;text-align:left;vertical-align:top;font-family:"BIZ UDPGothic","Meiryo",sans-serif;font-weight:600}
 th .sub{font-weight:400;color:#666;font-size:11px;word-break:break-all}
 .t-c.s0,.t-d{background:#ffebe9}.t-c.s1,.t-i{background:#ddf4ff}.t-w{background:#f6f6f2}.pad{background:#eee}
-.s0 .cd{background:#ffb8b3;text-decoration:line-through;text-decoration-color:rgba(179,38,30,.55);text-decoration-thickness:1px}.wzw::before{content:"◊";color:#b45309;font-size:.75em}.s1 .cd{background:#a8d4ff;text-decoration:underline;text-decoration-color:#0550ae;text-underline-offset:2px}
+.s0 .cd{background:#ffb8b3;text-decoration:line-through;text-decoration-color:rgba(179,38,30,.55);text-decoration-thickness:1px}.wzw::before{content:"◊";color:#b45309;font-size:.75em}
+.wzw::after,.cpc::after{content:attr(data-cp);font-family:sans-serif;font-size:9px;color:#b45309;vertical-align:super;margin:0 1px}.cpc{outline:1px dotted #b45309;border-radius:2px}
+.wsc{position:relative;color:transparent}.wsc::before{position:absolute;left:0;top:0;color:#9aa5b1;font-size:.8em}.wsp::before{content:"·";left:.15em}.wzsp::before{content:"□"}.wtab::before{content:"→"}.s1 .cd{background:#a8d4ff;text-decoration:underline;text-decoration-color:#0550ae;text-underline-offset:2px}
 .ipt{display:inline-block;width:0;height:1em;border-left:2px solid #0550ae;margin:0 1px;vertical-align:-.15em}.s1 .ipt{border-left-color:#b3261e}
-.dnum{font-family:sans-serif;font-size:10.5px;color:#0550ae;border:1px solid #a8d4ff;border-radius:8px;padding:0 4px;margin:0 3px}
+.dnum{font-family:sans-serif;font-size:10.5px;color:#0b4a8f;background:#eaf4ff;border:1px solid #7fbcf5;border-radius:8px;padding:0 4px;margin:0 3px}
 .wsc,.weol{color:#9aa5b1}
 td.mk{text-align:center;color:#444;font-weight:700}
 h2{font-family:"BIZ UDPGothic","Meiryo",sans-serif;font-size:15px;margin:18px 0 6px;padding-bottom:3px;border-bottom:2px solid #d0d7de}
