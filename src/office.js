@@ -154,7 +154,17 @@ const Office = (() => {
   }
   function wBlock(el, out, opt) {
     for (const c of el.children) {
-      if (c.localName === 'p') out.push(...(wListPrefix(c) + wParaText(c, opt)).split('\n'));
+      if (c.localName === 'p') {
+        /* 段落記号そのものが削除されている（w:pPr/w:rPr/w:del）＝その段落ごと消す変更。
+           Word で「すべて承諾」すると段落は消えるので、中身が空になるなら行を出さない。
+           これまでは中身だけ消して空行が残り、実体のない差分が出ていた
+           （4回目のレビューで R01・R05 が報告。条の移動 w:moveFrom でも同じことが起きる） */
+        const ppr = kids(c, 'pPr')[0], prpr = ppr && kids(ppr, 'rPr')[0];
+        const markDeleted = !!(prpr && (kids(prpr, 'del')[0] || kids(prpr, 'moveFrom')[0]));
+        const txt = wListPrefix(c) + wParaText(c, opt);
+        if (markDeleted && !txt.trim()) continue;
+        for (const x of txt.split('\n')) out.push(x);
+      }
       else if (c.localName === 'tbl') {
         out.push('┌─ 表 ─');
         for (const tr of kids(c, 'tr')) {
