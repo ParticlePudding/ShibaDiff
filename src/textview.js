@@ -170,11 +170,14 @@ const TV = (() => {
     });
     st.uv = uv; st.vToU = vToU;
   }
+  // ブラウザが扱える要素の幅の上限（Chrome は 2^25 px）。これを超えた先は、横スクロールでは出せない
+  const MAX_PX = 33554428;
   function sizeSpacers() {
     const h = DN() * ROWH;
     const gut = parseFloat(getComputedStyle($('#diffwrap')).getPropertyValue('--gut')) || 56;
     const w = gut * (st.unified ? 2 : 1) + 24 + (st.maxCols + (st.unified ? 2 : 0)) * st.charW;
-    for (const p of panes) { const sp = $('.spacer', p); sp.style.height = h + 'px'; sp.style.width = w + 'px'; }
+    st.wideOver = w > MAX_PX;
+    for (const p of panes) { const sp = $('.spacer', p); sp.style.height = h + 'px'; sp.style.width = Math.min(w, MAX_PX) + 'px'; }
   }
 
   // CSV・TSV では、カンマを3桁区切りとみなさない
@@ -769,6 +772,11 @@ const TV = (() => {
     const n = st.blocks.length;
     let msg;
     const vis = [0, 1].filter(i => App.visualOnly(S[i]));
+    /* 1行が数百万文字あると、ブラウザが扱える幅（Chrome は 33,554,432px）を超え、
+       その先は横スクロールしても出せない（検索は「1/1件」と言うのに画面は真っ白になる）。
+       折り返して表示すれば読めるので、そのことを知らせる（4回目のレビューで R19・R20 が報告） */
+    const wideMsg = st.wideOver && !Settings.get('wrap')
+      ? '<span style="color:#b45309">　※ 1行が長すぎて、画面の右端より先は横スクロールでは出せません。「設定」の「長い行を折り返して表示する」を入れてください</span>' : '';
     if (!S[0] || !S[1]) msg = `<span>${S[0] || S[1] ? `${S[0] ? '右' : '左'}にもファイルを読み込むと比較します（いまは${S[0] ? '左' : '右'}だけを表示しています）` : '左右にファイルを読み込むと比較します'}</span>`;
     else if (vis.length) msg = `<b style="color:#b45309">⚠ ${vis.map(i => (i ? '右' : '左')).join('と')}は文字情報のない画像（スキャン）のため、テキストでは比較できません</b><button id="goOverlay" style="padding:1px 8px">重ね合わせ比較で確認</button>`;
     else if (!n) {
@@ -797,7 +805,7 @@ const TV = (() => {
       if (nn >= 0) msg += `<span style="color:#b45309">（末尾の改行の有無も異なります：${nn ? '右' : '左'}は改行なしで終わる）</span>`;
       if ([0, 1].some(i => S[i].kind === 'binary' && S[i].bytes && S[i].bytes.length > Enc.DUMP_MAX)) msg += `<span>（バイナリは先頭 ${fmtSize(Enc.DUMP_MAX)} だけを表示・比較しています。それより後ろの違いは数に含みません）</span>`;
     }
-    $('#textStatus').innerHTML = `${msg}<span class="grow"></span><span>左: ${esc(sideInfo(S[0]))}</span><span>右: ${esc(sideInfo(S[1]))}</span>`;
+    $('#textStatus').innerHTML = `${msg}${wideMsg}<span class="grow"></span><span>左: ${esc(sideInfo(S[0]))}</span><span>右: ${esc(sideInfo(S[1]))}</span>`;
     const go = $('#goOverlay'); if (go) go.onclick = () => App.setTab('overlay');
   }
 

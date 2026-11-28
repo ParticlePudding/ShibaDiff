@@ -196,6 +196,8 @@ svg .selbox{fill:none;stroke:#1f6feb;stroke-dasharray:4 3;stroke-width:1}
 .ov-view .pair:has(.pcol){display:grid;grid-template-columns:1fr 1fr;width:100%;min-width:0}
 .ov-view .pcol{overflow-x:auto;overflow-y:hidden;min-width:0;scrollbar-width:thin}
 .ov-view .pair canvas{margin:0}
+.ov-side .nt-ed{position:relative;z-index:2;background:var(--panel)}
+.ov-side h4{clear:both}
 .ov-side{flex:none;width:250px;border-left:1px solid var(--line);background:var(--panel);overflow:auto;padding:10px;font-size:12.5px}
 .ov-side h4{margin:12px 0 6px;font-size:12.5px;color:#334}
 .ov-side h4:first-child{margin-top:0}

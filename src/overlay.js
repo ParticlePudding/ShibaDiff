@@ -2,7 +2,7 @@
 const OV = (() => {
   const view = $('#ovView');
   const st = {
-    mode: 'diff', l: 0, r: 0, dx: 0, dy: 0, ang: 0, resF: 1, zoom: 'fit', regions: [], regIdx: -1, cache: new Map(),
+    mode: 'diff', l: 0, r: 0, dx: 0, dy: 0, ang: 0, resF: 1, zoom: 'fit', regions: [], regIdx: -1, cache: new Map(), alignMsg: new Map(),
     blink: 0, blinkOn: false, hand: false, dirty: true, out: null, base: null, cl: null, cr: null, scanning: false, gen: 0,
     align: new Map() // ページの組み合わせごとの位置合わせ量 "l:r" -> [dx, dy]
   };
@@ -147,7 +147,36 @@ const OV = (() => {
     // 既定のしきい値（60）をわずかに超えて「変わっていない文字に枠が出る」ため。片側にしかない線・文字は、これまでどおりのしきい値で拾う
     // （画像ファイルどうしは、読むたびに画素が揺れることはないので、この緩和はしない。文字の色を濃くした、のような変更を拾うため）
     const INK = 200, thr2 = S.every(s => s && s.kind === 'image') ? thr : Math.round(thr * 1.5);
-    const mf = async g => { let o = g; for (let k = 0; k < rad; k++) { o = minFilter(o, W, H); await sleep(0); } return o; };
+    /* 位置合わせで右の画像をずらすと、ずらした分だけ右の画像が届かない帯ができる。
+       そこは白で埋めているので、左に中身があると「左にだけある」と出てしまう（画像全体が1箇所として数えられる）。
+       比べられない場所なので、覆われているかどうかを調べて除く（4回目のレビューで R13 が報告） */
+    const covered = (o.dx || o.dy || o.ang) ? (() => {
+      const c = document.createElement('canvas'); c.width = W; c.height = H;
+      const x = c.getContext('2d', { willReadFrequently: true });
+      x.fillStyle = '#000'; const sq = document.createElement('canvas');
+      sq.width = cr.width; sq.height = cr.height;
+      const sx = sq.getContext('2d'); sx.fillStyle = '#000'; sx.fillRect(0, 0, sq.width, sq.height);
+      drawR(x, sq, o.dx, o.dy, o.ang);
+      const d = x.getImageData(0, 0, W, H).data, m = new Uint8Array(W * H);
+      // 回転させたときの縁は半透明になるので、しっかり覆われている所だけを「比べられる」とする
+      for (let i = 0, j = 0; j < m.length; i += 4, j++) m[j] = d[i + 3] > 250 ? 1 : 0;
+      /* 縁から rad+1 画素は、ずれの許容が「反対側のない所」を覗いてしまうため、ここも比較から外す。
+         横・縦の2回に分けて縮める（まとめて見ると画素数×許容幅の2乗になり、大きな画像で待たされる） */
+      const er = rad + 1;
+      const shrink = (src, step, len, cnt) => {
+        const out = new Uint8Array(W * H);
+        for (let c = 0; c < cnt; c++) {
+          const base = step === 1 ? c * W : c;
+          let run = 0;                       // 直前に続いている1の数
+          for (let i = 0; i < len; i++) { const j = base + i * step; run = src[j] ? run + 1 : 0; out[j] = run > er ? 1 : 0; }
+          run = 0;
+          for (let i = len - 1; i >= 0; i--) { const j = base + i * step; run = src[j] ? run + 1 : 0; if (run <= er) out[j] = 0; }
+        }
+        return out;
+      };
+      return shrink(shrink(m, 1, W, H), W, H, W);
+    })() : null;
+    const mf = async g => { let o2 = g; for (let k = 0; k < rad; k++) { o2 = minFilter(o2, W, H); await sleep(0); } return o2; };
     const aMin = tol ? await mf(a) : a, bMin = tol ? await mf(b) : b;
     const img = new ImageData(W, H), d = img.data, mask = new Uint8Array(W * H); // mask: 1=左だけ 2=右だけ 3=色が変わった
     // 色の変化：どちらかが白でなく、どちらかに色が付いている画素で、色の差（人の目の感じ方に寄せた重み付きの距離）が大きいもの。
@@ -194,8 +223,11 @@ const OV = (() => {
       const gy = (y / CELL | 0) * gw;
       for (let x = 0; x < W; x++, j++) {
         const ga = a[j], gb = b[j], k = j * 4;
-        if (ga < 200 || gb < 200) ink++;
-        if (scan ? (ga < STRONG && bMin[j] >= WEAK) : (ga + (bMin[j] < INK ? thr2 : thr) < bMin[j])) { d[k] = 229; d[k + 1] = 50; d[k + 2] = 45; mask[j] = 1; changed++; grid[gy + (x / CELL | 0)]++; }
+        // 位置合わせでずらした分、右の画像が届いていない帯。比べられない場所なので、変更に数えない
+        const unc = covered !== null && !covered[j];
+        if (!unc && (ga < 200 || gb < 200)) ink++;
+        if (unc) { const m = Math.min(ga, gb), v = 255 - ((255 - m) * 0.32 | 0); d[k] = d[k + 1] = d[k + 2] = v; }
+        else if (scan ? (ga < STRONG && bMin[j] >= WEAK) : (ga + (bMin[j] < INK ? thr2 : thr) < bMin[j])) { d[k] = 229; d[k + 1] = 50; d[k + 2] = 45; mask[j] = 1; changed++; grid[gy + (x / CELL | 0)]++; }
         else if (scan ? (gb < STRONG && aMin[j] >= WEAK) : (gb + (aMin[j] < INK ? thr2 : thr) < aMin[j])) { d[k] = 26; d[k + 1] = 115; d[k + 2] = 232; mask[j] = 2; changed++; grid[gy + (x / CELL | 0)]++; }
         else if (cm && cm[j]) { d[k] = 156; d[k + 1] = 54; d[k + 2] = 181; mask[j] = 3; changed++; grid[gy + (x / CELL | 0)]++; }
         else { const m = Math.min(ga, gb), v = faint ? 255 - ((255 - m) * 0.32 | 0) : m; d[k] = d[k + 1] = d[k + 2] = v; }
@@ -452,10 +484,12 @@ const OV = (() => {
     // 位置合わせ：手動・自動で決めた量をページの組ごとに覚える。スキャンは初回に自動で合わせる
     const key = `${l}:${r}`;
     let off = [0, 0, 0], autoMsg = '';
-    if (st.align.has(key)) off = st.align.get(key);
+    // 一度合わせた組に戻ったときも、同じ説明を出す（消えると、位置合わせが外れたのかと不安になる。R13 が報告）
+    if (st.align.has(key)) { off = st.align.get(key); autoMsg = st.alignMsg.get(key) || ''; }
     else if (cl && cr && scanMode() && photoPair(cl, cr)) {
       st.align.set(key, off);
       autoMsg = '<br><span class="muted">写真のような画像のため、自動の位置合わせはしていません（ずれているときは「自動位置合わせ」を押してください）</span>';
+      st.alignMsg.set(key, autoMsg);
     }
     else if (cl && cr && scanMode()) {
       off = st.slots ? await autoAlign(cl, cr) : await withBusy('スキャン画像の位置を合わせています…', () => autoAlign(cl, cr));
@@ -464,6 +498,7 @@ const OV = (() => {
       const jpegOnly = S.every(s => s && s.kind === 'image') && S.some(s => /jpeg/.test(s.mime || ''));
       autoMsg = `<br><span class="muted">${jpegOnly ? 'JPEG は写真や紙の取り込みに使う形式のため、ずれを許して' : '紙を取り込んだ画像のため、'}自動で位置合わせしました（X ${off[0]} / Y ${off[1]}px${off[2] ? ` / 回転 ${off[2]}°` : ''}）`
         + `${jpegOnly ? '。画面から書き出した図なら、「ずれの許容」を 0 にすると小さな違いも拾えます' : ''}</span>`;
+      st.alignMsg.set(key, autoMsg);
     }
     if (!autoMsg && cl && cr && !scanMode() && visualPair()) autoMsg = '<br><span class="muted">ぴったり重なる画像として、ずれを許さずに比べています（位置がずれているときは「自動位置合わせ」を押してください）</span>';
     const [dx, dy, ang] = off;
