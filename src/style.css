@@ -629,3 +629,9 @@ html,body{overscroll-behavior-x:contain}
 .ov-ctl .off,.ov-side .off{opacity:.45}
 .toolbtn.off{opacity:.5}
 button:disabled,select:disabled,input:disabled{cursor:not-allowed}
+
+/* ページ一覧：まだ調べていないますの印。「変更なし（札がない）」と区別が付くようにする
+   （20ページを超える文書で、一覧の下が「変更なし」に見えると、見落としにつながる） */
+.pm-q{display:inline-block;min-width:14px;text-align:center;border:1px dashed #9aa4b2;border-radius:7px;color:#6b7684;font-size:10px;line-height:1.3}
+.pm-all{margin:4px 6px 8px;padding:4px 6px;font-size:11px;width:calc(100% - 12px)}
+.pm-all[hidden]{display:none}

@@ -667,7 +667,7 @@ const OV = (() => {
     const gen = ++st.gen;
     if (hasBinary()) { dropSlots(); st.cur = null; view.innerHTML = BINARY; $('#ovStats').textContent = '—'; $('#ovMatchInfo') && ($('#ovMatchInfo').textContent = ''); return; }
     syncPanelEnabled();
-    if (S[0] && S[1] && !ovUsable()) { dropSlots(); st.cur = null; showNotOv(); $('#ovStats').textContent = '—'; mapOn && showMap(false); return; }
+    if (S[0] && S[1] && !ovUsable()) { dropSlots(); st.cur = null; showNotOv(); $('#ovStats').textContent = NOT_OV_MSG; mapOn && showMap(false); return; }
     const pl = await pages(0).catch(() => null), pr = await pages(1).catch(() => null);
     if (gen !== st.gen) return;
     selectPages(pl, pr);

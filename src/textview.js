@@ -528,6 +528,7 @@ const TV = (() => {
     if (u === st.unified && !force) return false;
     const tv = topV();
     st.unified = u; st.wrapDirty = true;
+    $('#tLayout').setAttribute('aria-pressed', String(u));
     $('#diffwrap').classList.toggle('unified', u);
     $('#tLayout .lbl').textContent = u ? '左右表示' : '一列表示';
     $('#tLayout').querySelector('svg').outerHTML = u ? '<i data-i="columns-2"></i>' : '<i data-i="rows-2"></i>';
@@ -1050,6 +1051,7 @@ ${uni ? `<table class="files"><tr><th>左</th><td>${info(S[0], h0)}</td></tr><tr
   function markOpts() {
     const n = ($('#oWs').value !== 'none') + $('#oCase').checked + $('#oBlank').checked + $('#oZen').checked + $('#oPos').checked;
     $('#oBadge').hidden = !n; $('#oBadge').textContent = n;
+    $('#oBadge').setAttribute('aria-label', `既定から変えている比較条件が ${n} 件あります`);
     /* 「空行を無視」は行をずらして合わせる条件なので、「行のずれを合わせない」とは両立しない。
        オンのときは押せなくし、理由を説明に出す */
     const pos = $('#oPos').checked, bl = $('#oBlank');

@@ -422,12 +422,14 @@ const App = (() => {
     else if (t === 'overlay') OV.activate();
   }
   $$('#tabs button').forEach(b => b.onclick = () => setTab(b.dataset.tab));
-  // タブは矢印キーで切り替え
+  /* タブは矢印キーで切り替え。
+     ここで止めないと、同じ ←→ が下の画面にも届き、重ね合わせのページまで1つ送られてしまう
+     （キーボードだけで重ね合わせを開くと、必ず2ページ目から始まっていた。5回目のレビューで R17 が報告） */
   $('#tabs').addEventListener('keydown', e => {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
     const bs = $$('#tabs button'), i = bs.findIndex(b => b.dataset.tab === app.tab);
     const n = bs[(i + (e.key === 'ArrowRight' ? 1 : bs.length - 1)) % bs.length];
-    e.preventDefault(); setTab(n.dataset.tab); n.focus();
+    e.preventDefault(); e.stopPropagation(); setTab(n.dataset.tab); n.focus();
   });
   $('#btnSettings').onclick = () => Settings.open();
   // 狭い画面（760px 未満）ではツールバーが横スクロールになる。続きがある側の端に目印（ぼかしと矢印）を出す。
@@ -508,6 +510,7 @@ const App = (() => {
     if ($('#modal').classList.contains('on')) return;
     const inField = e.target.matches('input,select,textarea');
     // 全画面表示は Esc で終える（ブラウザの全画面が使えなかったとき用）
+    if (e.target.closest && e.target.closest('#tabs')) return;   // タブの帯の矢印キーは、タブの切り替えだけに使う
     if (e.key === 'Escape' && document.body.classList.contains('fullview')) { e.preventDefault(); setFull(false); return; }
     if (app.mode === 'folder') return;
     if (app.tab === 'text') {

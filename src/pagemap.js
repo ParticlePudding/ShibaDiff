@@ -20,13 +20,29 @@ const PageMap = (() => {
   function create(host, hooks) {
     host.innerHTML = '<div class="pm-head"><span>ページ</span>'
       + '<button class="pm-hide" title="ページの一覧を閉じる" aria-label="ページの一覧を閉じる"><i data-i="x"></i></button></div>'
-      + '<div class="pm-list" role="listbox" aria-label="ページの一覧（変更箇所の位置）"></div>';
+      + '<div class="pm-list" role="listbox" aria-label="ページの一覧（変更箇所の位置）"></div>'
+      + '<button class="pm-all" type="button">残りも調べる</button>';
     const list = $('.pm-list', host);
     $('.pm-hide', host).onclick = () => hooks.hide();
+    const allBtn = $('.pm-all', host);
+    allBtn.onclick = async () => {
+      allBtn.disabled = true;
+      await checkAll((i, n) => { allBtn.textContent = `調べています… ${i} / ${n}`; });
+      allBtn.textContent = '残りも調べる'; allBtn.disabled = false; syncAll();
+    };
+    function syncAll() {
+      const n = pending();
+      allBtn.hidden = !n;
+      allBtn.title = `まだ調べていないページが ${n} 件あります（「?」の付いたます）`;
+      allBtn.setAttribute('aria-label', allBtn.title);
+    }
 
     let gen = 0, cells = [], io = null, queue = [], working = false, cur = -1;
 
     const pageLabel = p => (p.l >= 0 ? p.l + 1 : '−') + ' / ' + (p.r >= 0 ? p.r + 1 : '−');
+    const pageTitle = p => (p.l < 0 ? `右の ${p.r + 1} ページ（右で追加）`
+      : p.r < 0 ? `左の ${p.l + 1} ページ（右で削除）`
+        : `左 ${p.l + 1} ページ ／ 右 ${p.r + 1} ページ`);
 
     function clear() {
       gen++; queue = []; cells = [];
@@ -47,8 +63,10 @@ const PageMap = (() => {
         el.setAttribute('aria-selected', 'false');
         el.tabIndex = -1;
         el.innerHTML = '<div class="pm-th"><canvas></canvas><div class="pm-ov"></div><div class="pm-wait"></div></div>'
-          + `<div class="pm-cap"><span class="pm-n">${pageLabel(p)}</span><span class="pm-badge"></span></div>`;
-        el.title = p.l < 0 ? `右の ${p.r + 1} ページ（右で追加）` : p.r < 0 ? `左の ${p.l + 1} ページ（右で削除）` : `左 ${p.l + 1} ページ ／ 右 ${p.r + 1} ページ`;
+          + `<div class="pm-cap"><span class="pm-n">${pageLabel(p)}</span><span class="pm-badge"></span>`
+          + '<span class="pm-q" title="このページの変更箇所は、まだ調べていません（画面に入ると調べます）">?</span></div>';
+        el.title = pageTitle(p);
+        el.setAttribute('aria-label', pageTitle(p) + '　変更箇所は、まだ調べていません');
         el.onclick = () => { setCurrent(k); hooks.pick(p, k); };
         el.onkeydown = e => {
           if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setCurrent(k); hooks.pick(p, k); return; }
@@ -71,6 +89,7 @@ const PageMap = (() => {
       }, { root: list, rootMargin: '300px 0px' });
       cells.forEach(c => io.observe(c.el));
       setCurrent(hooks.current());
+      syncAll();
     }
 
     function push(c) {
@@ -93,7 +112,8 @@ const PageMap = (() => {
           if (!c.want && (queue.length > 24 || !c.thumb && cells.length > 400)) continue;   // 画面外が溜まりすぎたら捨てる
           if (!c.thumb) { await thumb(c, my); if (my !== gen) return; }
           if (!c.marks && hooks.regions() && c.p.l >= 0 && c.p.r >= 0) { await marks(c, my); if (my !== gen) return; }
-          else if (!c.marks) c.marks = true;
+          else if (!c.marks) { c.marks = true; const q = $('.pm-q', c.el); if (q) q.remove(); }
+          syncAll();
           await new Promise(r => setTimeout(r, 0));
         }
       } catch (e) { console.warn('PageMap', e); } finally { working = false; }
@@ -130,7 +150,15 @@ const PageMap = (() => {
         return `<span style="left:${(x / TH_W * 100).toFixed(2)}%;top:${(y / hh * 100).toFixed(2)}%;`
           + `width:${Math.max(2, q.w * k) / TH_W * 100}%;height:${Math.max(2, q.h * k) / hh * 100}%"></span>`;
       }).join('');
-      if (info.regions.length) { badge.textContent = String(info.regions.length); badge.classList.add('on'); }
+      const n = info.regions.length;
+      $('.pm-q', c.el) && $('.pm-q', c.el).remove();
+      if (n) {
+        badge.textContent = String(n); badge.classList.add('on');
+        badge.setAttribute('role', 'img'); badge.setAttribute('aria-label', `変更箇所 ${n} 件`);
+      }
+      c.el.classList.add('pm-done');
+      c.el.title = pageTitle(c.p) + '　' + (n ? `変更箇所 ${n} 件` : '変更なし');
+      c.el.setAttribute('aria-label', c.el.title);
       // コメントが付いているものがあれば、状態の色の点を出す
       const sts = (info.ids || []).map(id => Notes.get(id)).filter(Boolean);
       if (sts.length) {
@@ -164,7 +192,25 @@ const PageMap = (() => {
       }
     }
 
-    return { build, clear, setCurrent, refreshNotes, get current() { return cur; } };
+    /* 見えているますだけを調べる作りのため、20ページを超える文書では一覧の上だけが埋まり、
+       下のますが「変更なし」に見えていた（5回目のレビューで R05・R11 が報告）。
+       まだ調べていないますには「?」を出して区別し、このボタンで最後まで調べられるようにする */
+    async function checkAll(onProgress) {
+      const my = gen;
+      for (const c of cells) {
+        if (my !== gen) return;
+        if (!c.thumb) await thumb(c, my);
+        if (!c.marks) {
+          if (hooks.regions() && c.p.l >= 0 && c.p.r >= 0) await marks(c, my);
+          else { c.marks = true; const q = $('.pm-q', c.el); if (q) q.remove(); }
+        }
+        if (onProgress) onProgress(c.k + 1, cells.length);
+        syncAll();
+        await new Promise(r => setTimeout(r, 0));
+      }
+    }
+    const pending = () => cells.filter(c => !c.marks).length;
+    return { build, clear, setCurrent, refreshNotes, checkAll, pending, get current() { return cur; }, get count() { return cells.length; } };
   }
   return { create, TH_W };
 })();
