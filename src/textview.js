@@ -9,6 +9,7 @@ const TV = (() => {
   const st = {
     rows: [], blocks: [], view: [], rowToView: new Int32Array(0), cur: -1, hit: -1,
     expanded: new Set(), maxCols: 0, charW: 7.8, dirty: true, identicalBytes: false,
+    ntOpen: new Set(),   // 変更点の一覧で「ほか N 行」を開いているまとまり
     unified: false, uv: [], vToU: new Int32Array(0)
   };
   /* view index -> display row index (differs in unified/一列 mode) */
@@ -130,7 +131,7 @@ const TV = (() => {
     if (o.pos) ({ rows, blocks } = byLineNumber(A, B, ia, ib));
     else if (!skip) ({ rows, blocks } = Diff.buildRows(Diff.seq(ia, ib), A, B, { same: (i, j) => ia[i] === ib[j] }));
     else ({ rows, blocks } = diffSkipping(A, B, ia, ib, skip, eqSkipped));
-    st.rows = rows; st.blocks = blocks; st.hit = -1; st.shifted = undefined; st.hfHint = undefined;
+    st.rows = rows; st.blocks = blocks; st.hit = -1; st.shifted = undefined; st.hfHint = undefined; st.ntOpen.clear();
     st.noteIds = S[0] && S[1] ? Notes.textIds(blocks, A, B) : []; noteClasses();
     if (!keepPos) st.expanded.clear();
     let mx = 0;
@@ -715,12 +716,35 @@ const TV = (() => {
     if (a !== null && bb !== null) { while (from < a.length && from < bb.length && a[from] === bb[from]) from++; from = Math.max(0, from - 24); if (Math.max(a.length, bb.length) <= 70) from = 0; }
     const ex = s => (from ? '…' : '') + short(s.slice(from));
     let c = 0, d = 0, n = 0; for (let q = b.r0; q < b.r1; q++) { const t = st.rows[q].t; if (t === 'c') c++; else if (t === 'd') d++; else if (t === 'i') n++; }
-    const rest = b.r1 - b.r0 - 1, more = rest > 0 ? `<div class="more muted">ほか ${fmtNum(rest)} 行（このまとまり：${[c ? `変更 ${fmtNum(c)}` : '', d ? `左のみ ${fmtNum(d)}` : '', n ? `右のみ ${fmtNum(n)}` : ''].filter(Boolean).join('・')}）</div>` : '';
+    const rest = b.r1 - b.r0 - 1;
+    /* 「ほか N 行」を押すと、そのまとまりの全行を出す。
+       4回目・5回目の利用者レビューで、ゼネコンの積算・食品の品質保証・市役所の例規担当・
+       旅行会社から「かたまりの先頭1〜2行しか出ないので、中の全行を見たい」と要望された。
+       まとまりは 50 行ずつに区切っているので（Diff.splitBig）、全部出しても最大 50 行 */
+    const open = st.ntOpen.has(i);
+    const sum = [c ? `変更 ${fmtNum(c)}` : '', d ? `左のみ ${fmtNum(d)}` : '', n ? `右のみ ${fmtNum(n)}` : ''].filter(Boolean).join('・');
+    const more = rest > 0
+      ? `<button type="button" class="more" data-more="${i}" aria-expanded="${open}" title="${open ? '畳む' : 'このまとまりの全行を出す'}">`
+        + `${open ? '▲ 畳む' : `▼ ほか ${fmtNum(rest)} 行を出す`}<span class="muted">（このまとまり：${sum}）</span></button>`
+      : '';
+    // 全行を出すとき：まとまりの中の行を、画面と同じ印（−／＋）で並べる
+    const allRows = () => {
+      let h = '';
+      for (let q = b.r0; q < b.r1; q++) {
+        const rr = st.rows[q], la = rr.a >= 0 ? A[rr.a] : null, lb = rr.b >= 0 ? B[rr.b] : null;
+        if (la === null && lb === null) continue;
+        const hid = la !== null && lb !== null && looksSame(la, lb), f = x => hid ? oddHtml(short(x, 120)) : esc(short(x, 120));
+        const ln = `<span class="nt-ln">${rr.a >= 0 ? rr.a + 1 : ''}${rr.a >= 0 && rr.b >= 0 ? '/' : ''}${rr.b >= 0 ? rr.b + 1 : ''}</span>`;
+        if (la !== null) h += `<div class="del">${ln}− ${f(la)}</div>`;
+        if (lb !== null) h += `<div class="add">${ln}＋ ${f(lb)}</div>`;
+      }
+      return h;
+    };
     return `<div class="nt-item${i === st.cur ? ' cur' : ''}${st.noteCls[i] || ''}" data-b="${i}" tabindex="-1">` +
       `<div class="nt-h"><b>#${i + 1}</b> <span class="nt-k">${blockKind(b)}</span> <span class="muted">左 ${lineRange(b.a0, b.a1)}・右 ${lineRange(b.b0, b.b1)}</span></div>` +
       // 左右が見た目で同じになるとき（空白だけ・見えない文字だけの違い）は、記号と文字コードを出す
       // （そうしないと「変更」と書いてあるのに変更前・変更後が同じに見え、ツールの誤りを疑われる）
-      `<div class="nt-pv">${(() => { const hid = a !== null && bb !== null && looksSame(ex(a), ex(bb)), f = s => hid ? oddHtml(s) : esc(s);
+      `<div class="nt-pv">${open ? allRows() : (() => { const hid = a !== null && bb !== null && looksSame(ex(a), ex(bb)), f = s => hid ? oddHtml(s) : esc(s);
         return `${a !== null ? `<div class="del">− ${f(ex(a))}</div>` : ''}${bb !== null ? `<div class="add">＋ ${f(ex(bb))}</div>` : ''}`; })()}${more}</div>` +
       `<div class="nt-sum">${Notes.chip(id)}</div></div>`;
   }
@@ -761,6 +785,16 @@ const TV = (() => {
     if (ir.top < lr.top || ir.bottom > lr.bottom) it.scrollIntoView({ block: 'nearest' });
   }
   ntPanel.addEventListener('click', e => {
+    // 「ほか N 行を出す」の開閉（差分の選択より先に処理する）
+    const mb = e.target.closest('[data-more]');
+    if (mb) {
+      e.stopPropagation();
+      const k = +mb.dataset.more;
+      if (st.ntOpen.has(k)) st.ntOpen.delete(k); else st.ntOpen.add(k);
+      renderNotes(); notesCur();
+      const el = $(`.nt-item[data-b="${k}"] [data-more]`, ntPanel); if (el) el.focus();
+      return;
+    }
     const it = e.target.closest('.nt-item'); if (!it || e.target.closest('.nt-ed') || it.dataset.b === 'eol') return;
     go(+it.dataset.b);
   });
@@ -969,7 +1003,9 @@ const TV = (() => {
         { k: 'layout', label: '並べ方', type: 'radio', def: 'side', choices: [['side', '左右に並べる'], ['unified', '一列（変更前→変更後の順）']] },
         { k: 'files', label: 'ファイル情報（SHA-256）', type: 'check', def: true },
         { k: 'cond', label: '比較条件と凡例', type: 'check', def: true },
-        { k: 'notes', label: '変更点の一覧（確認・コメント）', type: 'check', def: true }],
+        { k: 'notes', label: '変更点の一覧（確認・コメント）', type: 'check', def: true },
+        // 一覧は1まとまり6行までにしていた。4回目・5回目で4人から「7行目以降が落ちる」と要望された
+        { k: 'notesFull', label: '一覧にまとまりの全行を載せる', type: 'check', def: false }],
       [{ label: '出力', value: 'ok', primary: true }]);
     if (!o) return;
     const A = L(0), B = L(1);
@@ -1059,7 +1095,10 @@ tr.fold td{background:#eef3fb;color:#4c6a96;text-align:center;font-family:sans-s
       const rs = st.rows.filter(r => r.blk === x.blkIdx);
       if (!rs.length) return esc(side ? x.after : x.before);
       const chg = rs.filter(r => r.t !== 'e'), use = (chg.length ? chg : rs);
-      const show = use.slice(0, 6), rest = use.length - show.length;
+      /* 既定は1まとまり6行まで。行数の多い帳票で一覧が何十ページにもなるのを防ぐため。
+         「一覧にまとまりの全行を載せる」を選ぶと全行を載せる（まとまりは最大50行） */
+      const lim = o.notesFull ? use.length : 6;
+      const show = use.slice(0, lim), rest = use.length - show.length;
       const one = r => {
         const li = side ? r.b : r.a; if (li < 0) return '';
         const line = L(side)[li];
