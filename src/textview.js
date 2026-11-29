@@ -134,6 +134,7 @@ const TV = (() => {
     if (o.pos) ({ rows, blocks } = byLineNumber(A, B, ia, ib));
     else if (!skip) ({ rows, blocks } = Diff.buildRows(Diff.seq(ia, ib), A, B, { same: (i, j) => ia[i] === ib[j] }));
     else ({ rows, blocks } = diffSkipping(A, B, ia, ib, skip, eqSkipped));
+    st.moves = findMoves(rows, blocks, ia, ib);
     st.rows = rows; st.blocks = blocks; st.hit = -1; st.shifted = undefined; st.hfHint = undefined; st.ntOpen.clear(); st.hdrCache = new Map();
     st.noteIds = S[0] && S[1] ? Notes.textIds(blocks, A, B) : []; noteClasses();
     if (!keepPos) st.expanded.clear();
@@ -404,7 +405,10 @@ const TV = (() => {
     if (li >= 0) tx = (r.t === 'c' ? inlineHtml(r, side) : txt(L(side)[li])) + eolMark(side, li);
     const mk = li >= 0 && MK[r.t] ? MK[r.t][side] : '';
     const hfMk = hf ? '<span class="hfmk" role="img" aria-label="ヘッダー・フッターのため比較から外しています" title="ヘッダー・フッターのため比較から外しています（［比較条件］で戻せます）">H/F</span>' : '';
-    return `<div class="${cls}" data-v="${v}" data-s="${side}"><span class="ln">${li >= 0 ? li + 1 : ''}</span><span class="tx">${mkHtml(mk, mk ? (r.t === 'c' ? (side ? '変更後' : '変更前') : side ? '右のみ' : '左のみ') : '')}${hfMk}${tx}</span></div>`;
+    // 移動したかたまりの行には「⇄」の印を付ける（消えた・増えたのではなく動いたことが分かるように）
+    const mvMk = (r.blk >= 0 && moveOf(r.blk) && (r.t === 'd' || r.t === 'i'))
+      ? `<span class="mvmk" role="img" aria-label="${esc(moveLabel(r.blk))}" title="${esc(moveLabel(r.blk))}">⇄</span>` : '';
+    return `<div class="${cls}" data-v="${v}" data-s="${side}"><span class="ln">${li >= 0 ? li + 1 : ''}</span><span class="tx">${mkHtml(mk, mk ? (r.t === 'c' ? (side ? '変更後' : '変更前') : side ? '右のみ' : '左のみ') : '')}${mvMk}${hfMk}${tx}</span></div>`;
   }
   /* 一列表示の1行（d: 一列表示での行番号） */
   function unifiedRowHtml(d, fd = -1, ld = -1) {
@@ -704,9 +708,110 @@ const TV = (() => {
   }
   function blockKind(b) {
     let d = 0, i = 0, c = 0; for (let k = b.r0; k < b.r1; k++) { const t = st.rows[k].t; if (t === 'd') d++; else if (t === 'i') i++; else if (t === 'c') c++; }
-    return c || (d && i) ? '変更' : d ? '左のみ' : i ? '右のみ' : '空白・空行';
+    const base = c || (d && i) ? '変更' : d ? '左のみ' : i ? '右のみ' : '空白・空行';
+    const bi = st.blocks.indexOf(b);
+    return moveOf(bi) ? '移動' : base;
   }
   const lineRange = (a0, a1) => a1 <= a0 ? '—' : a1 - a0 === 1 ? `${a0 + 1}行目` : `${a0 + 1}–${a1}行目`;
+  /* ---------- 移動したかたまりを見つける（FR-R3-03・FR-R4-01） ----------
+     3回目に2人、4回目に9人（今回もっとも多い要望）から「移動した段落・条・章・行・関数・
+     JSON のかたまりを『移動』として示してほしい」と要望された。
+     いまは、段落を動かすと「左のみ（削除）」と「右のみ（追加）」の2つの差分になり、
+     何十行が消えて何十行が増えたように見える。
+
+     見つけ方：
+     1. 連続した「左のみ」の並び（削除のかたまり）と「右のみ」の並び（追加のかたまり）を集める
+     2. 中身の鍵（比較に使う行の番号の並び）が同じものを組にする＝そのまま動いたかたまり
+     3. 残りは、行の集まりの似ている度合い（Dice 係数）が 0.8 以上のものを組にする
+        ＝動かしたうえで少し書き換えたかたまり
+     小さすぎるかたまり（1行で、中身が20文字未満）は対象にしない（空行や記号だけの行が
+     たまたま一致して「移動」と出るのを防ぐ）。
+     見つけても差分の数は変えない（移動も変更なので数える）。表示と一覧に「移動」と添えるだけ。 */
+  const MOVE_MIN_CH = 20;
+  function findMoves(rows, blocks, ia, ib) {
+    const A = L(0), B = L(1), moves = new Map();
+    if (blocks.length < 2) return moves;
+    // かたまりごとに、片側だけの並びを取り出す
+    const runs = [];
+    blocks.forEach((b, bi) => {
+      let kind = null, r0 = -1;
+      const flush = r1 => {
+        if (kind === null) return;
+        const idx = [];
+        for (let q = r0; q < r1; q++) { const r = rows[q]; idx.push(kind === 'd' ? ia[r.a] : ib[r.b]); }
+        const lines = [];
+        for (let q = r0; q < r1; q++) { const r = rows[q]; lines.push(kind === 'd' ? A[r.a] : B[r.b]); }
+        const ch = lines.join('').replace(/\s/g, '').length;
+        if (idx.length > 1 || ch >= MOVE_MIN_CH) runs.push({ kind, bi, r0, r1, idx, lines, ch });
+        kind = null; r0 = -1;
+      };
+      for (let q = b.r0; q < b.r1; q++) {
+        const t = rows[q].t;
+        if (t !== 'd' && t !== 'i') { flush(q); continue; }
+        if (t !== kind) { flush(q); kind = t; r0 = q; }
+      }
+      flush(b.r1);
+    });
+    const del = runs.filter(r => r.kind === 'd'), ins = runs.filter(r => r.kind === 'i');
+    if (!del.length || !ins.length) return moves;
+    const used = new Set();
+    const key = r => r.idx.join(',');
+    // 1) 中身がそのまま同じもの
+    const byKey = new Map();
+    for (const r of ins) { const k = key(r); if (!byKey.has(k)) byKey.set(k, []); byKey.get(k).push(r); }
+    /* 「中身も変更」と言うのは、本当に中身が違うときだけにする。
+       行の番号の並びが違っても、行の集まりが同じなら、かたまりの切れ目の違いにすぎない
+       （空行の揃え方で、同じ段落が別の範囲に分かれることがある） */
+    const bag = ls => { const m = new Map(); for (const l of ls) { const k = l.replace(/\s+/g, ''); if (!k) continue; m.set(k, (m.get(k) || 0) + 1); } return m; };
+    const sameBag = (x, y) => { const a2 = bag(x), b2 = bag(y); if (a2.size !== b2.size) return false; for (const [k, v] of a2) if (b2.get(k) !== v) return false; return true; };
+    const pair = (d, i) => {
+      used.add(i);
+      const exact = sameBag(d.lines, i.lines);
+      moves.set(d.bi, { to: i.bi, dir: 'out', exact, a0: d.r0, a1: d.r1 });
+      moves.set(i.bi, { to: d.bi, dir: 'in', exact, a0: i.r0, a1: i.r1 });
+    };
+    for (const d of del) {
+      if (moves.has(d.bi)) continue;
+      const cand = (byKey.get(key(d)) || []).filter(x => !used.has(x) && !moves.has(x.bi));
+      if (cand.length) pair(d, cand[0]);
+    }
+    // 2) 動かしたうえで少し書き換えたもの（行の集まりの似ている度合いで）
+    const setOf = r => { const m = new Map(); for (const l of r.lines) { const k = l.replace(/\s+/g, ''); if (!k) continue; m.set(k, (m.get(k) || 0) + 1); } return m; };
+    const dice = (x, y) => {
+      let c = 0, nx = 0, ny = 0;
+      for (const v of x.values()) nx += v;
+      for (const v of y.values()) ny += v;
+      if (!nx || !ny) return 0;
+      for (const [k, v] of x) { const w = y.get(k); if (w) c += Math.min(v, w); }
+      return 2 * c / (nx + ny);
+    };
+    const insLeft = ins.filter(x => !used.has(x) && !moves.has(x.bi));
+    if (insLeft.length) {
+      const dsets = new Map();
+      for (const d of del) { if (moves.has(d.bi)) continue; dsets.set(d, setOf(d)); }
+      const isets = new Map();
+      for (const i of insLeft) isets.set(i, setOf(i));
+      for (const [d, ds] of dsets) {
+        if (moves.has(d.bi) || d.lines.length < 2) continue;   // 1行だけの書き換えは「移動」と言い切れない
+        let best = null, bestS = 0.8;
+        for (const [i, is] of isets) {
+          if (used.has(i) || moves.has(i.bi) || i.lines.length < 2) continue;
+          const sim = dice(ds, is);
+          if (sim > bestS) { bestS = sim; best = i; }
+        }
+        if (best) pair(d, best);
+      }
+    }
+    return moves;
+  }
+  // そのかたまりが移動かどうか（表示・一覧・レポートで使う）
+  const moveOf = bi => (st.moves ? st.moves.get(bi) : null);
+  function moveLabel(bi) {
+    const m = moveOf(bi); if (!m) return '';
+    const o = st.blocks[m.to]; if (!o) return '';
+    const where = m.dir === 'out' ? `右 ${lineRange(o.b0, o.b1)}へ` : `左 ${lineRange(o.a0, o.a1)}から`;
+    return `移動（${where}${m.exact ? '' : '・中身も変更'}）`;
+  }
   function blockLabel(i) { const b = st.blocks[i]; return `#${i + 1} ${blockKind(b)} 左 ${lineRange(b.a0, b.a1)}・右 ${lineRange(b.b0, b.b1)}`; }
 
   /* ---------- 表（Excel・CSV・TSV）の列の手がかり ----------
@@ -883,6 +988,9 @@ const TV = (() => {
         return `${a !== null ? `<div class="del">− ${f(ex(a))}</div>` : ''}${bb !== null ? `<div class="add">＋ ${f(ex(bb))}</div>` : ''}`; })()}`
         // 表（Excel・CSV・TSV）では、変わった列の名前とセル番地を添える
         + (() => { const cc = r.t === 'c' ? colClue(r) : []; return cc.length ? `<div class="tb-clue">${cc.map(x => esc(x)).join('<br>')}</div>` : ''; })()
+        // 移動したかたまりは、行き先（または出どころ）を出し、押すとその相手へ移る
+        + (() => { const ml = moveLabel(i); const m = moveOf(i);
+          return ml ? `<button type="button" class="mv-clue" data-mv="${m.to}" title="移動の相手の差分へ移る">⇄ ${esc(ml)}</button>` : ''; })()
         + `${more}</div>` +
       `<div class="nt-sum">${Notes.chip(id)}</div></div>`;
   }
@@ -928,6 +1036,9 @@ const TV = (() => {
     if (ir.top < lr.top || ir.bottom > lr.bottom) it.scrollIntoView({ block: 'nearest' });
   }
   ntPanel.addEventListener('click', e => {
+    // 移動の相手へ移る
+    const mv = e.target.closest('[data-mv]');
+    if (mv) { e.stopPropagation(); go(+mv.dataset.mv); return; }
     // 「ほか N 行を出す」の開閉（差分の選択より先に処理する）
     const mb = e.target.closest('[data-more]');
     if (mb) {
@@ -962,7 +1073,7 @@ const TV = (() => {
     const A = L(0), B = L(1), o = Notes.all();
     const rows = st.blocks.map((b, i) => {
       const v = o[st.noteIds[i]] || {};
-      return { no: i + 1, blkIdx: i, kind: blockKind(b), left: lineRange(b.a0, b.a1), right: lineRange(b.b0, b.b1), before: A.slice(b.a0, b.a1).join('\n'), after: B.slice(b.b0, b.b1).join('\n'), st: v.st || '', text: v.text || '', by: v.by || '', at: v.at || 0 };
+      return { no: i + 1, blkIdx: i, kind: blockKind(b) + (moveLabel(i) ? `（${moveLabel(i).replace(/^移動/, '').replace(/^（|）$/g, '')}）`.replace('（）', '') : ''), left: lineRange(b.a0, b.a1), right: lineRange(b.b0, b.b1), before: A.slice(b.a0, b.a1).join('\n'), after: B.slice(b.b0, b.b1).join('\n'), st: v.st || '', text: v.text || '', by: v.by || '', at: v.at || 0 };
     });
     // 末尾の改行の有無の違いも、変更点の1つとして一覧の最後に載せる（差分の件数には数えない）
     const nn = noNLSide();
@@ -1025,6 +1136,9 @@ const TV = (() => {
       let dl = 0, il = 0, cl = 0;
       for (const r of st.rows) { if (r.t === 'c') cl++; else if (r.t === 'd') dl++; else if (r.t === 'i') il++; }
       msg = `差分 <b>${st.cur >= 0 ? st.cur + 1 : '-'} / ${n}</b> 箇所<span>変更 ${fmtNum(cl)}行・左のみ ${fmtNum(dl)}行・右のみ ${fmtNum(il)}行</span>`;
+      // 移動したかたまりの数（出どころと行き先で2つになるので、組の数にする）
+      const nmv = st.moves ? st.moves.size / 2 : 0;
+      if (nmv >= 1) msg += `<span title="消えて増えたのではなく、同じ中身が別の場所へ動いたものです。一覧の「⇄ 移動」で相手へ移れます">（うち移動 ${fmtNum(nmv)} 組）</span>`;
       if (shifted()) msg += `<span title="行を足した・消したために、数式の参照の番号（=C5 → =C6 など）だけがずれている行です">（数式の番号ずれだけの ${fmtNum(shifted())} 行は、変更に数えていません）</span>`;
       if (st.skipCols.size) msg += `<span title="［比較条件］の「比較しない列」で選んだ列です。表示はそのままで、比較のときだけ外しています">（${st.skipCols.size} 列を比較から外しています）</span>`;
       if (hfCount()) msg += `<span title="ページの端にあって毎ページ繰り返される行（版名・ページ番号・部署名など）です。行の対応付けからも外しているので、差分の箇所には数えません。［比較条件］の「ヘッダー・フッター」で戻せます">（ヘッダー・フッターの ${fmtNum(hfCount())} 行は、比較から外しています）</span>`;
