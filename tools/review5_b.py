@@ -1650,6 +1650,8 @@ R10_MEAS = [
 R10_COLOR = [('BK', 'ブラック'), ('CM', 'キャメル'), ('NV', 'ネイビー'), ('GY', 'ミドルグレー'), ('OW', 'オフホワイト')]
 R10_SIZE = ['S', 'M', 'L', 'XL', 'XXL']
 R10_FACT = ['JP-OKY-01', 'CN-DLN-04', 'CN-QGD-02', 'VN-HPG-03', 'MM-YGN-01']
+# 1st サンプルの実測値（仕様値からの差。2nd サンプルでも同じ実物を測っているので、この値は変えない）
+R10_ACT = [0.0, 0.5, -0.3, 1.2, 0.0, -0.6, 0.4, 0.0, -0.4, 0.8, 0.3, -0.4, 0.0, 0.5, 0.0, -0.1, 0.4, 0.0, -0.3, 0.6, 0.4, 0.0, 0.5, 0.0, -0.2]
 
 
 def _coat(path, v):
@@ -1800,7 +1802,7 @@ def r10(d):
         ws2.write_row('A3', ['No.', '計測箇所', '仕様値', '実測値', '差', '許容差', '判定'], f_h)
         for i, (no, nmi, how, m, g, tol) in enumerate(R10_MEAS):
             m2, _ = mods.get(nmi, (m, g)); t2 = tolmod.get(nmi, tol)
-            act = round(m2 + [0.0, 0.5, -0.3, 1.2, 0.0, -0.6, 0.4, 0.0, -0.2, 0.8, 0.3, -0.4, 0.0, 0.5, 0.0, -0.1, 0.2, 0.0, -0.3, 0.6, 0.4, 0.0, 0.5, 0.0, -0.2][i], 1)
+            act = round(m + R10_ACT[i], 1)        # 実測値は 1st・2nd で同じ（同じ実物を測った値）
             r = 3 + i
             ws2.write(r, 0, no, f_c); ws2.write(r, 1, nmi, f_s)
             ws2.write_formula(r, 2, f"=サイズ仕様!E{r + 2}", f_n, m2); ws2.write_number(r, 3, act, f_n)
@@ -1818,7 +1820,17 @@ def r10(d):
     V0 = sizes(f'{d}/{z0n}', '1st サンプル（2026年11月10日）', {}, {})
     V1 = sizes(f'{d}/{z1n}', '2nd サンプル（2026年11月26日）', MODS, TOLM)
     nchg = sum(1 for a, b in zip(V0, V1) if a != b)
-    assert len(R10_MEAS) == 25 and nchg == len(MODS), (nchg, len(MODS))
+
+    def judge(mods, tolmod):
+        o = []
+        for i, (no, nmi, how, m, g, tol) in enumerate(R10_MEAS):
+            m2, _ = mods.get(nmi, (m, g)); t2 = tolmod.get(nmi, tol)
+            act = round(m + R10_ACT[i], 1); dv = round(act - m2, 1)
+            o.append((nmi, m2, act, dv, t2, abs(dv) <= float(t2.replace('±', ''))))
+        return o
+    J0 = judge({}, {}); J1 = judge(MODS, TOLM)
+    flips = [(a[0], a[3], b[3], a[4], b[4], a[5], b[5]) for a, b in zip(J0, J1) if a[5] != b[5]]
+    assert len(R10_MEAS) == 25 and nchg == len(MODS) and len(flips) == 6, (nchg, len(MODS), flips)
     key(d, f'■ サイズ仕様書（Excel・2シート「サイズ仕様」「検寸結果」・数値が多い）「{z0n}」→「{z1n}」。'
            f'計測箇所は {len(R10_MEAS)} か所で、明細は 5〜{4 + len(R10_MEAS)} 行目（行の増減はない＝同じ行番号どうしが同じ計測箇所）',
         '「サイズ仕様」シートの列：A No.／B 計測箇所／C 計測方法／D〜H 各サイズ（S・M・L・XL・XXL。M を基準に、グレーディングの値で等差）／I 許容差／J グレーディング／K 備考',
@@ -1827,8 +1839,9 @@ def r10(d):
         f'許容差の変更 2 か所：袖口幅 ±0.5 → ±0.3、ポケット口幅 ±0.3 → ±0.4（グレーディングの値は変わらない）',
         '版の欄（B2。結合セル）「1st サンプル（2026年11月10日）」→「2nd サンプル（2026年11月26日）」',
         '2枚目の「検寸結果」シート：仕様値（C 列）は「サイズ仕様」シートの M の値を参照する式なので、上の寸法の変更に連動して変わる。'
-        '実測値（D 列）は同じ値のままなので、差（E 列＝D−C の式）と判定（IF の式で「合格」「不合格」）が変わる行がある。'
-        '許容差を変えた2行も、判定の式の中の数字（±の値）が変わる',
+        '実測値（D 列）は同じ実物を測った値なので変わらない。したがって、差（E 列＝D−C の式。下へコピーした共有数式）と、'
+        '判定（G 列。IF(ABS(E)<=許容差,"合格","不合格") の式。式の中の許容差の数字も変わる）が動く',
+        f'判定が変わる行 {len(flips)} 行：' + '／'.join(f'{a}（差 {b:+.1f}→{c:+.1f}・許容差 {d}→{e}）{"合格→不合格" if f else "不合格→合格"}' for a, b, c, d, e, f, g in flips),
         '行の増減がないので、「行のずれを合わせない（同じ行番号どうしを比較）」が効く組。数字の桁が多いので、数字の差の札が読めるかも見る',
         'どちらも Excel なので［重ね合わせ］は使えない組')
 
@@ -1963,7 +1976,7 @@ def r10(d):
 
     def post():
         st = random.getstate(); random.seed(51010)
-        for src, dst, v in ((f'{d}/_tmp_sew1.pdf', sc0n, False), (f'{d}/_tmp_sew2.pdf', sc1n, True)):
+        for src, dst, v in ((f'{d}/_tmp_sew1.pdf', f'{d}/{sc0n}', False), (f'{d}/_tmp_sew2.pdf', f'{d}/{sc1n}', True)):
             im = rasterize(P(src), dpi=150)[0]
             red_note(im, 980, 300, '2.2', size=30, circle=(905, 288, 980, 322))
             red_note(im, 150, 905, 'OK', size=34)
