@@ -577,6 +577,8 @@ button:has(>.ic),summary:has(>.ic){display:inline-flex;align-items:center;justif
   .toolbar select,.ov-side select{font-size:14px}
   .nt-st button{min-height:40px;min-width:48px}
 }
+/* 表（Excel・CSV）で変わった列の手がかり */
+.tb-clue{margin:2px 0 0;font-size:11px;line-height:1.4;color:#2f4858;background:#eef6fa;border-left:2px solid #9ec7da;padding:1px 4px;word-break:break-all}
 /* 重ね合わせの変更箇所に添える手がかり（枠に重なる行の文字） */
 .ov-clue{margin:1px 0 0;font-size:11px;line-height:1.35;color:#3d4350;background:#f6f8fa;border-left:2px solid #c7ced8;padding:1px 4px;word-break:break-all}
 /* 変更点の一覧の「ほか N 行を出す」 */
@@ -2692,6 +2694,51 @@ const Office = (() => {
     return out.join('\n');
   }
 
+  /* 組み込みの数の書式（よく使うものだけ。ユーザー定義は styles.xml の numFmt から取る） */
+  const BUILTIN_NUM = {
+    1: '0', 2: '0.00', 3: '#,##0', 4: '#,##0.00', 9: '0%', 10: '0.00%', 11: '0.00E+00',
+    37: '#,##0;-#,##0', 38: '#,##0;[Red]-#,##0', 39: '#,##0.00;-#,##0.00', 40: '#,##0.00;[Red]-#,##0.00',
+    48: '##0.0E+0'
+  };
+  /* Excel の表示形式どおりに数を文字にする（扱う範囲はコードの説明のとおり）。
+     書式が分からない形のときは null を返し、呼び出し側が生の値を使う */
+  function fmtCell(n, code) {
+    if (!isFinite(n) || !code) return null;
+    // 「正;負;ゼロ」に分ける（引用符の中と \ の次の ; は区切りにしない）
+    const secs = []; let cur = '', q = false;
+    for (let i = 0; i < code.length; i++) {
+      const ch = code[i];
+      if (ch === '\\') { cur += ch + (code[i + 1] || ''); i++; continue; }
+      if (ch === '"') { q = !q; cur += ch; continue; }
+      if (ch === ';' && !q) { secs.push(cur); cur = ''; continue; }
+      cur += ch;
+    }
+    secs.push(cur);
+    const sec = n > 0 ? secs[0] : n < 0 ? (secs[1] || secs[0]) : (secs[2] !== undefined ? secs[2] : secs[0]);
+    if (sec === undefined) return null;
+    // 角かっこの指定（色・地域）は表示に使わない
+    let body = sec.replace(/\[[^\]]*\]/g, '');
+    if (/[ymdhs]/i.test(body.replace(/"[^"]*"|\\./g, ''))) return null;   // 日付・時刻の書式はここでは扱わない
+    if (/[eE]\+/.test(body)) return null;                                   // 指数表記は扱わない
+    const lit = x => x.replace(/"([^"]*)"/g, '$1').replace(/\\(.)/g, '$1').replace(/[*_].?/g, '');
+    // 数の置き場所（0 と # と , と .）を取り出し、前後の文字は飾りとして残す
+    const m = /[#0?][#0?,]*(?:\.[#0?]*)?%*/.exec(body);
+    // 数の置き場所がない節（「"－"」のような、ゼロのときに決まった文字を出す書式）は、その文字をそのまま出す
+    if (!m) { const only = lit(body).trim(); return /^[#0?]/.test(body) ? null : (only || null); }
+    const num = m[0], pre = body.slice(0, m.index), post = body.slice(m.index + num.length);
+    const pctNum = (num.match(/%/g) || []).length, pct = pctNum + (post.match(/%/g) || []).length;
+    const core = num.replace(/%/g, '');
+    const dot = core.indexOf('.');
+    const dec = dot < 0 ? 0 : (core.slice(dot + 1).match(/[0#?]/g) || []).length;
+    const group = /,/.test(dot < 0 ? core : core.slice(0, dot));
+    let v = Math.abs(n) * Math.pow(100, pct);
+    let t = v.toFixed(Math.min(20, dec));
+    if (group) { const [i2, f2] = t.split('.'); t = i2.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (f2 ? '.' + f2 : ''); }
+    // 負の数：書式に負の節があればその飾りを使い、なければ「-」を付ける
+    const sign = n < 0 && secs.length < 2 ? '-' : '';
+    return lit(pre) + sign + t + '%'.repeat(pctNum) + lit(post);
+  }
+
   /* ---- Excel ---- */
   function colIdx(ref) { let n = 0; for (const ch of ref) { const c = ch.charCodeAt(0); if (c < 65 || c > 90) break; n = n * 26 + (c - 64); } return n - 1; }
   function colName(i) { let s = ''; for (let n = i + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s; return s; }
@@ -2741,14 +2788,17 @@ const Office = (() => {
     return out;
   }
   async function xlsx(zip, info) {
-    const ss = [], keys = []; let keyed = false; // keys：比較用の行（数式を相対位置の形にしたもの。out と同じ並び）
+    const ss = [], keys = []; let keyed = false, fmted = false; // keys：比較用の行（数式を相対位置の形に、数は生の値にしたもの。out と同じ並び）
+    /* pos：取り出した行1つごとの「どのシートの何行目か」（out と同じ並び。区切りの行は null）。
+       変更箇所に「G12」のようなセル番地を添えるのに使う（のべ3人以上の要望。FR-R3-05・FR-R4-03・FR-R5-08） */
+    const pos = [];
     const ssd = await xmlOf(zip, 'xl/sharedStrings.xml');
     if (ssd) for (const si of all(ssd, 'si')) ss.push(all(si, 't').filter(t => t.parentNode.localName !== 'rPh').map(t => t.textContent).join(''));
     // 日付の表示形式のセルを判定する（日付は内部では通し番号で保存されている）
     const dateStyle = [];
     const sd = await xmlOf(zip, 'xl/styles.xml');
+    const custom = new Map();
     if (sd) {
-      const custom = new Map();
       for (const nf of all(sd, 'numFmt')) custom.set(+nf.getAttribute('numFmtId'), nf.getAttribute('formatCode') || '');
       /* セルの書式の種類を見分ける。''＝日付ではない / 'd'＝日付（時刻を含むことがある）/
          't'＝時:分 / 't:s'＝時:分:秒 / 'd:s'＝日付＋時:分:秒 / 'm:s'＝分:秒 /
@@ -2803,6 +2853,24 @@ const Office = (() => {
       const frac = n - Math.floor(n);
       return frac > 1e-6 ? `${n >= 1 ? date + ' ' : ''}${time}` : date;
     };
+    /* ---- 表示形式どおりに数を出す ----
+       のべ3〜7人の利用者から「Excel の見た目どおりに出してほしい」と要望された
+       （構成比が 0.2507… のままで読めない、桁区切り、％、¥、△。FR-R5-09・FR-R4-03・FR-R3-05）。
+       Excel の書式は、「正の数;負の数;ゼロ;文字」を ; で区切って書く。
+       ここで扱うのは実際の業務ファイルに出てくる形に絞る：
+         #,##0 / 0.00 / 0.0% / "¥"#,##0 / #,##0"円" / [Red]▲#,##0 / "△"0.00% / "－"
+       [Red] や [$-411] のような角かっこの指定は、色や地域の指定なので表示には使わない。
+       **表示だけを変え、比較は生の値で行う**（丸めで差が隠れないように。比較用の行 keys に生の値を入れる） */
+    const numFmt = [];   // スタイル番号 → 書式（日付・時刻でないもの）
+    if (sd) {
+      const xfs2 = all(sd, 'cellXfs')[0];
+      if (xfs2) kids(xfs2, 'xf').forEach((xf, i) => {
+        if (dateStyle[i]) return;
+        const id = +xf.getAttribute('numFmtId');
+        const code = custom.get(id) || BUILTIN_NUM[id] || '';
+        if (code && code !== 'General') numFmt[i] = code;
+      });
+    }
     const wb = await xmlOf(zip, 'xl/workbook.xml');
     if (!wb) throw new Error('xl/workbook.xml が見つかりません');
     const rels = await relsMap(zip, 'xl/_rels/workbook.xml.rels');
@@ -2815,7 +2883,7 @@ const Office = (() => {
       const doc = await xmlOf(zip, path); if (!doc) continue;
       // 非表示のシートも比較の対象にする。見えていないシートの内容だと分かるよう、見出しに書く
       const hidden = /hidden/i.test(sh.getAttribute('state') || '');
-      out.push(`===== シート: ${name}${hidden ? '（非表示）' : ''} =====`); keys.push(out[out.length - 1]);
+      out.push(`===== シート: ${name}${hidden ? '（非表示）' : ''} =====`); keys.push(out[out.length - 1]); pos.push(null);
       // 共有数式の先頭のセル（本文のあるもの）を先に集める
       const shared = new Map();
       for (const f of all(doc, 'f')) {
@@ -2828,12 +2896,21 @@ const Office = (() => {
         for (const c of kids(row, 'c')) {
           const r = c.getAttribute('r'); const ci = r ? colIdx(r) : cells.length;
           const t = c.getAttribute('t'); const v = kids(c, 'v')[0];
-          let val = '';
+          let val = '', kraw = null;
           if (t === 's') val = v ? (ss[parseInt(v.textContent, 10)] ?? '') : '';
           else if (t === 'inlineStr') val = all(c, 't').map(x => x.textContent).join('');
           else if (t === 'b') val = v ? (v.textContent === '1' ? 'TRUE' : 'FALSE') : '';
           else if (t === 'str' || t === 'e') val = v ? v.textContent : '';
-          else { const dk = dateStyle[+(c.getAttribute('s') || 0)]; val = v ? (dk ? serialToDate(v.textContent, dk) : v.textContent) : ''; }
+          else {
+            const si = +(c.getAttribute('s') || 0), dk = dateStyle[si];
+            val = v ? (dk ? serialToDate(v.textContent, dk) : v.textContent) : '';
+            /* 表示形式どおりに出す。比較は生の値で行うので、kraw に生の値を取っておく
+               （丸めで差が隠れないように。「0.0%」書式の 0.074074… と 0.074075 は同じ見た目になる） */
+            if (v && !dk && numFmt[si]) {
+              const f2 = fmtCell(parseFloat(v.textContent), numFmt[si]);
+              if (f2 !== null && f2 !== val) { kraw = val; val = f2; fmted = true; }
+            }
+          }
           // 数式は「値 ‹=数式›」の形で比較対象に含める（数式だけの変更も見落とさないように）
           const f = kids(c, 'f')[0];
           let ftext = f ? f.textContent : '';
@@ -2842,12 +2919,12 @@ const Office = (() => {
             const mst = shared.get(f.getAttribute('si')), pos = cellPos(r);
             if (mst && pos) ftext = shiftFormula(mst.text, pos.r - mst.r, pos.c - mst.c);
           }
-          let kval = val;
+          let kval = kraw !== null ? kraw : val;
           if (ftext) {
             const pos = cellPos(r), rel = pos ? relFormula(ftext, pos.r, pos.c) : ftext;
             // ROW()・COLUMN() だけで決まる数式（通し番号の =ROW()-3 など）は、行を足すと値も変わる。位置で決まる値なので、比較では値を見ない
             const byPos = /\b(ROW|COLUMN)\s*\(\s*\)/i.test(ftext) && rel === ftext;
-            kval = (byPos || val === '' ? '' : val + ' ') + '‹=' + rel + '›';
+            kval = (byPos || kval === '' ? '' : kval + ' ') + '‹=' + rel + '›';
             val = (val === '' ? '' : val + ' ') + '‹=' + ftext + '›';
             if (kval !== val) keyed = true;
           }
@@ -2855,11 +2932,16 @@ const Office = (() => {
           cells[ci] = val.replace(/\r?\n/g, '↵'); kcells[ci] = kval.replace(/\r?\n/g, '↵');
         }
         while (cells.length && cells[cells.length - 1] === '') { cells.pop(); kcells.pop(); }
-        if (cells.length) { out.push(cells.join('\t')); keys.push(kcells.join('\t')); }
+        if (cells.length) {
+          out.push(cells.join('\t')); keys.push(kcells.join('\t'));
+          pos.push({ sheet: name, row: +(row.getAttribute('r') || 0) || null });
+        }
       }
-      out.push(''); keys.push('');
+      out.push(''); keys.push(''); pos.push(null);
     }
-    if (info && keyed) info.keys = keys;
+    // 比較用の行は、数式を相対位置に直したときと、表示形式で数を整えたときに作る（どちらも表示と中身が違う）
+    if (info && (keyed || fmted)) info.keys = keys;
+    if (info) info.pos = pos;
     return out.join('\n');
   }
 
@@ -3933,7 +4015,7 @@ const TV = (() => {
     if (o.pos) ({ rows, blocks } = byLineNumber(A, B, ia, ib));
     else if (!skip) ({ rows, blocks } = Diff.buildRows(Diff.seq(ia, ib), A, B, { same: (i, j) => ia[i] === ib[j] }));
     else ({ rows, blocks } = diffSkipping(A, B, ia, ib, skip, eqSkipped));
-    st.rows = rows; st.blocks = blocks; st.hit = -1; st.shifted = undefined; st.hfHint = undefined; st.ntOpen.clear();
+    st.rows = rows; st.blocks = blocks; st.hit = -1; st.shifted = undefined; st.hfHint = undefined; st.ntOpen.clear(); st.hdrCache = new Map();
     st.noteIds = S[0] && S[1] ? Notes.textIds(blocks, A, B) : []; noteClasses();
     if (!keepPos) st.expanded.clear();
     let mx = 0;
@@ -4507,6 +4589,83 @@ const TV = (() => {
   }
   const lineRange = (a0, a1) => a1 <= a0 ? '—' : a1 - a0 === 1 ? `${a0 + 1}行目` : `${a0 + 1}–${a1}行目`;
   function blockLabel(i) { const b = st.blocks[i]; return `#${i + 1} ${blockKind(b)} 左 ${lineRange(b.a0, b.a1)}・右 ${lineRange(b.b0, b.b1)}`; }
+
+  /* ---------- 表（Excel・CSV・TSV）の列の手がかり ----------
+     「28列・横5453px に対し表示幅704px、見出し行は横スクロールに追従しない →
+      ○印がどのアレルゲン列か読み違える」（5回目のレビューで食品の品質保証が［高］で報告）。
+     のべ3人以上から「セル番地で示してほしい」とも要望された（FR-R3-05・FR-R4-03・FR-R5-08）。
+     表示そのものを表に作り替えるのは大きいので、まず**変わった列の名前とセル番地を添える**。 */
+  const COL_SEP = s => (s.kind === 'xlsx' || /\.tsv$/i.test(s.name || '') ? '\t' : ',');
+  const tableSide = side => {
+    const s = S[side];
+    if (!s) return null;
+    if (s.kind === 'xlsx') return { sep: '\t', sheets: true };
+    if (/\.(csv|tsv)$/i.test(s.name || '')) return { sep: COL_SEP(s), sheets: false };
+    return null;
+  };
+  // CSV の1行を項目に分ける（引用符の中の区切りは無視する）
+  function splitRow(line, sep) {
+    if (sep === '\t') return line.split('\t');
+    const out = []; let cur = '', q = false;
+    for (let i = 0; i < line.length; i++) {
+      const c = line[i];
+      if (c === '"') { if (q && line[i + 1] === '"') { cur += '"'; i++; } else q = !q; continue; }
+      if (c === sep && !q) { out.push(cur); cur = ''; continue; }
+      cur += c;
+    }
+    out.push(cur);
+    return out;
+  }
+  const colLetter = i => { let n = i + 1, t = ''; while (n > 0) { const m = (n - 1) % 26; t = String.fromCharCode(65 + m) + t; n = ((n - 1 - m) / 26) | 0; } return t; };
+  /* その行が属する表の見出し（列の名前）。Excel はシートの区切りの次の行、CSV は1行目 */
+  function headerFor(side, li) {
+    const s = S[side], tb = tableSide(side); if (!s || !tb) return null;
+    const key = `${side}:${li}`;
+    st.hdrCache = st.hdrCache || new Map();
+    if (st.hdrCache.has(key)) return st.hdrCache.get(key);
+    /* 見出しの行は「最初の行」とは限らない（題名の行が上にあることが多い）。
+       表の先頭から5行のうち、空でない項目がいちばん多い行を見出しとする
+       （題名の行は1項目、見出しの行は列の数だけある。28列のアレルゲン一覧で題名の行を拾っていた） */
+    const pick = from => {
+      let best = null, bestN = 1, seen = 0;
+      for (let k = from; k < s.lines.length && seen < 5; k++) {
+        const t = s.lines[k];
+        if (!t.trim()) continue;
+        if (/^===== /.test(t)) break;
+        seen++;
+        const cs = splitRow(t, tb.sep), n = cs.filter(x => x.trim()).length;
+        if (n >= bestN) { bestN = n; best = cs; }
+      }
+      return best;
+    };
+    let h = null;
+    if (tb.sheets) {
+      for (let i = li; i >= 0; i--) {
+        if (/^===== シート: /.test(s.lines[i])) { h = pick(i + 1); break; }
+      }
+    } else h = pick(0);
+    st.hdrCache.set(key, h);
+    return h;
+  }
+  /* 変わった列の手がかり。返り値：'3列目「小麦」 B12: ○ → ●' のような文の配列 */
+  function colClue(r) {
+    const tb = tableSide(0) || tableSide(1); if (!tb || r.a < 0 || r.b < 0) return [];
+    const A = L(0), B = L(1);
+    const la = A[r.a], lb = B[r.b]; if (la === undefined || lb === undefined) return [];
+    const ca = splitRow(la, tb.sep), cb = splitRow(lb, tb.sep);
+    if (ca.length !== cb.length || ca.length < 2) return [];   // 列の数が違う行は、どの列とも言えない
+    const hdr = headerFor(0, r.a) || headerFor(1, r.b);
+    const pa = S[0] && S[0].cellPos ? S[0].cellPos[r.a] : null;
+    const out = [];
+    for (let i = 0; i < ca.length && out.length < 6; i++) {
+      if (ca[i] === cb[i]) continue;
+      const nm = hdr && hdr[i] ? hdr[i].trim() : '';
+      const addr = pa && pa.row ? `${colLetter(i)}${pa.row}` : '';
+      const cut = x => { const v = (x || '').replace(/ ‹[^›]*›/g, '').trim(); return v.length > 22 ? v.slice(0, 22) + '…' : (v || '（空）'); };
+      out.push(`${i + 1}列目${nm ? `「${nm}」` : ''}${addr ? ` ${addr}` : ''}: ${cut(ca[i])} → ${cut(cb[i])}`);
+    }
+    return out;
+  }
   const short = (s, n = 70) => s.length > n ? s.slice(0, n) + '…' : s;
   function noteItemHtml(i) {
     const b = st.blocks[i], A = L(0), B = L(1), id = st.noteIds[i];
@@ -4547,7 +4706,10 @@ const TV = (() => {
       // 左右が見た目で同じになるとき（空白だけ・見えない文字だけの違い）は、記号と文字コードを出す
       // （そうしないと「変更」と書いてあるのに変更前・変更後が同じに見え、ツールの誤りを疑われる）
       `<div class="nt-pv">${open ? allRows() : (() => { const hid = a !== null && bb !== null && looksSame(ex(a), ex(bb)), f = s => hid ? oddHtml(s) : esc(s);
-        return `${a !== null ? `<div class="del">− ${f(ex(a))}</div>` : ''}${bb !== null ? `<div class="add">＋ ${f(ex(bb))}</div>` : ''}`; })()}${more}</div>` +
+        return `${a !== null ? `<div class="del">− ${f(ex(a))}</div>` : ''}${bb !== null ? `<div class="add">＋ ${f(ex(bb))}</div>` : ''}`; })()}`
+        // 表（Excel・CSV・TSV）では、変わった列の名前とセル番地を添える
+        + (() => { const cc = r.t === 'c' ? colClue(r) : []; return cc.length ? `<div class="tb-clue">${cc.map(x => esc(x)).join('<br>')}</div>` : ''; })()
+        + `${more}</div>` +
       `<div class="nt-sum">${Notes.chip(id)}</div></div>`;
   }
   function noteCounts() {
@@ -4582,7 +4744,12 @@ const TV = (() => {
     $$('.nt-item.cur', list).forEach(el => { el.classList.remove('cur'); const ed = $('.nt-ed', el); if (ed) ed.remove(); });
     const it = $(`.nt-item[data-b="${st.cur}"]`, list); if (!it) return;
     it.classList.add('cur');
-    it.appendChild(Notes.editor(st.noteIds[st.cur], blockLabel(st.cur)));
+    {
+      const b2 = st.blocks[st.cur];
+      let cc = [];
+      for (let q = b2.r0; q < b2.r1 && !cc.length; q++) if (st.rows[q].t === 'c') cc = colClue(st.rows[q]);
+      it.appendChild(Notes.editor(st.noteIds[st.cur], blockLabel(st.cur) + (cc.length ? `　${cc[0]}` : '')));
+    }
     const lr = list.getBoundingClientRect(), ir = it.getBoundingClientRect();
     if (ir.top < lr.top || ir.bottom > lr.bottom) it.scrollIntoView({ block: 'nearest' });
   }
@@ -4873,6 +5040,7 @@ th .sub{font-weight:400;color:#666;font-size:11px;word-break:break-all}
 .wsc{position:relative;color:transparent}.wsc::before{position:absolute;left:0;top:0;color:#9aa5b1;font-size:.8em}.wsp::before{content:"·";left:.15em}.wzsp::before{content:"□"}.wtab::before{content:"→"}.s1 .cd{background:#a8d4ff;text-decoration:underline;text-decoration-color:#0550ae;text-underline-offset:2px}
 .ipt{display:inline-block;width:0;height:1em;border-left:2px solid #0550ae;margin:0 1px;vertical-align:-.15em}.s1 .ipt{border-left-color:#b3261e}
 .dnum{font-family:sans-serif;font-size:10.5px;color:#0b4a8f;background:#eaf4ff;border:1px solid #7fbcf5;border-radius:8px;padding:0 4px;margin:0 3px}
+.colclue{margin-top:3px;font-size:11px;color:#2f4858;font-family:"BIZ UDPGothic","Meiryo",sans-serif}
 .wsc,.weol{color:#9aa5b1}
 td.mk{text-align:center;color:#444;font-weight:700}
 h2{font-family:"BIZ UDPGothic","Meiryo",sans-serif;font-size:15px;margin:18px 0 6px;padding-bottom:3px;border-bottom:2px solid #d0d7de}
@@ -4915,7 +5083,11 @@ tr.fold td{background:#eef3fb;color:#4c6a96;text-align:center;font-family:sans-s
     const nEol = nrows.some(x => x.no === '末尾');
     const noteTable = !nrows.length ? '' : `<h2>変更点の一覧</h2><div class="meta">確認済 ${nOk}・要確認 ${nAsk}・未確認 ${nrows.length - nOk - nAsk}（全 ${st.blocks.length} 箇所${nEol ? ' ＋ 末尾の改行' : ''}）</div>` +
       `<table class="nt"><colgroup><col style="width:42px"><col style="width:64px"><col style="width:110px"><col><col><col style="width:62px"><col style="width:24%"></colgroup><thead><tr><th>番号</th><th>種類</th><th>行（左・右）</th><th>変更前（左）</th><th>変更後（右）</th><th>確認</th><th>コメント</th></tr></thead><tbody>` +
-      nrows.map(x => `<tr><td>#${x.no}</td><td>${x.kind}</td><td>${x.left}<br>${x.right}</td><td class="b">${cutRows(x, 0)}</td><td class="a">${cutRows(x, 1)}</td><td>${nst[x.st]}</td><td>${esc(x.text).replace(/\n/g, '<br>')}${x.text && (x.by || x.at) ? `<div class="by">${esc(x.by)}${x.by ? '・' : ''}${x.at ? fmtDate(x.at) : ''}</div>` : ''}</td></tr>`).join('') + '</tbody></table><h2>比較結果</h2>';
+      nrows.map(x => `<tr><td>#${x.no}</td><td>${x.kind}</td><td>${x.left}<br>${x.right}${(() => {
+        const b2 = st.blocks[x.blkIdx]; let cc = [];
+        if (b2) for (let q = b2.r0; q < b2.r1 && !cc.length; q++) if (st.rows[q].t === 'c') cc = colClue(st.rows[q]);
+        return cc.length ? `<div class="colclue">${cc.map(y => esc(y)).join('<br>')}</div>` : '';
+      })()}</td><td class="b">${cutRows(x, 0)}</td><td class="a">${cutRows(x, 1)}</td><td>${nst[x.st]}</td><td>${esc(x.text).replace(/\n/g, '<br>')}${x.text && (x.by || x.at) ? `<div class="by">${esc(x.by)}${x.by ? '・' : ''}${x.at ? fmtDate(x.at) : ''}</div>` : ''}</td></tr>`).join('') + '</tbody></table><h2>比較結果</h2>';
     const html = `<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>比較レポート - ${esc(S[0].name)} / ${esc(S[1].name)}</title><style>${css}</style></head><body>
 <h1>比較レポート</h1>
 <div class="meta">作成日時: ${fmtDate(Date.now())}　<b>差分 ${st.blocks.length} 箇所</b>（変更 ${cl} 行・左のみ ${dl} 行・右のみ ${il} 行）${noNLSide() >= 0 ? `　<b style="color:#b45309">末尾の改行の有無も異なります（${noNLSide() ? '右' : '左'}は改行なしで終わる）</b>` : ''}${extra.map(t => `<br>※ ${esc(t)}`).join('')}${o.cond ? `${extra.length ? '<br>' : '　'}比較条件: ${esc(cond)}<br>
@@ -7838,6 +8010,8 @@ const App = (() => {
         // Excel：数式を相対位置の形にした比較用の行（番号がずれただけの数式を違いにしないため。テキスト比較で使う）
         // （抽出した文字の最後の空行は、行に分けるときに落ちるので、その分は切りそろえる）
         if (info.keys && info.keys.length >= s.lines.length && info.keys.length <= s.lines.length + 1) s.cmpKeys = info.keys.slice(0, s.lines.length);
+        // 行ごとの「どのシートの何行目か」。変更箇所にセル番地を添えるのに使う
+        if (info.pos && info.pos.length >= s.lines.length) s.cellPos = info.pos.slice(0, s.lines.length);
         return;
       }
     }

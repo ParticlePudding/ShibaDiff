@@ -567,6 +567,8 @@ button:has(>.ic),summary:has(>.ic){display:inline-flex;align-items:center;justif
   .toolbar select,.ov-side select{font-size:14px}
   .nt-st button{min-height:40px;min-width:48px}
 }
+/* 表（Excel・CSV）で変わった列の手がかり */
+.tb-clue{margin:2px 0 0;font-size:11px;line-height:1.4;color:#2f4858;background:#eef6fa;border-left:2px solid #9ec7da;padding:1px 4px;word-break:break-all}
 /* 重ね合わせの変更箇所に添える手がかり（枠に重なる行の文字） */
 .ov-clue{margin:1px 0 0;font-size:11px;line-height:1.35;color:#3d4350;background:#f6f8fa;border-left:2px solid #c7ced8;padding:1px 4px;word-break:break-all}
 /* 変更点の一覧の「ほか N 行を出す」 */

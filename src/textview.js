@@ -131,7 +131,7 @@ const TV = (() => {
     if (o.pos) ({ rows, blocks } = byLineNumber(A, B, ia, ib));
     else if (!skip) ({ rows, blocks } = Diff.buildRows(Diff.seq(ia, ib), A, B, { same: (i, j) => ia[i] === ib[j] }));
     else ({ rows, blocks } = diffSkipping(A, B, ia, ib, skip, eqSkipped));
-    st.rows = rows; st.blocks = blocks; st.hit = -1; st.shifted = undefined; st.hfHint = undefined; st.ntOpen.clear();
+    st.rows = rows; st.blocks = blocks; st.hit = -1; st.shifted = undefined; st.hfHint = undefined; st.ntOpen.clear(); st.hdrCache = new Map();
     st.noteIds = S[0] && S[1] ? Notes.textIds(blocks, A, B) : []; noteClasses();
     if (!keepPos) st.expanded.clear();
     let mx = 0;
@@ -705,6 +705,83 @@ const TV = (() => {
   }
   const lineRange = (a0, a1) => a1 <= a0 ? '—' : a1 - a0 === 1 ? `${a0 + 1}行目` : `${a0 + 1}–${a1}行目`;
   function blockLabel(i) { const b = st.blocks[i]; return `#${i + 1} ${blockKind(b)} 左 ${lineRange(b.a0, b.a1)}・右 ${lineRange(b.b0, b.b1)}`; }
+
+  /* ---------- 表（Excel・CSV・TSV）の列の手がかり ----------
+     「28列・横5453px に対し表示幅704px、見出し行は横スクロールに追従しない →
+      ○印がどのアレルゲン列か読み違える」（5回目のレビューで食品の品質保証が［高］で報告）。
+     のべ3人以上から「セル番地で示してほしい」とも要望された（FR-R3-05・FR-R4-03・FR-R5-08）。
+     表示そのものを表に作り替えるのは大きいので、まず**変わった列の名前とセル番地を添える**。 */
+  const COL_SEP = s => (s.kind === 'xlsx' || /\.tsv$/i.test(s.name || '') ? '\t' : ',');
+  const tableSide = side => {
+    const s = S[side];
+    if (!s) return null;
+    if (s.kind === 'xlsx') return { sep: '\t', sheets: true };
+    if (/\.(csv|tsv)$/i.test(s.name || '')) return { sep: COL_SEP(s), sheets: false };
+    return null;
+  };
+  // CSV の1行を項目に分ける（引用符の中の区切りは無視する）
+  function splitRow(line, sep) {
+    if (sep === '\t') return line.split('\t');
+    const out = []; let cur = '', q = false;
+    for (let i = 0; i < line.length; i++) {
+      const c = line[i];
+      if (c === '"') { if (q && line[i + 1] === '"') { cur += '"'; i++; } else q = !q; continue; }
+      if (c === sep && !q) { out.push(cur); cur = ''; continue; }
+      cur += c;
+    }
+    out.push(cur);
+    return out;
+  }
+  const colLetter = i => { let n = i + 1, t = ''; while (n > 0) { const m = (n - 1) % 26; t = String.fromCharCode(65 + m) + t; n = ((n - 1 - m) / 26) | 0; } return t; };
+  /* その行が属する表の見出し（列の名前）。Excel はシートの区切りの次の行、CSV は1行目 */
+  function headerFor(side, li) {
+    const s = S[side], tb = tableSide(side); if (!s || !tb) return null;
+    const key = `${side}:${li}`;
+    st.hdrCache = st.hdrCache || new Map();
+    if (st.hdrCache.has(key)) return st.hdrCache.get(key);
+    /* 見出しの行は「最初の行」とは限らない（題名の行が上にあることが多い）。
+       表の先頭から5行のうち、空でない項目がいちばん多い行を見出しとする
+       （題名の行は1項目、見出しの行は列の数だけある。28列のアレルゲン一覧で題名の行を拾っていた） */
+    const pick = from => {
+      let best = null, bestN = 1, seen = 0;
+      for (let k = from; k < s.lines.length && seen < 5; k++) {
+        const t = s.lines[k];
+        if (!t.trim()) continue;
+        if (/^===== /.test(t)) break;
+        seen++;
+        const cs = splitRow(t, tb.sep), n = cs.filter(x => x.trim()).length;
+        if (n >= bestN) { bestN = n; best = cs; }
+      }
+      return best;
+    };
+    let h = null;
+    if (tb.sheets) {
+      for (let i = li; i >= 0; i--) {
+        if (/^===== シート: /.test(s.lines[i])) { h = pick(i + 1); break; }
+      }
+    } else h = pick(0);
+    st.hdrCache.set(key, h);
+    return h;
+  }
+  /* 変わった列の手がかり。返り値：'3列目「小麦」 B12: ○ → ●' のような文の配列 */
+  function colClue(r) {
+    const tb = tableSide(0) || tableSide(1); if (!tb || r.a < 0 || r.b < 0) return [];
+    const A = L(0), B = L(1);
+    const la = A[r.a], lb = B[r.b]; if (la === undefined || lb === undefined) return [];
+    const ca = splitRow(la, tb.sep), cb = splitRow(lb, tb.sep);
+    if (ca.length !== cb.length || ca.length < 2) return [];   // 列の数が違う行は、どの列とも言えない
+    const hdr = headerFor(0, r.a) || headerFor(1, r.b);
+    const pa = S[0] && S[0].cellPos ? S[0].cellPos[r.a] : null;
+    const out = [];
+    for (let i = 0; i < ca.length && out.length < 6; i++) {
+      if (ca[i] === cb[i]) continue;
+      const nm = hdr && hdr[i] ? hdr[i].trim() : '';
+      const addr = pa && pa.row ? `${colLetter(i)}${pa.row}` : '';
+      const cut = x => { const v = (x || '').replace(/ ‹[^›]*›/g, '').trim(); return v.length > 22 ? v.slice(0, 22) + '…' : (v || '（空）'); };
+      out.push(`${i + 1}列目${nm ? `「${nm}」` : ''}${addr ? ` ${addr}` : ''}: ${cut(ca[i])} → ${cut(cb[i])}`);
+    }
+    return out;
+  }
   const short = (s, n = 70) => s.length > n ? s.slice(0, n) + '…' : s;
   function noteItemHtml(i) {
     const b = st.blocks[i], A = L(0), B = L(1), id = st.noteIds[i];
@@ -745,7 +822,10 @@ const TV = (() => {
       // 左右が見た目で同じになるとき（空白だけ・見えない文字だけの違い）は、記号と文字コードを出す
       // （そうしないと「変更」と書いてあるのに変更前・変更後が同じに見え、ツールの誤りを疑われる）
       `<div class="nt-pv">${open ? allRows() : (() => { const hid = a !== null && bb !== null && looksSame(ex(a), ex(bb)), f = s => hid ? oddHtml(s) : esc(s);
-        return `${a !== null ? `<div class="del">− ${f(ex(a))}</div>` : ''}${bb !== null ? `<div class="add">＋ ${f(ex(bb))}</div>` : ''}`; })()}${more}</div>` +
+        return `${a !== null ? `<div class="del">− ${f(ex(a))}</div>` : ''}${bb !== null ? `<div class="add">＋ ${f(ex(bb))}</div>` : ''}`; })()}`
+        // 表（Excel・CSV・TSV）では、変わった列の名前とセル番地を添える
+        + (() => { const cc = r.t === 'c' ? colClue(r) : []; return cc.length ? `<div class="tb-clue">${cc.map(x => esc(x)).join('<br>')}</div>` : ''; })()
+        + `${more}</div>` +
       `<div class="nt-sum">${Notes.chip(id)}</div></div>`;
   }
   function noteCounts() {
@@ -780,7 +860,12 @@ const TV = (() => {
     $$('.nt-item.cur', list).forEach(el => { el.classList.remove('cur'); const ed = $('.nt-ed', el); if (ed) ed.remove(); });
     const it = $(`.nt-item[data-b="${st.cur}"]`, list); if (!it) return;
     it.classList.add('cur');
-    it.appendChild(Notes.editor(st.noteIds[st.cur], blockLabel(st.cur)));
+    {
+      const b2 = st.blocks[st.cur];
+      let cc = [];
+      for (let q = b2.r0; q < b2.r1 && !cc.length; q++) if (st.rows[q].t === 'c') cc = colClue(st.rows[q]);
+      it.appendChild(Notes.editor(st.noteIds[st.cur], blockLabel(st.cur) + (cc.length ? `　${cc[0]}` : '')));
+    }
     const lr = list.getBoundingClientRect(), ir = it.getBoundingClientRect();
     if (ir.top < lr.top || ir.bottom > lr.bottom) it.scrollIntoView({ block: 'nearest' });
   }
@@ -1071,6 +1156,7 @@ th .sub{font-weight:400;color:#666;font-size:11px;word-break:break-all}
 .wsc{position:relative;color:transparent}.wsc::before{position:absolute;left:0;top:0;color:#9aa5b1;font-size:.8em}.wsp::before{content:"·";left:.15em}.wzsp::before{content:"□"}.wtab::before{content:"→"}.s1 .cd{background:#a8d4ff;text-decoration:underline;text-decoration-color:#0550ae;text-underline-offset:2px}
 .ipt{display:inline-block;width:0;height:1em;border-left:2px solid #0550ae;margin:0 1px;vertical-align:-.15em}.s1 .ipt{border-left-color:#b3261e}
 .dnum{font-family:sans-serif;font-size:10.5px;color:#0b4a8f;background:#eaf4ff;border:1px solid #7fbcf5;border-radius:8px;padding:0 4px;margin:0 3px}
+.colclue{margin-top:3px;font-size:11px;color:#2f4858;font-family:"BIZ UDPGothic","Meiryo",sans-serif}
 .wsc,.weol{color:#9aa5b1}
 td.mk{text-align:center;color:#444;font-weight:700}
 h2{font-family:"BIZ UDPGothic","Meiryo",sans-serif;font-size:15px;margin:18px 0 6px;padding-bottom:3px;border-bottom:2px solid #d0d7de}
@@ -1113,7 +1199,11 @@ tr.fold td{background:#eef3fb;color:#4c6a96;text-align:center;font-family:sans-s
     const nEol = nrows.some(x => x.no === '末尾');
     const noteTable = !nrows.length ? '' : `<h2>変更点の一覧</h2><div class="meta">確認済 ${nOk}・要確認 ${nAsk}・未確認 ${nrows.length - nOk - nAsk}（全 ${st.blocks.length} 箇所${nEol ? ' ＋ 末尾の改行' : ''}）</div>` +
       `<table class="nt"><colgroup><col style="width:42px"><col style="width:64px"><col style="width:110px"><col><col><col style="width:62px"><col style="width:24%"></colgroup><thead><tr><th>番号</th><th>種類</th><th>行（左・右）</th><th>変更前（左）</th><th>変更後（右）</th><th>確認</th><th>コメント</th></tr></thead><tbody>` +
-      nrows.map(x => `<tr><td>#${x.no}</td><td>${x.kind}</td><td>${x.left}<br>${x.right}</td><td class="b">${cutRows(x, 0)}</td><td class="a">${cutRows(x, 1)}</td><td>${nst[x.st]}</td><td>${esc(x.text).replace(/\n/g, '<br>')}${x.text && (x.by || x.at) ? `<div class="by">${esc(x.by)}${x.by ? '・' : ''}${x.at ? fmtDate(x.at) : ''}</div>` : ''}</td></tr>`).join('') + '</tbody></table><h2>比較結果</h2>';
+      nrows.map(x => `<tr><td>#${x.no}</td><td>${x.kind}</td><td>${x.left}<br>${x.right}${(() => {
+        const b2 = st.blocks[x.blkIdx]; let cc = [];
+        if (b2) for (let q = b2.r0; q < b2.r1 && !cc.length; q++) if (st.rows[q].t === 'c') cc = colClue(st.rows[q]);
+        return cc.length ? `<div class="colclue">${cc.map(y => esc(y)).join('<br>')}</div>` : '';
+      })()}</td><td class="b">${cutRows(x, 0)}</td><td class="a">${cutRows(x, 1)}</td><td>${nst[x.st]}</td><td>${esc(x.text).replace(/\n/g, '<br>')}${x.text && (x.by || x.at) ? `<div class="by">${esc(x.by)}${x.by ? '・' : ''}${x.at ? fmtDate(x.at) : ''}</div>` : ''}</td></tr>`).join('') + '</tbody></table><h2>比較結果</h2>';
     const html = `<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>比較レポート - ${esc(S[0].name)} / ${esc(S[1].name)}</title><style>${css}</style></head><body>
 <h1>比較レポート</h1>
 <div class="meta">作成日時: ${fmtDate(Date.now())}　<b>差分 ${st.blocks.length} 箇所</b>（変更 ${cl} 行・左のみ ${dl} 行・右のみ ${il} 行）${noNLSide() >= 0 ? `　<b style="color:#b45309">末尾の改行の有無も異なります（${noNLSide() ? '右' : '左'}は改行なしで終わる）</b>` : ''}${extra.map(t => `<br>※ ${esc(t)}`).join('')}${o.cond ? `${extra.length ? '<br>' : '　'}比較条件: ${esc(cond)}<br>

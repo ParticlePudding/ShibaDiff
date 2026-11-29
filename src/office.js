@@ -229,6 +229,51 @@ const Office = (() => {
     return out.join('\n');
   }
 
+  /* 組み込みの数の書式（よく使うものだけ。ユーザー定義は styles.xml の numFmt から取る） */
+  const BUILTIN_NUM = {
+    1: '0', 2: '0.00', 3: '#,##0', 4: '#,##0.00', 9: '0%', 10: '0.00%', 11: '0.00E+00',
+    37: '#,##0;-#,##0', 38: '#,##0;[Red]-#,##0', 39: '#,##0.00;-#,##0.00', 40: '#,##0.00;[Red]-#,##0.00',
+    48: '##0.0E+0'
+  };
+  /* Excel の表示形式どおりに数を文字にする（扱う範囲はコードの説明のとおり）。
+     書式が分からない形のときは null を返し、呼び出し側が生の値を使う */
+  function fmtCell(n, code) {
+    if (!isFinite(n) || !code) return null;
+    // 「正;負;ゼロ」に分ける（引用符の中と \ の次の ; は区切りにしない）
+    const secs = []; let cur = '', q = false;
+    for (let i = 0; i < code.length; i++) {
+      const ch = code[i];
+      if (ch === '\\') { cur += ch + (code[i + 1] || ''); i++; continue; }
+      if (ch === '"') { q = !q; cur += ch; continue; }
+      if (ch === ';' && !q) { secs.push(cur); cur = ''; continue; }
+      cur += ch;
+    }
+    secs.push(cur);
+    const sec = n > 0 ? secs[0] : n < 0 ? (secs[1] || secs[0]) : (secs[2] !== undefined ? secs[2] : secs[0]);
+    if (sec === undefined) return null;
+    // 角かっこの指定（色・地域）は表示に使わない
+    let body = sec.replace(/\[[^\]]*\]/g, '');
+    if (/[ymdhs]/i.test(body.replace(/"[^"]*"|\\./g, ''))) return null;   // 日付・時刻の書式はここでは扱わない
+    if (/[eE]\+/.test(body)) return null;                                   // 指数表記は扱わない
+    const lit = x => x.replace(/"([^"]*)"/g, '$1').replace(/\\(.)/g, '$1').replace(/[*_].?/g, '');
+    // 数の置き場所（0 と # と , と .）を取り出し、前後の文字は飾りとして残す
+    const m = /[#0?][#0?,]*(?:\.[#0?]*)?%*/.exec(body);
+    // 数の置き場所がない節（「"－"」のような、ゼロのときに決まった文字を出す書式）は、その文字をそのまま出す
+    if (!m) { const only = lit(body).trim(); return /^[#0?]/.test(body) ? null : (only || null); }
+    const num = m[0], pre = body.slice(0, m.index), post = body.slice(m.index + num.length);
+    const pctNum = (num.match(/%/g) || []).length, pct = pctNum + (post.match(/%/g) || []).length;
+    const core = num.replace(/%/g, '');
+    const dot = core.indexOf('.');
+    const dec = dot < 0 ? 0 : (core.slice(dot + 1).match(/[0#?]/g) || []).length;
+    const group = /,/.test(dot < 0 ? core : core.slice(0, dot));
+    let v = Math.abs(n) * Math.pow(100, pct);
+    let t = v.toFixed(Math.min(20, dec));
+    if (group) { const [i2, f2] = t.split('.'); t = i2.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (f2 ? '.' + f2 : ''); }
+    // 負の数：書式に負の節があればその飾りを使い、なければ「-」を付ける
+    const sign = n < 0 && secs.length < 2 ? '-' : '';
+    return lit(pre) + sign + t + '%'.repeat(pctNum) + lit(post);
+  }
+
   /* ---- Excel ---- */
   function colIdx(ref) { let n = 0; for (const ch of ref) { const c = ch.charCodeAt(0); if (c < 65 || c > 90) break; n = n * 26 + (c - 64); } return n - 1; }
   function colName(i) { let s = ''; for (let n = i + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s; return s; }
@@ -278,14 +323,17 @@ const Office = (() => {
     return out;
   }
   async function xlsx(zip, info) {
-    const ss = [], keys = []; let keyed = false; // keys：比較用の行（数式を相対位置の形にしたもの。out と同じ並び）
+    const ss = [], keys = []; let keyed = false, fmted = false; // keys：比較用の行（数式を相対位置の形に、数は生の値にしたもの。out と同じ並び）
+    /* pos：取り出した行1つごとの「どのシートの何行目か」（out と同じ並び。区切りの行は null）。
+       変更箇所に「G12」のようなセル番地を添えるのに使う（のべ3人以上の要望。FR-R3-05・FR-R4-03・FR-R5-08） */
+    const pos = [];
     const ssd = await xmlOf(zip, 'xl/sharedStrings.xml');
     if (ssd) for (const si of all(ssd, 'si')) ss.push(all(si, 't').filter(t => t.parentNode.localName !== 'rPh').map(t => t.textContent).join(''));
     // 日付の表示形式のセルを判定する（日付は内部では通し番号で保存されている）
     const dateStyle = [];
     const sd = await xmlOf(zip, 'xl/styles.xml');
+    const custom = new Map();
     if (sd) {
-      const custom = new Map();
       for (const nf of all(sd, 'numFmt')) custom.set(+nf.getAttribute('numFmtId'), nf.getAttribute('formatCode') || '');
       /* セルの書式の種類を見分ける。''＝日付ではない / 'd'＝日付（時刻を含むことがある）/
          't'＝時:分 / 't:s'＝時:分:秒 / 'd:s'＝日付＋時:分:秒 / 'm:s'＝分:秒 /
@@ -340,6 +388,24 @@ const Office = (() => {
       const frac = n - Math.floor(n);
       return frac > 1e-6 ? `${n >= 1 ? date + ' ' : ''}${time}` : date;
     };
+    /* ---- 表示形式どおりに数を出す ----
+       のべ3〜7人の利用者から「Excel の見た目どおりに出してほしい」と要望された
+       （構成比が 0.2507… のままで読めない、桁区切り、％、¥、△。FR-R5-09・FR-R4-03・FR-R3-05）。
+       Excel の書式は、「正の数;負の数;ゼロ;文字」を ; で区切って書く。
+       ここで扱うのは実際の業務ファイルに出てくる形に絞る：
+         #,##0 / 0.00 / 0.0% / "¥"#,##0 / #,##0"円" / [Red]▲#,##0 / "△"0.00% / "－"
+       [Red] や [$-411] のような角かっこの指定は、色や地域の指定なので表示には使わない。
+       **表示だけを変え、比較は生の値で行う**（丸めで差が隠れないように。比較用の行 keys に生の値を入れる） */
+    const numFmt = [];   // スタイル番号 → 書式（日付・時刻でないもの）
+    if (sd) {
+      const xfs2 = all(sd, 'cellXfs')[0];
+      if (xfs2) kids(xfs2, 'xf').forEach((xf, i) => {
+        if (dateStyle[i]) return;
+        const id = +xf.getAttribute('numFmtId');
+        const code = custom.get(id) || BUILTIN_NUM[id] || '';
+        if (code && code !== 'General') numFmt[i] = code;
+      });
+    }
     const wb = await xmlOf(zip, 'xl/workbook.xml');
     if (!wb) throw new Error('xl/workbook.xml が見つかりません');
     const rels = await relsMap(zip, 'xl/_rels/workbook.xml.rels');
@@ -352,7 +418,7 @@ const Office = (() => {
       const doc = await xmlOf(zip, path); if (!doc) continue;
       // 非表示のシートも比較の対象にする。見えていないシートの内容だと分かるよう、見出しに書く
       const hidden = /hidden/i.test(sh.getAttribute('state') || '');
-      out.push(`===== シート: ${name}${hidden ? '（非表示）' : ''} =====`); keys.push(out[out.length - 1]);
+      out.push(`===== シート: ${name}${hidden ? '（非表示）' : ''} =====`); keys.push(out[out.length - 1]); pos.push(null);
       // 共有数式の先頭のセル（本文のあるもの）を先に集める
       const shared = new Map();
       for (const f of all(doc, 'f')) {
@@ -365,12 +431,21 @@ const Office = (() => {
         for (const c of kids(row, 'c')) {
           const r = c.getAttribute('r'); const ci = r ? colIdx(r) : cells.length;
           const t = c.getAttribute('t'); const v = kids(c, 'v')[0];
-          let val = '';
+          let val = '', kraw = null;
           if (t === 's') val = v ? (ss[parseInt(v.textContent, 10)] ?? '') : '';
           else if (t === 'inlineStr') val = all(c, 't').map(x => x.textContent).join('');
           else if (t === 'b') val = v ? (v.textContent === '1' ? 'TRUE' : 'FALSE') : '';
           else if (t === 'str' || t === 'e') val = v ? v.textContent : '';
-          else { const dk = dateStyle[+(c.getAttribute('s') || 0)]; val = v ? (dk ? serialToDate(v.textContent, dk) : v.textContent) : ''; }
+          else {
+            const si = +(c.getAttribute('s') || 0), dk = dateStyle[si];
+            val = v ? (dk ? serialToDate(v.textContent, dk) : v.textContent) : '';
+            /* 表示形式どおりに出す。比較は生の値で行うので、kraw に生の値を取っておく
+               （丸めで差が隠れないように。「0.0%」書式の 0.074074… と 0.074075 は同じ見た目になる） */
+            if (v && !dk && numFmt[si]) {
+              const f2 = fmtCell(parseFloat(v.textContent), numFmt[si]);
+              if (f2 !== null && f2 !== val) { kraw = val; val = f2; fmted = true; }
+            }
+          }
           // 数式は「値 ‹=数式›」の形で比較対象に含める（数式だけの変更も見落とさないように）
           const f = kids(c, 'f')[0];
           let ftext = f ? f.textContent : '';
@@ -379,12 +454,12 @@ const Office = (() => {
             const mst = shared.get(f.getAttribute('si')), pos = cellPos(r);
             if (mst && pos) ftext = shiftFormula(mst.text, pos.r - mst.r, pos.c - mst.c);
           }
-          let kval = val;
+          let kval = kraw !== null ? kraw : val;
           if (ftext) {
             const pos = cellPos(r), rel = pos ? relFormula(ftext, pos.r, pos.c) : ftext;
             // ROW()・COLUMN() だけで決まる数式（通し番号の =ROW()-3 など）は、行を足すと値も変わる。位置で決まる値なので、比較では値を見ない
             const byPos = /\b(ROW|COLUMN)\s*\(\s*\)/i.test(ftext) && rel === ftext;
-            kval = (byPos || val === '' ? '' : val + ' ') + '‹=' + rel + '›';
+            kval = (byPos || kval === '' ? '' : kval + ' ') + '‹=' + rel + '›';
             val = (val === '' ? '' : val + ' ') + '‹=' + ftext + '›';
             if (kval !== val) keyed = true;
           }
@@ -392,11 +467,16 @@ const Office = (() => {
           cells[ci] = val.replace(/\r?\n/g, '↵'); kcells[ci] = kval.replace(/\r?\n/g, '↵');
         }
         while (cells.length && cells[cells.length - 1] === '') { cells.pop(); kcells.pop(); }
-        if (cells.length) { out.push(cells.join('\t')); keys.push(kcells.join('\t')); }
+        if (cells.length) {
+          out.push(cells.join('\t')); keys.push(kcells.join('\t'));
+          pos.push({ sheet: name, row: +(row.getAttribute('r') || 0) || null });
+        }
       }
-      out.push(''); keys.push('');
+      out.push(''); keys.push(''); pos.push(null);
     }
-    if (info && keyed) info.keys = keys;
+    // 比較用の行は、数式を相対位置に直したときと、表示形式で数を整えたときに作る（どちらも表示と中身が違う）
+    if (info && (keyed || fmted)) info.keys = keys;
+    if (info) info.pos = pos;
     return out.join('\n');
   }
 

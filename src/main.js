@@ -90,6 +90,8 @@ const App = (() => {
         // Excel：数式を相対位置の形にした比較用の行（番号がずれただけの数式を違いにしないため。テキスト比較で使う）
         // （抽出した文字の最後の空行は、行に分けるときに落ちるので、その分は切りそろえる）
         if (info.keys && info.keys.length >= s.lines.length && info.keys.length <= s.lines.length + 1) s.cmpKeys = info.keys.slice(0, s.lines.length);
+        // 行ごとの「どのシートの何行目か」。変更箇所にセル番地を添えるのに使う
+        if (info.pos && info.pos.length >= s.lines.length) s.cellPos = info.pos.slice(0, s.lines.length);
         return;
       }
     }
