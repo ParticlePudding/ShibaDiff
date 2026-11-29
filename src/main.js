@@ -51,7 +51,10 @@ const App = (() => {
       s.kind = 'pdf';
       s.pdf = await PDF.open(b, undefined, s.name);
       s.pageCount = s.pdf.numPages;
-      setText(s, await PDF.text(s.pdf, (i, n) => { $('#busyMsg').textContent = `PDFのテキストを抽出中… ${i} / ${n}`; }));
+      const pinfo = { geo: [] };
+      setText(s, await PDF.text(s.pdf, (i, n) => { $('#busyMsg').textContent = `PDFのテキストを抽出中… ${i} / ${n}`; }, pinfo));
+      // 行ごとの位置（ヘッダー・フッターを比較から外すのに使う）。行数とそろっているときだけ持つ
+      if (pinfo.geo.length === s.lines.length) s.geo = pinfo.geo;
       // 文字情報がない PDF か。そのうち「紙を取り込んだスキャン」なのか「アウトライン化した版下・図面」なのかも分ける
       s.noTextLayer = !s.lines.some(l => l.trim() && !/^===== ページ \d+ =====$/.test(l));
       if (s.noTextLayer) {
@@ -207,6 +210,115 @@ const App = (() => {
     sides.forEach(s => PV.invalidate(s));
     OV.invalidate();
     autoTab();
+  }
+  /* ---------- ヘッダー・フッター（ページの端にあって毎ページ繰り返される行） ----------
+     5回目までの利用者レビューで、のべ6人（電力・損保・監査・製薬・自治体・大学）から
+     「版名とページ番号ばかりが差分に出る」（86箇所中40箇所）と要望された。実測でも、
+     19ページの要領で差のある行の 35%、31ページの治験実施計画書で 29% がこれに当たる。
+
+     見つけ方は形式ごとに違う：
+     - Word：取り出しの時点で「===== ヘッダー =====」「===== フッター =====」の節に分かれているので、その節の行
+     - PDF：行ごとの位置（s.geo）を使う。
+         'mm'  ：上端・下端から指定した mm に入る行
+         'auto'：ページの端（上下 15% か、端の3行）にあり、**数字を伏せた形が7割以上のページに出る**行。
+                 ページ番号・版名・部署名のように毎ページ繰り返されるものだけを拾い、
+                 たまたま端に来た本文は残す
+     - Excel・CSV・テキスト：ヘッダー・フッターという概念がないので対象外
+     結果は Uint8Array（1＝外す）。設定の組み合わせごとに覚える */
+  const PAGE_SEP_RE = /^===== (ページ|スライド) [0-9]+ =====$/;
+  const HF_SEC_RE = /^===== (ヘッダー|フッター) =====$/;
+  const SEC_RE = /^===== .+ =====$/;
+  const hfKey = () => `${Settings.get('hfSkip')}|${Settings.get('hfTop')}|${Settings.get('hfBottom')}`;
+  let cur_hf_override = null;   // 「もし自動で外したら」を数えるときだけ 'auto' にする
+  function hfCompute(s) {
+    const mode = cur_hf_override || Settings.get('hfSkip');
+    const out = new Uint8Array(s.lines.length);
+    if (mode === 'off' || !s.lines.length) return out;
+    // Word：ヘッダー・フッターの節（次の「===== … =====」まで）
+    if (s.kind === 'docx') {
+      let on = false;
+      for (let i = 0; i < s.lines.length; i++) {
+        const l = s.lines[i];
+        if (SEC_RE.test(l)) { on = HF_SEC_RE.test(l); out[i] = on ? 1 : 0; continue; }
+        if (on) out[i] = 1;
+      }
+      return out;
+    }
+    if (!s.geo) return out;   // PDF で位置が取れていない（抽出の行数と合わない）ときは何もしない
+    const g = s.geo;
+    if (mode === 'mm') {
+      const mm = 72 / 25.4, top = Math.max(0, +Settings.get('hfTop') || 0) * mm, bot = Math.max(0, +Settings.get('hfBottom') || 0) * mm;
+      for (let i = 0; i < g.length; i++) {
+        const q = g[i]; if (!q || q.y == null) continue;
+        if (q.y >= q.ph - top || q.y <= bot) out[i] = 1;   // y は紙の下端からの高さ
+      }
+      return out;
+    }
+    // 'auto'：ページごとに端の行を集め、数字を伏せた形が繰り返されるものを外す
+    const pages = new Map();
+    for (let i = 0; i < g.length; i++) { const q = g[i]; if (!q) continue; if (!pages.has(q.p)) pages.set(q.p, []); pages.get(q.p).push(i); }
+    if (pages.size < 3) return out;                        // 2ページ以下では「繰り返し」を判断できない
+    const skel = x => x.replace(/[0-9０-９]+/g, '#').replace(/\s+/g, ' ').trim();
+    const edge = [];                                        // 端の行の添字（ページごと）
+    for (const [, idx] of pages) {
+      const ph = g[idx[0]].ph || 842, band = ph * 0.15;
+      const e = new Set([...idx.slice(0, 3), ...idx.slice(-3)]);
+      for (const i of idx) { const q = g[i]; if (q.y >= ph - band || q.y <= band) e.add(i); }
+      edge.push([...e].sort((a, b) => a - b));
+    }
+    const seenOn = new Map();                               // 形 → その形が出たページの数
+    edge.forEach((idx, pi) => {
+      for (const k of new Set(idx.map(i => skel(s.lines[i])))) {
+        if (!k) continue; const v = seenOn.get(k) || new Set(); v.add(pi); seenOn.set(k, v);
+      }
+    });
+    const need = Math.ceil(pages.size * 0.7), keep = new Set();
+    for (const [k, v] of seenOn) if (v.size >= need) keep.add(k);
+    if (!keep.size) return out;
+    for (const idx of edge) for (const i of idx) if (keep.has(skel(s.lines[i]))) out[i] = 1;
+    return out;
+  }
+  /* 設定が「比較する」のときでも、自動で見つけたらどれだけあるかを数えておく（案内のため）。
+     6人の利用者から要望された機能なので、既定（比較する）のままでも気づけるようにする */
+  function hfWould(side) {
+    const s = S[side]; if (!s || !s.lines.length) return null;
+    if (s.kind !== 'docx' && !s.geo) return null;
+    if (s._hfW && s._hfW.n === s.lines.length) return s._hfW.v;
+    const keep = Settings.get('hfSkip');
+    let v = null;
+    try { cur_hf_override = 'auto'; v = hfCompute(s); } finally { cur_hf_override = null; }
+    void keep;
+    s._hfW = { n: s.lines.length, v };
+    return v;
+  }
+  /* その側の「比較から外す行」。Settings が変わったら作り直す */
+  function hfLines(side) {
+    const s = S[side]; if (!s) return null;
+    if (Settings.get('hfSkip') === 'off') return null;
+    const k = hfKey();
+    if (s._hf && s._hf.k === k && s._hf.n === s.lines.length) return s._hf.v;
+    const v = hfCompute(s);
+    s._hf = { k, n: s.lines.length, v };
+    return v;
+  }
+  /* 'auto' で見つけたヘッダー・フッターが占める上下の幅（pt）。重ね合わせの検査範囲に使う。
+     返り値：{ top, bottom }（紙の上端・下端からの pt）。見つからなければ 0 */
+  function hfBand(side) {
+    const s = S[side], mode = Settings.get('hfSkip');
+    if (!s || mode === 'off') return { top: 0, bottom: 0 };
+    const mm = 72 / 25.4;
+    if (mode === 'mm') return { top: Math.max(0, +Settings.get('hfTop') || 0) * mm, bottom: Math.max(0, +Settings.get('hfBottom') || 0) * mm };
+    const v = hfLines(side), g = s.geo;
+    if (!v || !g) return { top: 0, bottom: 0 };
+    let top = 0, bottom = 0;
+    for (let i = 0; i < g.length; i++) {
+      if (!v[i]) continue;
+      const q = g[i]; if (!q || q.y == null) continue;
+      const ph = q.ph || 842, h = q.h || 10;
+      if (q.y > ph / 2) top = Math.max(top, ph - (q.y - h * 0.4));
+      else bottom = Math.max(bottom, q.y + h * 1.4);
+    }
+    return { top, bottom };
   }
   const visualOnly = s => !!(s && (s.kind === 'image' || s.noTextLayer));
   /* 「紙を取り込んだもの」か（重ね合わせで、ずれの許容と2段階のしきい値を使うかどうかの判断に使う）。
@@ -589,6 +701,7 @@ Word はヘッダー・フッター・脚注・コメントも、Excel は数式
 <tr><td>大文字小文字を無視</td><td>英字の大小を同じものとして扱います（ソースコード・型番の突き合わせなど）</td></tr>
 <tr><td>空行を無視</td><td>空の行があるかないかを違いにしません</td></tr>
 <tr><td>全角・半角を無視</td><td>「ABC」と「ＡＢＣ」、「1」と「１」を同じものとして扱います</td></tr>
+<tr><td>ヘッダー・フッター</td><td>ページの端にあって毎ページ繰り返される行（版名・ページ番号・部署名など）を、比較から外します。<b>「自動で見つけて外す」</b>は、ページの端にあり、数字を伏せた形が7割以上のページに出る行を探します。<b>「上下の幅で外す」</b>は、上端・下端から指定した mm に入る行を外します。外した行は行の対応付けからも外すので、差分の箇所に数えません（ただし、版名の改称のように<b>文字そのものが変わった場合は差分に出ます</b>）。外した行は薄く表示して <b>H/F</b> の印を付け、件数を状態表示に出します。PDF と Word に効きます（Excel・CSV・テキストにはヘッダー・フッターがないため対象外）。<b>この設定は重ね合わせ比較の「検査範囲」と共通</b>で、重ね合わせではその帯を比べません</td></tr>
 <tr><td>行のずれを合わせない<br>（同じ行番号どうしを比較）</td><td>既定では、行が増減しても似ている行どうしを自動で並べます。これをオンにすると、<b>左の n 行目と右の n 行目をそのまま横に並べます</b>。固定長のデータや、行数が変わらないことが分かっている帳票で、行が1行ずれて以降が全部違って見えるのを防げます。逆に、途中で1行増えた文書では以降がすべて違いとして出ます。オンの間は、状態表示に「※ 同じ行番号どうしで比較しています」と出ます</td></tr>
 </table>
 <span class="muted">比較条件を変えても、ファイルの中身は変わりません。条件は次に開いたときも覚えています。各レポートには、そのとき使った比較条件を書き出します。</span>
@@ -607,6 +720,7 @@ Word・Excel・PowerPoint・テキストは、取り出した文字を組み直�
 <h4>重ね合わせ比較</h4>
 <b>左右とも PDF または画像のときだけ使えます。</b>画素を重ねて比べる機能なので、Word・Excel・PowerPoint・テキストは対象外です（取り出した文字を A4 に組み直した画像になり、元の見た目とは違うため）。それらの見た目を比べたいときは、元のアプリから PDF に出力するか、画面を画像として保存してから読み込んでください。<br>
 PDF・画像のページを重ねて、変わった部分を色分けします（赤＝左にだけある、青＝右にだけある、紫＝形は同じで色が変わった）。色の比較は「色の違いも検出」で切り替えられます（紙のスキャンでは最初はオフ）。変更箇所はオレンジの枠と番号で示します。右側のパネルには、選んだ表示方法で使う項目だけが出ます。<br>
+「検査範囲」で、ページの端（版名・ページ番号の帯）を比べないようにできます（テキスト比較の「比較条件」の「ヘッダー・フッター」と同じ設定です）。<br>
 スキャン画像は開いたときに自動で位置と傾きを合わせます（「自動位置合わせ」で再実行）。細かなずれを差分にしたくないときは「ずれの許容」を増やしてください。A1・A0 などの大きな図面は「解像度」で軽量／精細を選べます。<br>
 途中でページが挿入・削除されていても、似ているページどうしを自動で組にします（ページ送り・一括チェック・ページ表示の連動に使います）。スキャンで左右のページ数が同じときは、同じページ番号どうしを組にします。ページの入れ替え・差し替えがあるときは、右のパネルの「見た目で対応を調べ直す」を押してください（このボタンは、ページ数が同じで、まだ見た目では調べていないときだけ出ます。調べたあとは、結果がその場所に出ます）。「全ページの差分を調べる」で、どのページに変更があるか、追加・削除されたページを一覧できます。「レポート」で差分画像と一覧を HTML に出力できます。<br>
 「ページ一覧」を押すと、左にページの縮小画像が縦に並び、変更箇所の位置と件数、コメントの有無が分かります（クリックでそのページへ移動）。<br>
@@ -617,7 +731,7 @@ PDF・画像のページを重ねて、変わった部分を色分けします�
 <span class="muted">すべての処理はこのブラウザの中だけで行われ、ファイルが外部に送信されることはありません（ネットワーク接続なしで動作します）。</span>`
   });
 
-  Object.assign(app, { resetDrag: () => { dragDepth = 0; }, setMode, showSlots, setFull, loadFile, loadPair, setTab, updateSlot, visualOnly, paperScan });
+  Object.assign(app, { resetDrag: () => { dragDepth = 0; }, setMode, showSlots, setFull, loadFile, loadPair, setTab, updateSlot, visualOnly, paperScan, hfLines, hfBand, hfWould, PAGE_SEP_RE });
   return app;
 })();
 

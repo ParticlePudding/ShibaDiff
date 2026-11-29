@@ -59,6 +59,9 @@
           <label><input type="checkbox" id="oBlank">空行を無視</label>
           <label><input type="checkbox" id="oZen">全角・半角を区別しない</label>
           <label><input type="checkbox" id="oPos">行のずれを合わせない（同じ行番号どうしを比較）</label>
+          <label>ヘッダー・フッター <select id="oHf" title="ページの端にあって毎ページ繰り返される行（版名・ページ番号・部署名など）を、比較から外すかどうか。重ね合わせ比較にも同じ設定が効きます"><option value="off">比較する</option><option value="auto">自動で見つけて外す</option><option value="mm">上下の幅で外す</option></select></label>
+          <label id="oHfMm" hidden>　上端 <input type="number" id="oHfTop" min="0" max="100" step="1" value="20" style="width:4.2em" aria-label="上端から外す幅（mm）">mm ／ 下端 <input type="number" id="oHfBottom" min="0" max="100" step="1" value="20" style="width:4.2em" aria-label="下端から外す幅（mm）">mm</label>
+          <div class="muted" id="oHfNote" style="margin:2px 0 0 2px;max-width:30em">版名・ページ番号・部署名のように毎ページ繰り返される行を、<b>行の対応付けからも外します</b>（差分の箇所に数えません）。PDF と Word に効きます（Excel・CSV・テキストにはヘッダー・フッターがないため対象外）。外した行は薄く表示して <b>H/F</b> の印を付け、件数を状態に出します。重ね合わせ比較では、その帯を比べません。</div>
         </div>
       </details>
       <div class="sep"></div>
@@ -202,6 +205,7 @@
           <label data-modes="diff"><input type="checkbox" id="ovFaint" checked>共通部分を薄く表示</label>
           <div data-modes="diff side" title="スキャンなどの細かなずれを差分として扱わない幅">ずれの許容 <b id="ovTolVal">0</b> px <input type="range" id="ovTolPx" min="0" max="5" step="1" value="0" aria-label="ずれの許容（ピクセル）"></div>
           <div title="大きな図面（A1・A0 など）で描く細かさ。軽量は速く、精細は細い線まで比べられます">解像度 <select id="ovRes" aria-label="重ね合わせの解像度"><option value="low">軽量（〜1600px）</option><option value="std">標準（〜2400px）</option><option value="high">精細（〜4000px）</option></select></div>
+          <div title="ページの端（版名・ページ番号の帯）を比較から外します。テキスト比較の「比較条件」と同じ設定です">検査範囲 <select id="ovHf" aria-label="ヘッダー・フッターを比較から外すか"><option value="off">ページ全体</option><option value="auto">自動で端を外す</option><option value="mm">上下の幅で外す</option></select></div>
         </div>
         <h4>位置合わせ（右をずらす・回す）</h4>
         <div class="ov-ctl">

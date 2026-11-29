@@ -49,6 +49,16 @@ const OV = (() => {
   // 差分の感度：スライダーは右ほど敏感（値が大きい）。内部の閾値（明るさの差）は 165 − 感度
   const thrVal = () => 165 - (+$('#ovThr').value || 105);
   const tolFactor = (pl, pr) => Math.min(resFactor(pl, pr), renderWidth(pl, pr) / Math.max(pl ? pl.w : 0, pr ? pr.w : 0) / 2);
+  /* 検査範囲（ヘッダー・フッターの帯）を、描いた画像の画素に換算する。
+     App.hfBand は紙の上端・下端からの pt を返す（'auto' は見つけた行の位置から、'mm' は指定の mm から）。
+     左右で違うときは広い方を使う（どちらの版名も外すため） */
+  function bandPx(pgL, pgR, h) {
+    if (Settings.get('hfSkip') === 'off') return { top: 0, bot: 0 };
+    const pg = pgL || pgR; if (!pg || !pg.h || !h) return { top: 0, bot: 0 };
+    const k = h / pg.h;
+    const b0 = App.hfBand(0), b1 = App.hfBand(1);
+    return { top: Math.max(b0.top, b1.top) * k, bot: Math.max(b0.bottom, b1.bottom) * k };
+  }
 
   function fillSelect(sel, n, v) {
     // 対応するページがない側（挿入・削除されたページ）は「—」にする
@@ -225,13 +235,18 @@ const OV = (() => {
     // 変更箇所をまとめるます目も、標準での 16px を解像度に合わせて換算する（解像度で箇所の数が変わらないように）
     const CELL = Math.max(8, Math.round(16 * o.resF)), gw = Math.ceil(W / CELL), gh = Math.ceil(H / CELL), grid = new Uint16Array(gw * gh);
     let changed = 0, ink = 0;
+    /* 検査範囲：ヘッダー・フッターの帯（上端・下端）は比べない。
+       「版名とページ番号ばかりが差分に出る」という要望（のべ6人）への対応で、
+       テキスト比較の「比較条件」と同じ設定（hfSkip）から帯の太さを決める */
+    const bTop = Math.max(0, Math.min(H, Math.round(o.bandTop || 0))), bBot = Math.max(0, Math.min(H - bTop, Math.round(o.bandBot || 0)));
     for (let y = 0, j = 0; y < H; y++) {
       if (y && !(y % 400)) await sleep(0);
       const gy = (y / CELL | 0) * gw;
+      const inBand = y < bTop || y >= H - bBot;
       for (let x = 0; x < W; x++, j++) {
         const ga = a[j], gb = b[j], k = j * 4;
-        // 位置合わせでずらした分、右の画像が届いていない帯。比べられない場所なので、変更に数えない
-        const unc = covered !== null && !covered[j];
+        // 位置合わせでずらした分、右の画像が届いていない帯／検査範囲の外。比べられない場所なので、変更に数えない
+        const unc = inBand || (covered !== null && !covered[j]);
         if (!unc && (ga < 200 || gb < 200)) ink++;
         if (unc) { const m = Math.min(ga, gb), v = 255 - ((255 - m) * 0.32 | 0); d[k] = d[k + 1] = d[k + 2] = v; }
         else if (scan ? (ga < STRONG && bMin[j] >= WEAK) : (ga + (bMin[j] < INK ? thr2 : thr) < bMin[j])) { d[k] = 229; d[k + 1] = 50; d[k + 2] = 45; mask[j] = 1; changed++; grid[gy + (x / CELL | 0)]++; }
@@ -476,6 +491,14 @@ const OV = (() => {
     // ページの大きさが違うと、同じ幅に縮めて重ねるので中身の倍率がずれ、全面が差になる（トンボ付き↔仕上がりなど）
     else if (res.sizeNote) notes.unshift(res.sizeNote);
     if (res.shrinkNote) notes.push(res.shrinkNote);
+    // 検査範囲（ヘッダー・フッターの帯）を外して比べていることを、結果に出す（黙って狭めない）
+    if (res.band && (res.band.top >= 1 || res.band.bot >= 1)) {
+      notes.push(`検査範囲を狭めています：上端 ${Math.round(res.band.top)}px・下端 ${Math.round(res.band.bot)}px は比べていません`
+        + `（ヘッダー・フッターを外す設定）。全体を比べるには、右の「検査範囲」を「ページ全体」にしてください`);
+    } else if (Settings.get('hfSkip') !== 'off' && !visualPair()) {
+      notes.push('ヘッダー・フッターを外す設定ですが、この組では帯を決められませんでした（文字の位置が取れないため）。'
+        + '「検査範囲」を「上下の幅で外す」にすると、指定した mm で外せます');
+    }
     // 「戻して比べています」と書くと、そのあと利用者が許容を 3px に上げても文言が食い違う（R02 B5 と同じ指摘）
     if (st.notPaper) notes.push('ぴったり重なる画像（紙の取り込みではない）と分かったので、ずれの許容を 0 に戻しました。'
       + '紙を取り込んだ文書で細かなずれを拾いすぎるときは、「ずれの許容」を増やしてください');
@@ -539,7 +562,9 @@ const OV = (() => {
     const [dx, dy, ang] = off;
     let res = null;
     if (cl && cr && (st.mode === 'diff' || (st.mode === 'side' && ($('#ovSideHl').checked || $('#ovBoxes').checked)))) {
-      res = await diffImage(cl, cr, thrVal(), $('#ovFaint').checked, { dx, dy, ang, resF, tolF });
+      const bd = bandPx(pgL, pgR, cl.height);
+      res = await diffImage(cl, cr, thrVal(), $('#ovFaint').checked, { dx, dy, ang, resF, tolF, bandTop: bd.top, bandBot: bd.bot });
+      res.band = bd;
       if (stale()) return null;
       res.sizeNote = sizeNote(pgL, pgR);
       /* 7,000万画素の画像を 2400×1680（約1/17）に縮めて比べていたのに、その案内がなかった（R19 が報告）。
@@ -997,7 +1022,8 @@ const OV = (() => {
       if (fk !== fileKeys()) return null; // 途中でファイルが変わった：位置合わせの結果を、新しいファイルの組に残さない
       if (scanMode()) st.align.set(key, off);
     }
-    const res = await diffImage(a, b, thrVal(), $('#ovFaint').checked, { dx: off[0], dy: off[1], ang: off[2], resF: resFactor(pl[p.l], pr[p.r]), tolF: tolFactor(pl[p.l], pr[p.r]) });
+    const bdS = bandPx(pl[p.l], pr[p.r], a.height);
+    const res = await diffImage(a, b, thrVal(), $('#ovFaint').checked, { dx: off[0], dy: off[1], ang: off[2], resF: resFactor(pl[p.l], pr[p.r]), tolF: tolFactor(pl[p.l], pr[p.r]), bandTop: bdS.top, bandBot: bdS.bot });
     return { ...p, kind: 'pair', regs: res.regions.length, pct: res.ink ? res.changed / res.ink * 100 : 0, res, off };
   }
   /* ---- ページ表示・注釈タブ用：ページの組の変更箇所を、各ページの座標（pt）で返す ---- */
@@ -1005,7 +1031,8 @@ const OV = (() => {
   const rcache = new Map();
   function regionsFor(l, r) {
     if (!ovUsable()) return Promise.resolve(null);   // 画素の比較ができない組み合わせ（PDF・画像以外）
-    const key = `${st.gen0}:${l}:${r}:${thrVal()}:${$('#ovTolPx').value}:${Settings.get('ovRes')}:${colorCheck()}`;
+    const key = `${st.gen0}:${l}:${r}:${thrVal()}:${$('#ovTolPx').value}:${Settings.get('ovRes')}:${colorCheck()}`
+      + `:${Settings.get('hfSkip')}:${Settings.get('hfTop')}:${Settings.get('hfBottom')}`;
     if (!rcache.has(key)) {
       if (rcache.size > 200) rcache.clear();
       rcache.set(key, (async () => {
@@ -1150,7 +1177,8 @@ const OV = (() => {
       const nAdd = rows.filter(r => r.kind === 'add').length, nDel = rows.filter(r => r.kind === 'del').length;
       const summary = !o.summary ? '' : `<h2>ページの一覧</h2><table class="list"><thead><tr><th class="num">左</th><th class="num">右</th><th>結果</th><th class="num">変化量</th></tr></thead><tbody>` +
         rows.map((r, k) => `<tr><td class="num">${pg(r.l)}</td><td class="num">${pg(r.r)}</td><td>${r.kind === 'add' ? '<span class="tag add">右で追加</span>' : r.kind === 'del' ? '<span class="tag del">右で削除</span>' : r.regs ? `<span class="tag diff">${r.regs} 箇所</span>` : '<span class="tag same">変更なし</span>'}${r.nOk ? ` <span class="nst ok">確認済 ${r.nOk}</span>` : ''}${r.nAsk ? ` <span class="nst ask">要確認 ${r.nAsk}</span>` : ''}</td><td class="num">${r.kind === 'pair' ? r.pct.toFixed(2) + '%' : ''}</td></tr>`).join('') + '</tbody></table>';
-      const cond = [`差分の感度 ${$('#ovThr').value}（5〜160、大きいほど敏感）`, `ずれの許容 ${$('#ovTolPx').value}px`, colorCheck() ? '色の違いも検出' : '色の違いは検出しない', `解像度 ${$('#ovRes').selectedOptions[0].textContent}`, PageMatch.enabled() ? 'ページの挿入・削除を自動で対応付け' : '同じページ番号どうしで比較'].join('、');
+      const HFC = { auto: 'ヘッダー・フッターを自動で外す', mm: `ヘッダー・フッターを上端 ${Settings.get('hfTop')}mm・下端 ${Settings.get('hfBottom')}mm で外す` };
+      const cond = [`差分の感度 ${$('#ovThr').value}（5〜160、大きいほど敏感）`, `ずれの許容 ${$('#ovTolPx').value}px`, colorCheck() ? '色の違いも検出' : '色の違いは検出しない', `解像度 ${$('#ovRes').selectedOptions[0].textContent}`, HFC[Settings.get('hfSkip')] || '検査範囲 ページ全体', PageMatch.enabled() ? 'ページの挿入・削除を自動で対応付け' : '同じページ番号どうしで比較'].join('、');
       html = Report.page({
         title: `重ね合わせレポート - ${S[0].name} / ${S[1].name}`, heading: '重ね合わせ比較レポート',
         meta: `<b>変更のあるページ ${nChg} / ${nPair}</b>${nAdd ? `　右で追加 ${nAdd} ページ` : ''}${nDel ? `　右で削除 ${nDel} ページ` : ''}` + (o.cond ? `<br>比較条件: ${esc(cond)}` : '') +
@@ -1175,7 +1203,7 @@ const OV = (() => {
   /* 対象外の組（PDF・画像どうしでない）では、右のパネルの操作を押せなくする。
      v1.5.16 までは「比べられません」と言いながら感度・許容・位置合わせ・一括チェックがそのまま効き、
      「ページ数が同じため、同じページ番号どうしを組にしています」とも出て食い違っていた（5回目のレビューで6人が報告） */
-  const PANEL_CTL = '#ovThr,#ovTolPx,#ovRes,#ovBoxes,#ovColor,#ovFaint,#ovSideHl,#ovOpacity,#ovSwipe,#ovTint,'
+  const PANEL_CTL = '#ovThr,#ovTolPx,#ovRes,#ovHf,#ovBoxes,#ovColor,#ovFaint,#ovSideHl,#ovOpacity,#ovSwipe,#ovTint,'
     + '#ovColL,#ovColR,#ovBlinkMs,#ovBlinkManual,#ovBlinkToggle,#ovDx,#ovDy,#ovRot,#ovAuto,#ovReset,#ovScan,'
     + '#ovRegPrev,#ovRegNext,#ovMatch,#ovRematch,#ovReport';
   function syncPanelEnabled() {
@@ -1315,7 +1343,18 @@ const OV = (() => {
   $('#ovScan').onclick = scan;
   const resSel = $('#ovRes'); resSel.value = Settings.get('ovRes');
   resSel.onchange = () => Settings.set('ovRes', resSel.value);
+  /* 検査範囲：テキスト比較の「比較条件」の「ヘッダー・フッター」と同じ設定。
+     「上下の幅で外す」の mm は、場所が狭いのでこちらには出さず、比較条件の方で入れてもらう */
+  const hfSel = $('#ovHf'); if (hfSel) { hfSel.value = Settings.get('hfSkip'); hfSel.onchange = () => Settings.set('hfSkip', hfSel.value); }
   Settings.on(k => {
+    /* 検査範囲（ヘッダー・フッター）が変わったら、差分を求め直す。
+       位置合わせ量は変わらないので、そのまま残す（覚えた描画と枠だけ捨てる） */
+    if (k === 'hfSkip' || k === 'hfTop' || k === 'hfBottom') {
+      if (hfSel) hfSel.value = Settings.get('hfSkip');
+      st.cache.clear(); rcache.clear(); staleScan(); st.dirty = true;
+      if (App.tab === 'overlay') update();
+      return;
+    }
     if (k !== 'ovRes') return;
     resSel.value = Settings.get('ovRes');
     // 解像度が変わると画素単位の位置合わせ量も変わるので、描画と位置合わせをやり直す。

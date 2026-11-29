@@ -16,7 +16,7 @@ const TV = (() => {
   const DN = () => (st.unified ? st.uv.length : st.view.length);
 
   function opts() {
-    return { ws: $('#oWs').value, ignoreCase: $('#oCase').checked, blank: $('#oBlank').checked, zen: $('#oZen').checked, pos: $('#oPos').checked, fold: $('#oFold').checked };
+    return { ws: $('#oWs').value, ignoreCase: $('#oCase').checked, blank: $('#oBlank').checked, zen: $('#oZen').checked, pos: $('#oPos').checked, fold: $('#oFold').checked, hf: Settings.get('hfSkip') };
   }
   function saveOpts() { store.set('textopts', opts()); }
   function loadOpts() {
@@ -61,6 +61,26 @@ const TV = (() => {
     if (s.kind === 'pdf' || s.kind === 'pptx') return s._sepKeys && s._sepKeys.src === lines ? s._sepKeys.keys : (s._sepKeys = { src: lines, keys: lines.map(l => PAGE_SEP.test(l) ? l.replace(/ [0-9]+ / , ' ') : l) }).keys;
     return null;
   }
+  // その行がヘッダー・フッターとして外されているか（表示の印と件数に使う）
+  const hfAt = (side, i) => { const v = App.hfLines(side); return !!(v && i >= 0 && v[i]); };
+  function hfCount() {
+    let n = 0;
+    for (const side of [0, 1]) { const v = App.hfLines(side); if (v) for (let i = 0; i < v.length; i++) if (v[i]) n++; }
+    return n;
+  }
+  /* 差分の行のうち、ヘッダー・フッターに当たる行の数（外していないときの案内に使う） */
+  function hfDiffRows() {
+    if (st.hfHint !== undefined) return st.hfHint;
+    const va = App.hfWould(0), vb = App.hfWould(1);
+    let n = 0, tot = 0;
+    if (va || vb) for (const r of st.rows) {
+      if (r.t !== 'c' && r.t !== 'd' && r.t !== 'i') continue;
+      tot++;
+      const a = r.a >= 0 && va && va[r.a], b = r.b >= 0 && vb && vb[r.b];
+      if ((r.a < 0 || a) && (r.b < 0 || b) && (a || b)) n++;
+    }
+    return (st.hfHint = { n, tot });
+  }
   /* 「行のずれを合わせない」：自動の行合わせをせず、左の n 行目と右の n 行目をそのまま横に並べる。
      行番号が1行もずれないので、行番号で突き合わせる台帳・固定長の記録を見るときに読みやすい。
      違う行・違う文字にはいつもどおり印が付くので、見落とし防止は損なわない（ユーザー提案 2026-11-28） */
@@ -92,10 +112,25 @@ const TV = (() => {
     for (let i = 0; i < B.length; i++) ib[i] = idOf(KB ? KB[i] : B[i]);
     st.keyed = [KA, KB];
     let rows, blocks;
+    /* ヘッダー・フッターを比較から外す設定のときは、その行を対応付けの計算から外す（空行を無視と同じ仕組み）。
+       「行のずれを合わせない」のときは、左右の n 行目をそのまま並べるのが目的なので、行を抜かない */
+    const hfA = o.pos ? null : App.hfLines(0), hfB = o.pos ? null : App.hfLines(1);
+    const isBlank = x => /^\s*$/.test(x);
+    const skip = (hfA || hfB || o.blank)
+      ? (side, i, x) => !!((o.blank && isBlank(x)) || (side ? hfB && hfB[i] : hfA && hfA[i]))
+      : null;
+    /* 外した行どうしの見比べ：空行は中身がないので常に「同じ」。
+       ヘッダー・フッターは「数字を伏せた形」で比べ、版名の改称のように文字が変わったものだけ差分に出す */
+    const hfSkel = x => x.replace(/[0-9０-９]+/g, '#').replace(/\s+/g, ' ').trim();
+    const eqSkipped = (hfA || hfB) ? ((a, b) => {
+      const ha = hfA && hfA[a], hb = hfB && hfB[b];
+      if (!ha && !hb) return true;                       // 空行どうし
+      return hfSkel(A[a]) === hfSkel(B[b]);
+    }) : null;
     if (o.pos) ({ rows, blocks } = byLineNumber(A, B, ia, ib));
-    else if (!o.blank) ({ rows, blocks } = Diff.buildRows(Diff.seq(ia, ib), A, B, { same: (i, j) => ia[i] === ib[j] }));
-    else ({ rows, blocks } = diffIgnoringBlank(A, B, ia, ib));
-    st.rows = rows; st.blocks = blocks; st.hit = -1; st.shifted = undefined;
+    else if (!skip) ({ rows, blocks } = Diff.buildRows(Diff.seq(ia, ib), A, B, { same: (i, j) => ia[i] === ib[j] }));
+    else ({ rows, blocks } = diffSkipping(A, B, ia, ib, skip, eqSkipped));
+    st.rows = rows; st.blocks = blocks; st.hit = -1; st.shifted = undefined; st.hfHint = undefined;
     st.noteIds = S[0] && S[1] ? Notes.textIds(blocks, A, B) : []; noteClasses();
     if (!keepPos) st.expanded.clear();
     let mx = 0;
@@ -122,20 +157,31 @@ const TV = (() => {
   }
 
   /* 空行を取り除いてから比較し、空行は「無視した差」として戻す */
-  function diffIgnoringBlank(A, B, ia, ib) {
-    const blank = s => /^\s*$/.test(s);
+  /* 指定した行を「行の対応付けから外して」比べる。
+     空行を無視するときと、ヘッダー・フッターを比較から外すときに使う（同じ仕組み）。
+     外した行は、前後の対応が決まったあとに元の位置へ戻し、左右そろえば 'e'、片側だけなら 'w'（詰め物）にする。
+     どちらも差分の箇所には数えない。
+     ――外した行を「同じ鍵」にして比べる方法も試したが、同じ鍵の行が大量にできて行の対応付けが崩れ、
+        19/18ページの要領で 37箇所 → 45箇所、左のみ 42行 → 49行 と悪化した（実測）。
+        対応付けの計算から外してしまえば、本文だけで対応が決まるので崩れない */
+  function diffSkipping(A, B, ia, ib, skip, eqSkipped) {
     const ma = [], mb = [];
-    A.forEach((s, i) => { if (!blank(s)) ma.push(i); }); B.forEach((s, i) => { if (!blank(s)) mb.push(i); });
+    A.forEach((s, i) => { if (!skip(0, i, s)) ma.push(i); }); B.forEach((s, i) => { if (!skip(1, i, s)) mb.push(i); });
     const A2 = ma.map(i => A[i]), B2 = mb.map(i => B[i]);
     const r2 = Diff.buildRows(Diff.seq(Int32Array.from(ma, i => ia[i]), Int32Array.from(mb, i => ib[i])), A2, B2, { same: (i, j) => ia[ma[i]] === ib[mb[j]] }).rows;
     const rows = []; let na = 0, nb = 0;
-    const flushBlanks = (ua, ub) => { // ua/ub: 次に出す元の行番号（ここより前の空行を出す）
+    const flushBlanks = (ua, ub) => { // ua/ub: 次に出す元の行番号（ここより前の、外した行を出す）
       const ba = [], bb = [];
       while (na < ua) ba.push(na++);
       while (nb < ub) bb.push(nb++);
       for (let k = 0; k < Math.max(ba.length, bb.length); k++) {
         const a = k < ba.length ? ba[k] : -1, b = k < bb.length ? bb[k] : -1;
-        rows.push({ a, b, t: a >= 0 && b >= 0 ? 'e' : 'w', blk: -1 });
+        /* 外した行どうしは、そろっていれば「同じ」扱いにする。
+           ただし eqSkipped が「同じではない」と言う組（ヘッダーの文字そのものが変わった場合）は、
+           差分として出す。ページ番号・版数のような数字だけの違いは「同じ」とみなす。
+           片側だけの行（ページ数が違うときに余るヘッダー）は 'w'＝詰め物で、差分には数えない */
+        const t = a >= 0 && b >= 0 ? (!eqSkipped || eqSkipped(a, b) ? 'e' : 'c') : 'w';
+        rows.push({ a, b, t, blk: -1 });
       }
     };
     for (const r of r2) {
@@ -347,10 +393,14 @@ const TV = (() => {
     }
     if (e === st.hit) cls += ' hit';
     if (r.blk >= 0 && st.noteCls[r.blk]) cls += st.noteCls[r.blk];
+    // ヘッダー・フッターとして比較から外した行：薄く表示し、印を付ける（黙って隠さない）
+    const hf = hfAt(side, li);
+    if (hf) cls += ' hfskip';
     let tx = '';
     if (li >= 0) tx = (r.t === 'c' ? inlineHtml(r, side) : txt(L(side)[li])) + eolMark(side, li);
     const mk = li >= 0 && MK[r.t] ? MK[r.t][side] : '';
-    return `<div class="${cls}" data-v="${v}" data-s="${side}"><span class="ln">${li >= 0 ? li + 1 : ''}</span><span class="tx">${mkHtml(mk, mk ? (r.t === 'c' ? (side ? '変更後' : '変更前') : side ? '右のみ' : '左のみ') : '')}${tx}</span></div>`;
+    const hfMk = hf ? '<span class="hfmk" role="img" aria-label="ヘッダー・フッターのため比較から外しています" title="ヘッダー・フッターのため比較から外しています（［比較条件］で戻せます）">H/F</span>' : '';
+    return `<div class="${cls}" data-v="${v}" data-s="${side}"><span class="ln">${li >= 0 ? li + 1 : ''}</span><span class="tx">${mkHtml(mk, mk ? (r.t === 'c' ? (side ? '変更後' : '変更前') : side ? '右のみ' : '左のみ') : '')}${hfMk}${tx}</span></div>`;
   }
   /* 一列表示の1行（d: 一列表示での行番号） */
   function unifiedRowHtml(d, fd = -1, ld = -1) {
@@ -799,6 +849,10 @@ const TV = (() => {
       for (const r of st.rows) { if (r.t === 'c') cl++; else if (r.t === 'd') dl++; else if (r.t === 'i') il++; }
       msg = `差分 <b>${st.cur >= 0 ? st.cur + 1 : '-'} / ${n}</b> 箇所<span>変更 ${fmtNum(cl)}行・左のみ ${fmtNum(dl)}行・右のみ ${fmtNum(il)}行</span>`;
       if (shifted()) msg += `<span title="行を足した・消したために、数式の参照の番号（=C5 → =C6 など）だけがずれている行です">（数式の番号ずれだけの ${fmtNum(shifted())} 行は、変更に数えていません）</span>`;
+      if (hfCount()) msg += `<span title="ページの端にあって毎ページ繰り返される行（版名・ページ番号・部署名など）です。行の対応付けからも外しているので、差分の箇所には数えません。［比較条件］の「ヘッダー・フッター」で戻せます">（ヘッダー・フッターの ${fmtNum(hfCount())} 行は、比較から外しています）</span>`;
+      /* 外していないときでも、差分の多くがヘッダー・フッターなら知らせる（この機能は6人から要望されたもので、
+         既定は「比較する」のままにしているため、気づかないと使われない） */
+      else { const h = hfDiffRows(); if (h.n >= 5 && h.n * 5 >= h.tot) msg += `<span style="color:#b45309" title="版名・ページ番号・部署名のように毎ページ繰り返される行です">※ 差分 ${fmtNum(h.tot)} 行のうち ${fmtNum(h.n)} 行はヘッダー・フッターです（［比較条件］の「ヘッダー・フッター」で外せます）</span>`; }
       const nn = noNLSide();
       if (nn >= 0) msg += `<span style="color:#b45309">（末尾の改行の有無も異なります：${nn ? '右' : '左'}は改行なしで終わる）</span>`;
       if ([0, 1].some(i => S[i].kind === 'binary' && S[i].bytes && S[i].bytes.length > Enc.DUMP_MAX)) msg += `<span>（バイナリは先頭 ${fmtSize(Enc.DUMP_MAX)} だけを表示・比較しています。それより後ろの違いは数に含みません）</span>`;
@@ -955,7 +1009,8 @@ const TV = (() => {
     }
     let cl = 0, dl = 0, il = 0; for (const r of st.rows) { if (r.t === 'c') cl++; else if (r.t === 'd') dl++; else if (r.t === 'i') il++; }
     const co = opts();
-    const cond = [co.ws === 'change' ? '空白の量を無視' : co.ws === 'all' ? '空白を無視' : '', co.ignoreCase ? '大小文字無視' : '', co.blank ? '空行無視' : '', co.zen ? '全角半角無視' : '', co.pos ? '行のずれを合わせない（同じ行番号どうし）' : '', co.fold ? '差分のみ表示' : ''].filter(Boolean).join('、') || 'なし（完全一致で比較）';
+    const HFCOND = { auto: 'ヘッダー・フッターを自動で見つけて比較から外す', mm: `ヘッダー・フッターを上端 ${Settings.get('hfTop')}mm・下端 ${Settings.get('hfBottom')}mm で比較から外す` };
+    const cond = [co.ws === 'change' ? '空白の量を無視' : co.ws === 'all' ? '空白を無視' : '', co.ignoreCase ? '大小文字無視' : '', co.blank ? '空行無視' : '', co.zen ? '全角半角無視' : '', co.pos ? '行のずれを合わせない（同じ行番号どうし）' : '', HFCOND[co.hf] || '', co.fold ? '差分のみ表示' : ''].filter(Boolean).join('、') || 'なし（完全一致で比較）';
     const [h0, h1] = o.files ? await Promise.all([Report.sha256(S[0].bytes), Report.sha256(S[1].bytes)]) : ['', ''];
     // 画面の状態表示に出していることのうち、受け取った人が知らないと読み違えるもの
     const extra = [];
@@ -965,6 +1020,7 @@ const TV = (() => {
       extra.push(sameBytes ? '左右のファイルは完全に同一です' : '文字の内容は同じです' + (S[0].kind === 'text' && S[1].kind === 'text' && (S[0].enc !== S[1].enc || S[0].eol !== S[1].eol || !!S[0].mixed !== !!S[1].mixed) ? `（文字コードまたは改行コードが異なります：${t(0)}／${t(1)}）` : '（ファイルとしては同一ではありません）'));
     }
     if (shifted()) extra.push(`数式の参照の番号だけがずれている ${fmtNum(shifted())} 行は、変更に数えていません`);
+    if (hfCount()) extra.push(`ヘッダー・フッターの ${fmtNum(hfCount())} 行は、比較から外しています（ページの端にあって毎ページ繰り返される行です。レポートには薄く表示し、H/F の印を付けています）`);
     const lnW = o.notes ? 96 : 62;
     const info = (s, h) => !o.files ? esc(s.name) : `${esc(s.name)}<br><span class="sub">${s.size ? fmtSize(s.size) + '・' : ''}更新 ${fmtDate(s.mtime)}${s.kind === 'text' ? '・' + (Enc.NAMES[s.enc] || s.enc) + '・' + (Enc.EOLNAME[s.eol] || '') : ''}${h ? `<br>SHA-256: ${h}` : ''}</span>`;
     const css = `*{-webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -1049,7 +1105,7 @@ ${uni ? `<table class="files"><tr><th>左</th><td>${info(S[0], h0)}</td></tr><tr
   $('#tPatch').onclick = exportPatch; $('#tReport').onclick = exportReport;
   // 比較条件のうち、既定から変えている数をボタンに出す（たたんでいても条件が効いていることが分かるように）
   function markOpts() {
-    const n = ($('#oWs').value !== 'none') + $('#oCase').checked + $('#oBlank').checked + $('#oZen').checked + $('#oPos').checked;
+    const n = ($('#oWs').value !== 'none') + $('#oCase').checked + $('#oBlank').checked + $('#oZen').checked + $('#oPos').checked + (Settings.get('hfSkip') !== 'off');
     $('#oBadge').hidden = !n; $('#oBadge').textContent = n;
     $('#oBadge').setAttribute('aria-label', `既定から変えている比較条件が ${n} 件あります`);
     /* 「空行を無視」は行をずらして合わせる条件なので、「行のずれを合わせない」とは両立しない。
@@ -1059,6 +1115,22 @@ ${uni ? `<table class="files"><tr><th>左</th><td>${info(S[0], h0)}</td></tr><tr
     const lb = bl.closest('label'); if (lb) { lb.classList.toggle('off', pos); lb.title = pos ? '「行のずれを合わせない」がオンのときは使えません（空行を無視するには、行をずらして合わせる必要があります）' : ''; }
   }
   for (const id of ['#oWs', '#oCase', '#oBlank', '#oZen', '#oPos']) $(id).addEventListener('change', () => { saveOpts(); markOpts(); compare(); });
+  /* ヘッダー・フッター：テキスト比較の「比較条件」と重ね合わせの「検査範囲」で同じ設定を使う。
+     どちらを変えても、もう一方のつまみと両方のタブの表示に反映する */
+  function syncHf() {
+    const m = Settings.get('hfSkip');
+    $('#oHf').value = m; $('#oHfMm').hidden = m !== 'mm';
+    $('#oHfTop').value = Settings.get('hfTop'); $('#oHfBottom').value = Settings.get('hfBottom');
+    const ovh = $('#ovHf'); if (ovh) ovh.value = m;
+    markOpts();
+  }
+  $('#oHf').addEventListener('change', () => Settings.set('hfSkip', $('#oHf').value));
+  for (const id of ['#oHfTop', '#oHfBottom']) $(id).addEventListener('change', () => {
+    Settings.set('hfTop', Math.max(0, Math.min(100, +$('#oHfTop').value || 0)));
+    Settings.set('hfBottom', Math.max(0, Math.min(100, +$('#oHfBottom').value || 0)));
+  });
+  Settings.on(k => { if (k === 'hfSkip' || k === 'hfTop' || k === 'hfBottom') { syncHf(); invalidate(); if (App.tab === 'text') compare(true); } });
+  queueMicrotask(syncHf);
   // 前回の比較条件を戻してから数を出す（逆の順だと、起動した直後は条件が効いているのにバッジが出ず、差分を見落とす）
   loadOpts(); markOpts();
   $('#oFold').addEventListener('change', () => {

@@ -1,7 +1,11 @@
 /* 設定（頻繁には切り替えない項目）とブラウザ保存データの管理 */
 const Settings = (() => {
   const DEF = {
-    wrap: false, showWs: false, unit: 'auto', numDelta: true, fontSize: 'm', persist: false, author: '', ovRes: 'std', pageMatch: true, ovScroll: false
+    wrap: false, showWs: false, unit: 'auto', numDelta: true, fontSize: 'm', persist: false, author: '', ovRes: 'std', pageMatch: true, ovScroll: false,
+    /* ヘッダー・フッターを比較から外すか。'off'＝外さない（既定。比較ツールが黙って違いを隠さないため）/
+       'auto'＝毎ページ繰り返される端の行を見つけて外す / 'mm'＝上端・下端から指定した mm を外す。
+       テキスト比較と重ね合わせで同じ設定を使う（タブごとに入れ直さなくてよいように） */
+    hfSkip: 'off', hfTop: 20, hfBottom: 20
   };
   const cur = Object.assign({}, DEF, store.get('settings', {}));
   const subs = [];

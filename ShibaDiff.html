@@ -577,6 +577,10 @@ button:has(>.ic),summary:has(>.ic){display:inline-flex;align-items:center;justif
   .toolbar select,.ov-side select{font-size:14px}
   .nt-st button{min-height:40px;min-width:48px}
 }
+/* ヘッダー・フッターとして比較から外した行：薄く出し、「H/F」の印を付ける（黙って隠さない） */
+.row.hfskip .tx{opacity:.55}
+.hfmk{display:inline-block;font-family:var(--ui);font-size:9.5px;line-height:1.3;color:#5b6472;background:#eef1f5;border:1px solid #c7ced8;border-radius:3px;padding:0 3px;margin-right:4px;vertical-align:.1em;letter-spacing:.02em}
+@media (forced-colors:active){.row.hfskip .tx{opacity:1}.hfmk{forced-color-adjust:none;border-color:CanvasText;color:CanvasText;background:Canvas}}
 /* 横に大きくなぞったときに、ブラウザの「戻る」が働いて読み込んだファイルが消えるのを防ぐ（R18 が報告） */
 html,body{overscroll-behavior-x:contain}
 .ov-view,.pv-scroll,.pane,#diffwrap{overscroll-behavior-x:contain}
@@ -713,6 +717,9 @@ button:disabled,select:disabled,input:disabled{cursor:not-allowed}
           <label><input type="checkbox" id="oBlank">空行を無視</label>
           <label><input type="checkbox" id="oZen">全角・半角を区別しない</label>
           <label><input type="checkbox" id="oPos">行のずれを合わせない（同じ行番号どうしを比較）</label>
+          <label>ヘッダー・フッター <select id="oHf" title="ページの端にあって毎ページ繰り返される行（版名・ページ番号・部署名など）を、比較から外すかどうか。重ね合わせ比較にも同じ設定が効きます"><option value="off">比較する</option><option value="auto">自動で見つけて外す</option><option value="mm">上下の幅で外す</option></select></label>
+          <label id="oHfMm" hidden>　上端 <input type="number" id="oHfTop" min="0" max="100" step="1" value="20" style="width:4.2em" aria-label="上端から外す幅（mm）">mm ／ 下端 <input type="number" id="oHfBottom" min="0" max="100" step="1" value="20" style="width:4.2em" aria-label="下端から外す幅（mm）">mm</label>
+          <div class="muted" id="oHfNote" style="margin:2px 0 0 2px;max-width:30em">版名・ページ番号・部署名のように毎ページ繰り返される行を、<b>行の対応付けからも外します</b>（差分の箇所に数えません）。PDF と Word に効きます（Excel・CSV・テキストにはヘッダー・フッターがないため対象外）。外した行は薄く表示して <b>H/F</b> の印を付け、件数を状態に出します。重ね合わせ比較では、その帯を比べません。</div>
         </div>
       </details>
       <div class="sep"></div>
@@ -856,6 +863,7 @@ button:disabled,select:disabled,input:disabled{cursor:not-allowed}
           <label data-modes="diff"><input type="checkbox" id="ovFaint" checked>共通部分を薄く表示</label>
           <div data-modes="diff side" title="スキャンなどの細かなずれを差分として扱わない幅">ずれの許容 <b id="ovTolVal">0</b> px <input type="range" id="ovTolPx" min="0" max="5" step="1" value="0" aria-label="ずれの許容（ピクセル）"></div>
           <div title="大きな図面（A1・A0 など）で描く細かさ。軽量は速く、精細は細い線まで比べられます">解像度 <select id="ovRes" aria-label="重ね合わせの解像度"><option value="low">軽量（〜1600px）</option><option value="std">標準（〜2400px）</option><option value="high">精細（〜4000px）</option></select></div>
+          <div title="ページの端（版名・ページ番号の帯）を比較から外します。テキスト比較の「比較条件」と同じ設定です">検査範囲 <select id="ovHf" aria-label="ヘッダー・フッターを比較から外すか"><option value="off">ページ全体</option><option value="auto">自動で端を外す</option><option value="mm">上下の幅で外す</option></select></div>
         </div>
         <h4>位置合わせ（右をずらす・回す）</h4>
         <div class="ov-ctl">
@@ -1499,7 +1507,11 @@ window.addEventListener('resize', () => document.querySelectorAll('details.pop[o
 /* 設定（頻繁には切り替えない項目）とブラウザ保存データの管理 */
 const Settings = (() => {
   const DEF = {
-    wrap: false, showWs: false, unit: 'auto', numDelta: true, fontSize: 'm', persist: false, author: '', ovRes: 'std', pageMatch: true, ovScroll: false
+    wrap: false, showWs: false, unit: 'auto', numDelta: true, fontSize: 'm', persist: false, author: '', ovRes: 'std', pageMatch: true, ovScroll: false,
+    /* ヘッダー・フッターを比較から外すか。'off'＝外さない（既定。比較ツールが黙って違いを隠さないため）/
+       'auto'＝毎ページ繰り返される端の行を見つけて外す / 'mm'＝上端・下端から指定した mm を外す。
+       テキスト比較と重ね合わせで同じ設定を使う（タブごとに入れ直さなくてよいように） */
+    hfSkip: 'off', hfTop: 20, hfBottom: 20
   };
   const cur = Object.assign({}, DEF, store.get('settings', {}));
   const subs = [];
@@ -2966,19 +2978,27 @@ const PDF = (() => {
   }
   const SUP = { 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹', '+': '⁺', '-': '⁻', '−': '⁻', '(': '⁽', ')': '⁾', n: 'ⁿ', ' ': ' ' };
   const SUB = { 0: '₀', 1: '₁', 2: '₂', 3: '₃', 4: '₄', 5: '₅', 6: '₆', 7: '₇', 8: '₈', 9: '₉', '+': '₊', '-': '₋', '−': '₋', '(': '₍', ')': '₎', x: 'ₓ', ' ': ' ' };
-  async function text(doc, onProgress) {
-    const out = [];
+  /* info.geo を渡すと、取り出した行1つごとに位置を記録する（out の添字とそろえる）。
+     各要素：{ p: ページ番号(0から), y: 行の基準の高さ（紙の下端からの pt）, h: 文字の高さ, ph: 紙の高さ }。
+     「===== ページ N =====」の行は null。
+     ヘッダー・フッターを比較から外す機能（上端・下端の幅で切る／繰り返しを見つける）で使う */
+  async function text(doc, onProgress, info) {
+    const out = [], geo = info && info.geo ? info.geo : null;
     for (let i = 1; i <= doc.numPages; i++) {
       const page = await doc.getPage(i);
+      const ph = (() => { try { return page.getViewport({ scale: 1 }).height; } catch (e) { return 842; } })();
       /* disableNormalization: pdf.js は既定で、取り出した文字に NFKC をかける（µ U+00B5 → μ U+03BC、合字 ﬁ → fi、
          ノーブレークスペース → 空白 など）。比較ツールでは、元のファイルにある文字をそのまま見せないと、
          「µ を μ に直した」という改訂が差分に出ない（薬事・計測の文書では見落としになる）。そこで正規化を切る */
       const tc = await page.getTextContent({ disableNormalization: true });
-      out.push(`===== ページ ${i} =====`);
+      out.push(`===== ページ ${i} =====`); if (geo) geo.push(null);
       // 行の判定は、その行の基準（本文の大きさの文字の位置 baseY・高さ baseH）で行う。上付き・下付き（小さい文字が上下に少しずれる）は
       // 同じ行に入れる。前の文字との差だけで見ると、上付き文字のところで行が割れ、変わっていない文が別の行になって差分に出る
       let line = '', baseY = null, baseH = 0, lastX = null;
-      const flush = () => { if (line.trim()) out.push(line.replace(/\s+$/, '')); line = ''; baseY = null; baseH = 0; lastX = null; };
+      const flush = () => {
+        if (line.trim()) { out.push(line.replace(/\s+$/, '')); if (geo) geo.push({ p: i - 1, y: baseY, h: baseH, ph }); }
+        line = ''; baseY = null; baseH = 0; lastX = null;
+      };
       for (const it of tc.items) {
         if (typeof it.str !== 'string') continue;
         const y = it.transform[5], x = it.transform[4], h = Math.abs(it.transform[3]) || it.height || 10;
@@ -2996,7 +3016,7 @@ const PDF = (() => {
         lastX = x + (it.width || 0);
         if (it.hasEOL) flush();
       }
-      if (line.trim()) out.push(line.replace(/\s+$/, ''));
+      if (line.trim()) { out.push(line.replace(/\s+$/, '')); if (geo) geo.push({ p: i - 1, y: baseY, h: baseH, ph }); }
       page.cleanup();
       if (onProgress) onProgress(i, doc.numPages);
     }
@@ -3787,7 +3807,7 @@ const TV = (() => {
   const DN = () => (st.unified ? st.uv.length : st.view.length);
 
   function opts() {
-    return { ws: $('#oWs').value, ignoreCase: $('#oCase').checked, blank: $('#oBlank').checked, zen: $('#oZen').checked, pos: $('#oPos').checked, fold: $('#oFold').checked };
+    return { ws: $('#oWs').value, ignoreCase: $('#oCase').checked, blank: $('#oBlank').checked, zen: $('#oZen').checked, pos: $('#oPos').checked, fold: $('#oFold').checked, hf: Settings.get('hfSkip') };
   }
   function saveOpts() { store.set('textopts', opts()); }
   function loadOpts() {
@@ -3832,6 +3852,26 @@ const TV = (() => {
     if (s.kind === 'pdf' || s.kind === 'pptx') return s._sepKeys && s._sepKeys.src === lines ? s._sepKeys.keys : (s._sepKeys = { src: lines, keys: lines.map(l => PAGE_SEP.test(l) ? l.replace(/ [0-9]+ / , ' ') : l) }).keys;
     return null;
   }
+  // その行がヘッダー・フッターとして外されているか（表示の印と件数に使う）
+  const hfAt = (side, i) => { const v = App.hfLines(side); return !!(v && i >= 0 && v[i]); };
+  function hfCount() {
+    let n = 0;
+    for (const side of [0, 1]) { const v = App.hfLines(side); if (v) for (let i = 0; i < v.length; i++) if (v[i]) n++; }
+    return n;
+  }
+  /* 差分の行のうち、ヘッダー・フッターに当たる行の数（外していないときの案内に使う） */
+  function hfDiffRows() {
+    if (st.hfHint !== undefined) return st.hfHint;
+    const va = App.hfWould(0), vb = App.hfWould(1);
+    let n = 0, tot = 0;
+    if (va || vb) for (const r of st.rows) {
+      if (r.t !== 'c' && r.t !== 'd' && r.t !== 'i') continue;
+      tot++;
+      const a = r.a >= 0 && va && va[r.a], b = r.b >= 0 && vb && vb[r.b];
+      if ((r.a < 0 || a) && (r.b < 0 || b) && (a || b)) n++;
+    }
+    return (st.hfHint = { n, tot });
+  }
   /* 「行のずれを合わせない」：自動の行合わせをせず、左の n 行目と右の n 行目をそのまま横に並べる。
      行番号が1行もずれないので、行番号で突き合わせる台帳・固定長の記録を見るときに読みやすい。
      違う行・違う文字にはいつもどおり印が付くので、見落とし防止は損なわない（ユーザー提案 2026-11-28） */
@@ -3863,10 +3903,25 @@ const TV = (() => {
     for (let i = 0; i < B.length; i++) ib[i] = idOf(KB ? KB[i] : B[i]);
     st.keyed = [KA, KB];
     let rows, blocks;
+    /* ヘッダー・フッターを比較から外す設定のときは、その行を対応付けの計算から外す（空行を無視と同じ仕組み）。
+       「行のずれを合わせない」のときは、左右の n 行目をそのまま並べるのが目的なので、行を抜かない */
+    const hfA = o.pos ? null : App.hfLines(0), hfB = o.pos ? null : App.hfLines(1);
+    const isBlank = x => /^\s*$/.test(x);
+    const skip = (hfA || hfB || o.blank)
+      ? (side, i, x) => !!((o.blank && isBlank(x)) || (side ? hfB && hfB[i] : hfA && hfA[i]))
+      : null;
+    /* 外した行どうしの見比べ：空行は中身がないので常に「同じ」。
+       ヘッダー・フッターは「数字を伏せた形」で比べ、版名の改称のように文字が変わったものだけ差分に出す */
+    const hfSkel = x => x.replace(/[0-9０-９]+/g, '#').replace(/\s+/g, ' ').trim();
+    const eqSkipped = (hfA || hfB) ? ((a, b) => {
+      const ha = hfA && hfA[a], hb = hfB && hfB[b];
+      if (!ha && !hb) return true;                       // 空行どうし
+      return hfSkel(A[a]) === hfSkel(B[b]);
+    }) : null;
     if (o.pos) ({ rows, blocks } = byLineNumber(A, B, ia, ib));
-    else if (!o.blank) ({ rows, blocks } = Diff.buildRows(Diff.seq(ia, ib), A, B, { same: (i, j) => ia[i] === ib[j] }));
-    else ({ rows, blocks } = diffIgnoringBlank(A, B, ia, ib));
-    st.rows = rows; st.blocks = blocks; st.hit = -1; st.shifted = undefined;
+    else if (!skip) ({ rows, blocks } = Diff.buildRows(Diff.seq(ia, ib), A, B, { same: (i, j) => ia[i] === ib[j] }));
+    else ({ rows, blocks } = diffSkipping(A, B, ia, ib, skip, eqSkipped));
+    st.rows = rows; st.blocks = blocks; st.hit = -1; st.shifted = undefined; st.hfHint = undefined;
     st.noteIds = S[0] && S[1] ? Notes.textIds(blocks, A, B) : []; noteClasses();
     if (!keepPos) st.expanded.clear();
     let mx = 0;
@@ -3893,20 +3948,31 @@ const TV = (() => {
   }
 
   /* 空行を取り除いてから比較し、空行は「無視した差」として戻す */
-  function diffIgnoringBlank(A, B, ia, ib) {
-    const blank = s => /^\s*$/.test(s);
+  /* 指定した行を「行の対応付けから外して」比べる。
+     空行を無視するときと、ヘッダー・フッターを比較から外すときに使う（同じ仕組み）。
+     外した行は、前後の対応が決まったあとに元の位置へ戻し、左右そろえば 'e'、片側だけなら 'w'（詰め物）にする。
+     どちらも差分の箇所には数えない。
+     ――外した行を「同じ鍵」にして比べる方法も試したが、同じ鍵の行が大量にできて行の対応付けが崩れ、
+        19/18ページの要領で 37箇所 → 45箇所、左のみ 42行 → 49行 と悪化した（実測）。
+        対応付けの計算から外してしまえば、本文だけで対応が決まるので崩れない */
+  function diffSkipping(A, B, ia, ib, skip, eqSkipped) {
     const ma = [], mb = [];
-    A.forEach((s, i) => { if (!blank(s)) ma.push(i); }); B.forEach((s, i) => { if (!blank(s)) mb.push(i); });
+    A.forEach((s, i) => { if (!skip(0, i, s)) ma.push(i); }); B.forEach((s, i) => { if (!skip(1, i, s)) mb.push(i); });
     const A2 = ma.map(i => A[i]), B2 = mb.map(i => B[i]);
     const r2 = Diff.buildRows(Diff.seq(Int32Array.from(ma, i => ia[i]), Int32Array.from(mb, i => ib[i])), A2, B2, { same: (i, j) => ia[ma[i]] === ib[mb[j]] }).rows;
     const rows = []; let na = 0, nb = 0;
-    const flushBlanks = (ua, ub) => { // ua/ub: 次に出す元の行番号（ここより前の空行を出す）
+    const flushBlanks = (ua, ub) => { // ua/ub: 次に出す元の行番号（ここより前の、外した行を出す）
       const ba = [], bb = [];
       while (na < ua) ba.push(na++);
       while (nb < ub) bb.push(nb++);
       for (let k = 0; k < Math.max(ba.length, bb.length); k++) {
         const a = k < ba.length ? ba[k] : -1, b = k < bb.length ? bb[k] : -1;
-        rows.push({ a, b, t: a >= 0 && b >= 0 ? 'e' : 'w', blk: -1 });
+        /* 外した行どうしは、そろっていれば「同じ」扱いにする。
+           ただし eqSkipped が「同じではない」と言う組（ヘッダーの文字そのものが変わった場合）は、
+           差分として出す。ページ番号・版数のような数字だけの違いは「同じ」とみなす。
+           片側だけの行（ページ数が違うときに余るヘッダー）は 'w'＝詰め物で、差分には数えない */
+        const t = a >= 0 && b >= 0 ? (!eqSkipped || eqSkipped(a, b) ? 'e' : 'c') : 'w';
+        rows.push({ a, b, t, blk: -1 });
       }
     };
     for (const r of r2) {
@@ -4118,10 +4184,14 @@ const TV = (() => {
     }
     if (e === st.hit) cls += ' hit';
     if (r.blk >= 0 && st.noteCls[r.blk]) cls += st.noteCls[r.blk];
+    // ヘッダー・フッターとして比較から外した行：薄く表示し、印を付ける（黙って隠さない）
+    const hf = hfAt(side, li);
+    if (hf) cls += ' hfskip';
     let tx = '';
     if (li >= 0) tx = (r.t === 'c' ? inlineHtml(r, side) : txt(L(side)[li])) + eolMark(side, li);
     const mk = li >= 0 && MK[r.t] ? MK[r.t][side] : '';
-    return `<div class="${cls}" data-v="${v}" data-s="${side}"><span class="ln">${li >= 0 ? li + 1 : ''}</span><span class="tx">${mkHtml(mk, mk ? (r.t === 'c' ? (side ? '変更後' : '変更前') : side ? '右のみ' : '左のみ') : '')}${tx}</span></div>`;
+    const hfMk = hf ? '<span class="hfmk" role="img" aria-label="ヘッダー・フッターのため比較から外しています" title="ヘッダー・フッターのため比較から外しています（［比較条件］で戻せます）">H/F</span>' : '';
+    return `<div class="${cls}" data-v="${v}" data-s="${side}"><span class="ln">${li >= 0 ? li + 1 : ''}</span><span class="tx">${mkHtml(mk, mk ? (r.t === 'c' ? (side ? '変更後' : '変更前') : side ? '右のみ' : '左のみ') : '')}${hfMk}${tx}</span></div>`;
   }
   /* 一列表示の1行（d: 一列表示での行番号） */
   function unifiedRowHtml(d, fd = -1, ld = -1) {
@@ -4570,6 +4640,10 @@ const TV = (() => {
       for (const r of st.rows) { if (r.t === 'c') cl++; else if (r.t === 'd') dl++; else if (r.t === 'i') il++; }
       msg = `差分 <b>${st.cur >= 0 ? st.cur + 1 : '-'} / ${n}</b> 箇所<span>変更 ${fmtNum(cl)}行・左のみ ${fmtNum(dl)}行・右のみ ${fmtNum(il)}行</span>`;
       if (shifted()) msg += `<span title="行を足した・消したために、数式の参照の番号（=C5 → =C6 など）だけがずれている行です">（数式の番号ずれだけの ${fmtNum(shifted())} 行は、変更に数えていません）</span>`;
+      if (hfCount()) msg += `<span title="ページの端にあって毎ページ繰り返される行（版名・ページ番号・部署名など）です。行の対応付けからも外しているので、差分の箇所には数えません。［比較条件］の「ヘッダー・フッター」で戻せます">（ヘッダー・フッターの ${fmtNum(hfCount())} 行は、比較から外しています）</span>`;
+      /* 外していないときでも、差分の多くがヘッダー・フッターなら知らせる（この機能は6人から要望されたもので、
+         既定は「比較する」のままにしているため、気づかないと使われない） */
+      else { const h = hfDiffRows(); if (h.n >= 5 && h.n * 5 >= h.tot) msg += `<span style="color:#b45309" title="版名・ページ番号・部署名のように毎ページ繰り返される行です">※ 差分 ${fmtNum(h.tot)} 行のうち ${fmtNum(h.n)} 行はヘッダー・フッターです（［比較条件］の「ヘッダー・フッター」で外せます）</span>`; }
       const nn = noNLSide();
       if (nn >= 0) msg += `<span style="color:#b45309">（末尾の改行の有無も異なります：${nn ? '右' : '左'}は改行なしで終わる）</span>`;
       if ([0, 1].some(i => S[i].kind === 'binary' && S[i].bytes && S[i].bytes.length > Enc.DUMP_MAX)) msg += `<span>（バイナリは先頭 ${fmtSize(Enc.DUMP_MAX)} だけを表示・比較しています。それより後ろの違いは数に含みません）</span>`;
@@ -4726,7 +4800,8 @@ const TV = (() => {
     }
     let cl = 0, dl = 0, il = 0; for (const r of st.rows) { if (r.t === 'c') cl++; else if (r.t === 'd') dl++; else if (r.t === 'i') il++; }
     const co = opts();
-    const cond = [co.ws === 'change' ? '空白の量を無視' : co.ws === 'all' ? '空白を無視' : '', co.ignoreCase ? '大小文字無視' : '', co.blank ? '空行無視' : '', co.zen ? '全角半角無視' : '', co.pos ? '行のずれを合わせない（同じ行番号どうし）' : '', co.fold ? '差分のみ表示' : ''].filter(Boolean).join('、') || 'なし（完全一致で比較）';
+    const HFCOND = { auto: 'ヘッダー・フッターを自動で見つけて比較から外す', mm: `ヘッダー・フッターを上端 ${Settings.get('hfTop')}mm・下端 ${Settings.get('hfBottom')}mm で比較から外す` };
+    const cond = [co.ws === 'change' ? '空白の量を無視' : co.ws === 'all' ? '空白を無視' : '', co.ignoreCase ? '大小文字無視' : '', co.blank ? '空行無視' : '', co.zen ? '全角半角無視' : '', co.pos ? '行のずれを合わせない（同じ行番号どうし）' : '', HFCOND[co.hf] || '', co.fold ? '差分のみ表示' : ''].filter(Boolean).join('、') || 'なし（完全一致で比較）';
     const [h0, h1] = o.files ? await Promise.all([Report.sha256(S[0].bytes), Report.sha256(S[1].bytes)]) : ['', ''];
     // 画面の状態表示に出していることのうち、受け取った人が知らないと読み違えるもの
     const extra = [];
@@ -4736,6 +4811,7 @@ const TV = (() => {
       extra.push(sameBytes ? '左右のファイルは完全に同一です' : '文字の内容は同じです' + (S[0].kind === 'text' && S[1].kind === 'text' && (S[0].enc !== S[1].enc || S[0].eol !== S[1].eol || !!S[0].mixed !== !!S[1].mixed) ? `（文字コードまたは改行コードが異なります：${t(0)}／${t(1)}）` : '（ファイルとしては同一ではありません）'));
     }
     if (shifted()) extra.push(`数式の参照の番号だけがずれている ${fmtNum(shifted())} 行は、変更に数えていません`);
+    if (hfCount()) extra.push(`ヘッダー・フッターの ${fmtNum(hfCount())} 行は、比較から外しています（ページの端にあって毎ページ繰り返される行です。レポートには薄く表示し、H/F の印を付けています）`);
     const lnW = o.notes ? 96 : 62;
     const info = (s, h) => !o.files ? esc(s.name) : `${esc(s.name)}<br><span class="sub">${s.size ? fmtSize(s.size) + '・' : ''}更新 ${fmtDate(s.mtime)}${s.kind === 'text' ? '・' + (Enc.NAMES[s.enc] || s.enc) + '・' + (Enc.EOLNAME[s.eol] || '') : ''}${h ? `<br>SHA-256: ${h}` : ''}</span>`;
     const css = `*{-webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -4820,7 +4896,7 @@ ${uni ? `<table class="files"><tr><th>左</th><td>${info(S[0], h0)}</td></tr><tr
   $('#tPatch').onclick = exportPatch; $('#tReport').onclick = exportReport;
   // 比較条件のうち、既定から変えている数をボタンに出す（たたんでいても条件が効いていることが分かるように）
   function markOpts() {
-    const n = ($('#oWs').value !== 'none') + $('#oCase').checked + $('#oBlank').checked + $('#oZen').checked + $('#oPos').checked;
+    const n = ($('#oWs').value !== 'none') + $('#oCase').checked + $('#oBlank').checked + $('#oZen').checked + $('#oPos').checked + (Settings.get('hfSkip') !== 'off');
     $('#oBadge').hidden = !n; $('#oBadge').textContent = n;
     $('#oBadge').setAttribute('aria-label', `既定から変えている比較条件が ${n} 件あります`);
     /* 「空行を無視」は行をずらして合わせる条件なので、「行のずれを合わせない」とは両立しない。
@@ -4830,6 +4906,22 @@ ${uni ? `<table class="files"><tr><th>左</th><td>${info(S[0], h0)}</td></tr><tr
     const lb = bl.closest('label'); if (lb) { lb.classList.toggle('off', pos); lb.title = pos ? '「行のずれを合わせない」がオンのときは使えません（空行を無視するには、行をずらして合わせる必要があります）' : ''; }
   }
   for (const id of ['#oWs', '#oCase', '#oBlank', '#oZen', '#oPos']) $(id).addEventListener('change', () => { saveOpts(); markOpts(); compare(); });
+  /* ヘッダー・フッター：テキスト比較の「比較条件」と重ね合わせの「検査範囲」で同じ設定を使う。
+     どちらを変えても、もう一方のつまみと両方のタブの表示に反映する */
+  function syncHf() {
+    const m = Settings.get('hfSkip');
+    $('#oHf').value = m; $('#oHfMm').hidden = m !== 'mm';
+    $('#oHfTop').value = Settings.get('hfTop'); $('#oHfBottom').value = Settings.get('hfBottom');
+    const ovh = $('#ovHf'); if (ovh) ovh.value = m;
+    markOpts();
+  }
+  $('#oHf').addEventListener('change', () => Settings.set('hfSkip', $('#oHf').value));
+  for (const id of ['#oHfTop', '#oHfBottom']) $(id).addEventListener('change', () => {
+    Settings.set('hfTop', Math.max(0, Math.min(100, +$('#oHfTop').value || 0)));
+    Settings.set('hfBottom', Math.max(0, Math.min(100, +$('#oHfBottom').value || 0)));
+  });
+  Settings.on(k => { if (k === 'hfSkip' || k === 'hfTop' || k === 'hfBottom') { syncHf(); invalidate(); if (App.tab === 'text') compare(true); } });
+  queueMicrotask(syncHf);
   // 前回の比較条件を戻してから数を出す（逆の順だと、起動した直後は条件が効いているのにバッジが出ず、差分を見落とす）
   loadOpts(); markOpts();
   $('#oFold').addEventListener('change', () => {
@@ -5830,6 +5922,16 @@ const OV = (() => {
   // 差分の感度：スライダーは右ほど敏感（値が大きい）。内部の閾値（明るさの差）は 165 − 感度
   const thrVal = () => 165 - (+$('#ovThr').value || 105);
   const tolFactor = (pl, pr) => Math.min(resFactor(pl, pr), renderWidth(pl, pr) / Math.max(pl ? pl.w : 0, pr ? pr.w : 0) / 2);
+  /* 検査範囲（ヘッダー・フッターの帯）を、描いた画像の画素に換算する。
+     App.hfBand は紙の上端・下端からの pt を返す（'auto' は見つけた行の位置から、'mm' は指定の mm から）。
+     左右で違うときは広い方を使う（どちらの版名も外すため） */
+  function bandPx(pgL, pgR, h) {
+    if (Settings.get('hfSkip') === 'off') return { top: 0, bot: 0 };
+    const pg = pgL || pgR; if (!pg || !pg.h || !h) return { top: 0, bot: 0 };
+    const k = h / pg.h;
+    const b0 = App.hfBand(0), b1 = App.hfBand(1);
+    return { top: Math.max(b0.top, b1.top) * k, bot: Math.max(b0.bottom, b1.bottom) * k };
+  }
 
   function fillSelect(sel, n, v) {
     // 対応するページがない側（挿入・削除されたページ）は「—」にする
@@ -6006,13 +6108,18 @@ const OV = (() => {
     // 変更箇所をまとめるます目も、標準での 16px を解像度に合わせて換算する（解像度で箇所の数が変わらないように）
     const CELL = Math.max(8, Math.round(16 * o.resF)), gw = Math.ceil(W / CELL), gh = Math.ceil(H / CELL), grid = new Uint16Array(gw * gh);
     let changed = 0, ink = 0;
+    /* 検査範囲：ヘッダー・フッターの帯（上端・下端）は比べない。
+       「版名とページ番号ばかりが差分に出る」という要望（のべ6人）への対応で、
+       テキスト比較の「比較条件」と同じ設定（hfSkip）から帯の太さを決める */
+    const bTop = Math.max(0, Math.min(H, Math.round(o.bandTop || 0))), bBot = Math.max(0, Math.min(H - bTop, Math.round(o.bandBot || 0)));
     for (let y = 0, j = 0; y < H; y++) {
       if (y && !(y % 400)) await sleep(0);
       const gy = (y / CELL | 0) * gw;
+      const inBand = y < bTop || y >= H - bBot;
       for (let x = 0; x < W; x++, j++) {
         const ga = a[j], gb = b[j], k = j * 4;
-        // 位置合わせでずらした分、右の画像が届いていない帯。比べられない場所なので、変更に数えない
-        const unc = covered !== null && !covered[j];
+        // 位置合わせでずらした分、右の画像が届いていない帯／検査範囲の外。比べられない場所なので、変更に数えない
+        const unc = inBand || (covered !== null && !covered[j]);
         if (!unc && (ga < 200 || gb < 200)) ink++;
         if (unc) { const m = Math.min(ga, gb), v = 255 - ((255 - m) * 0.32 | 0); d[k] = d[k + 1] = d[k + 2] = v; }
         else if (scan ? (ga < STRONG && bMin[j] >= WEAK) : (ga + (bMin[j] < INK ? thr2 : thr) < bMin[j])) { d[k] = 229; d[k + 1] = 50; d[k + 2] = 45; mask[j] = 1; changed++; grid[gy + (x / CELL | 0)]++; }
@@ -6257,6 +6364,14 @@ const OV = (() => {
     // ページの大きさが違うと、同じ幅に縮めて重ねるので中身の倍率がずれ、全面が差になる（トンボ付き↔仕上がりなど）
     else if (res.sizeNote) notes.unshift(res.sizeNote);
     if (res.shrinkNote) notes.push(res.shrinkNote);
+    // 検査範囲（ヘッダー・フッターの帯）を外して比べていることを、結果に出す（黙って狭めない）
+    if (res.band && (res.band.top >= 1 || res.band.bot >= 1)) {
+      notes.push(`検査範囲を狭めています：上端 ${Math.round(res.band.top)}px・下端 ${Math.round(res.band.bot)}px は比べていません`
+        + `（ヘッダー・フッターを外す設定）。全体を比べるには、右の「検査範囲」を「ページ全体」にしてください`);
+    } else if (Settings.get('hfSkip') !== 'off' && !visualPair()) {
+      notes.push('ヘッダー・フッターを外す設定ですが、この組では帯を決められませんでした（文字の位置が取れないため）。'
+        + '「検査範囲」を「上下の幅で外す」にすると、指定した mm で外せます');
+    }
     // 「戻して比べています」と書くと、そのあと利用者が許容を 3px に上げても文言が食い違う（R02 B5 と同じ指摘）
     if (st.notPaper) notes.push('ぴったり重なる画像（紙の取り込みではない）と分かったので、ずれの許容を 0 に戻しました。'
       + '紙を取り込んだ文書で細かなずれを拾いすぎるときは、「ずれの許容」を増やしてください');
@@ -6320,7 +6435,9 @@ const OV = (() => {
     const [dx, dy, ang] = off;
     let res = null;
     if (cl && cr && (st.mode === 'diff' || (st.mode === 'side' && ($('#ovSideHl').checked || $('#ovBoxes').checked)))) {
-      res = await diffImage(cl, cr, thrVal(), $('#ovFaint').checked, { dx, dy, ang, resF, tolF });
+      const bd = bandPx(pgL, pgR, cl.height);
+      res = await diffImage(cl, cr, thrVal(), $('#ovFaint').checked, { dx, dy, ang, resF, tolF, bandTop: bd.top, bandBot: bd.bot });
+      res.band = bd;
       if (stale()) return null;
       res.sizeNote = sizeNote(pgL, pgR);
       /* 7,000万画素の画像を 2400×1680（約1/17）に縮めて比べていたのに、その案内がなかった（R19 が報告）。
@@ -6778,7 +6895,8 @@ const OV = (() => {
       if (fk !== fileKeys()) return null; // 途中でファイルが変わった：位置合わせの結果を、新しいファイルの組に残さない
       if (scanMode()) st.align.set(key, off);
     }
-    const res = await diffImage(a, b, thrVal(), $('#ovFaint').checked, { dx: off[0], dy: off[1], ang: off[2], resF: resFactor(pl[p.l], pr[p.r]), tolF: tolFactor(pl[p.l], pr[p.r]) });
+    const bdS = bandPx(pl[p.l], pr[p.r], a.height);
+    const res = await diffImage(a, b, thrVal(), $('#ovFaint').checked, { dx: off[0], dy: off[1], ang: off[2], resF: resFactor(pl[p.l], pr[p.r]), tolF: tolFactor(pl[p.l], pr[p.r]), bandTop: bdS.top, bandBot: bdS.bot });
     return { ...p, kind: 'pair', regs: res.regions.length, pct: res.ink ? res.changed / res.ink * 100 : 0, res, off };
   }
   /* ---- ページ表示・注釈タブ用：ページの組の変更箇所を、各ページの座標（pt）で返す ---- */
@@ -6786,7 +6904,8 @@ const OV = (() => {
   const rcache = new Map();
   function regionsFor(l, r) {
     if (!ovUsable()) return Promise.resolve(null);   // 画素の比較ができない組み合わせ（PDF・画像以外）
-    const key = `${st.gen0}:${l}:${r}:${thrVal()}:${$('#ovTolPx').value}:${Settings.get('ovRes')}:${colorCheck()}`;
+    const key = `${st.gen0}:${l}:${r}:${thrVal()}:${$('#ovTolPx').value}:${Settings.get('ovRes')}:${colorCheck()}`
+      + `:${Settings.get('hfSkip')}:${Settings.get('hfTop')}:${Settings.get('hfBottom')}`;
     if (!rcache.has(key)) {
       if (rcache.size > 200) rcache.clear();
       rcache.set(key, (async () => {
@@ -6931,7 +7050,8 @@ const OV = (() => {
       const nAdd = rows.filter(r => r.kind === 'add').length, nDel = rows.filter(r => r.kind === 'del').length;
       const summary = !o.summary ? '' : `<h2>ページの一覧</h2><table class="list"><thead><tr><th class="num">左</th><th class="num">右</th><th>結果</th><th class="num">変化量</th></tr></thead><tbody>` +
         rows.map((r, k) => `<tr><td class="num">${pg(r.l)}</td><td class="num">${pg(r.r)}</td><td>${r.kind === 'add' ? '<span class="tag add">右で追加</span>' : r.kind === 'del' ? '<span class="tag del">右で削除</span>' : r.regs ? `<span class="tag diff">${r.regs} 箇所</span>` : '<span class="tag same">変更なし</span>'}${r.nOk ? ` <span class="nst ok">確認済 ${r.nOk}</span>` : ''}${r.nAsk ? ` <span class="nst ask">要確認 ${r.nAsk}</span>` : ''}</td><td class="num">${r.kind === 'pair' ? r.pct.toFixed(2) + '%' : ''}</td></tr>`).join('') + '</tbody></table>';
-      const cond = [`差分の感度 ${$('#ovThr').value}（5〜160、大きいほど敏感）`, `ずれの許容 ${$('#ovTolPx').value}px`, colorCheck() ? '色の違いも検出' : '色の違いは検出しない', `解像度 ${$('#ovRes').selectedOptions[0].textContent}`, PageMatch.enabled() ? 'ページの挿入・削除を自動で対応付け' : '同じページ番号どうしで比較'].join('、');
+      const HFC = { auto: 'ヘッダー・フッターを自動で外す', mm: `ヘッダー・フッターを上端 ${Settings.get('hfTop')}mm・下端 ${Settings.get('hfBottom')}mm で外す` };
+      const cond = [`差分の感度 ${$('#ovThr').value}（5〜160、大きいほど敏感）`, `ずれの許容 ${$('#ovTolPx').value}px`, colorCheck() ? '色の違いも検出' : '色の違いは検出しない', `解像度 ${$('#ovRes').selectedOptions[0].textContent}`, HFC[Settings.get('hfSkip')] || '検査範囲 ページ全体', PageMatch.enabled() ? 'ページの挿入・削除を自動で対応付け' : '同じページ番号どうしで比較'].join('、');
       html = Report.page({
         title: `重ね合わせレポート - ${S[0].name} / ${S[1].name}`, heading: '重ね合わせ比較レポート',
         meta: `<b>変更のあるページ ${nChg} / ${nPair}</b>${nAdd ? `　右で追加 ${nAdd} ページ` : ''}${nDel ? `　右で削除 ${nDel} ページ` : ''}` + (o.cond ? `<br>比較条件: ${esc(cond)}` : '') +
@@ -6956,7 +7076,7 @@ const OV = (() => {
   /* 対象外の組（PDF・画像どうしでない）では、右のパネルの操作を押せなくする。
      v1.5.16 までは「比べられません」と言いながら感度・許容・位置合わせ・一括チェックがそのまま効き、
      「ページ数が同じため、同じページ番号どうしを組にしています」とも出て食い違っていた（5回目のレビューで6人が報告） */
-  const PANEL_CTL = '#ovThr,#ovTolPx,#ovRes,#ovBoxes,#ovColor,#ovFaint,#ovSideHl,#ovOpacity,#ovSwipe,#ovTint,'
+  const PANEL_CTL = '#ovThr,#ovTolPx,#ovRes,#ovHf,#ovBoxes,#ovColor,#ovFaint,#ovSideHl,#ovOpacity,#ovSwipe,#ovTint,'
     + '#ovColL,#ovColR,#ovBlinkMs,#ovBlinkManual,#ovBlinkToggle,#ovDx,#ovDy,#ovRot,#ovAuto,#ovReset,#ovScan,'
     + '#ovRegPrev,#ovRegNext,#ovMatch,#ovRematch,#ovReport';
   function syncPanelEnabled() {
@@ -7096,7 +7216,18 @@ const OV = (() => {
   $('#ovScan').onclick = scan;
   const resSel = $('#ovRes'); resSel.value = Settings.get('ovRes');
   resSel.onchange = () => Settings.set('ovRes', resSel.value);
+  /* 検査範囲：テキスト比較の「比較条件」の「ヘッダー・フッター」と同じ設定。
+     「上下の幅で外す」の mm は、場所が狭いのでこちらには出さず、比較条件の方で入れてもらう */
+  const hfSel = $('#ovHf'); if (hfSel) { hfSel.value = Settings.get('hfSkip'); hfSel.onchange = () => Settings.set('hfSkip', hfSel.value); }
   Settings.on(k => {
+    /* 検査範囲（ヘッダー・フッター）が変わったら、差分を求め直す。
+       位置合わせ量は変わらないので、そのまま残す（覚えた描画と枠だけ捨てる） */
+    if (k === 'hfSkip' || k === 'hfTop' || k === 'hfBottom') {
+      if (hfSel) hfSel.value = Settings.get('hfSkip');
+      st.cache.clear(); rcache.clear(); staleScan(); st.dirty = true;
+      if (App.tab === 'overlay') update();
+      return;
+    }
     if (k !== 'ovRes') return;
     resSel.value = Settings.get('ovRes');
     // 解像度が変わると画素単位の位置合わせ量も変わるので、描画と位置合わせをやり直す。
@@ -7554,7 +7685,10 @@ const App = (() => {
       s.kind = 'pdf';
       s.pdf = await PDF.open(b, undefined, s.name);
       s.pageCount = s.pdf.numPages;
-      setText(s, await PDF.text(s.pdf, (i, n) => { $('#busyMsg').textContent = `PDFのテキストを抽出中… ${i} / ${n}`; }));
+      const pinfo = { geo: [] };
+      setText(s, await PDF.text(s.pdf, (i, n) => { $('#busyMsg').textContent = `PDFのテキストを抽出中… ${i} / ${n}`; }, pinfo));
+      // 行ごとの位置（ヘッダー・フッターを比較から外すのに使う）。行数とそろっているときだけ持つ
+      if (pinfo.geo.length === s.lines.length) s.geo = pinfo.geo;
       // 文字情報がない PDF か。そのうち「紙を取り込んだスキャン」なのか「アウトライン化した版下・図面」なのかも分ける
       s.noTextLayer = !s.lines.some(l => l.trim() && !/^===== ページ \d+ =====$/.test(l));
       if (s.noTextLayer) {
@@ -7710,6 +7844,115 @@ const App = (() => {
     sides.forEach(s => PV.invalidate(s));
     OV.invalidate();
     autoTab();
+  }
+  /* ---------- ヘッダー・フッター（ページの端にあって毎ページ繰り返される行） ----------
+     5回目までの利用者レビューで、のべ6人（電力・損保・監査・製薬・自治体・大学）から
+     「版名とページ番号ばかりが差分に出る」（86箇所中40箇所）と要望された。実測でも、
+     19ページの要領で差のある行の 35%、31ページの治験実施計画書で 29% がこれに当たる。
+
+     見つけ方は形式ごとに違う：
+     - Word：取り出しの時点で「===== ヘッダー =====」「===== フッター =====」の節に分かれているので、その節の行
+     - PDF：行ごとの位置（s.geo）を使う。
+         'mm'  ：上端・下端から指定した mm に入る行
+         'auto'：ページの端（上下 15% か、端の3行）にあり、**数字を伏せた形が7割以上のページに出る**行。
+                 ページ番号・版名・部署名のように毎ページ繰り返されるものだけを拾い、
+                 たまたま端に来た本文は残す
+     - Excel・CSV・テキスト：ヘッダー・フッターという概念がないので対象外
+     結果は Uint8Array（1＝外す）。設定の組み合わせごとに覚える */
+  const PAGE_SEP_RE = /^===== (ページ|スライド) [0-9]+ =====$/;
+  const HF_SEC_RE = /^===== (ヘッダー|フッター) =====$/;
+  const SEC_RE = /^===== .+ =====$/;
+  const hfKey = () => `${Settings.get('hfSkip')}|${Settings.get('hfTop')}|${Settings.get('hfBottom')}`;
+  let cur_hf_override = null;   // 「もし自動で外したら」を数えるときだけ 'auto' にする
+  function hfCompute(s) {
+    const mode = cur_hf_override || Settings.get('hfSkip');
+    const out = new Uint8Array(s.lines.length);
+    if (mode === 'off' || !s.lines.length) return out;
+    // Word：ヘッダー・フッターの節（次の「===== … =====」まで）
+    if (s.kind === 'docx') {
+      let on = false;
+      for (let i = 0; i < s.lines.length; i++) {
+        const l = s.lines[i];
+        if (SEC_RE.test(l)) { on = HF_SEC_RE.test(l); out[i] = on ? 1 : 0; continue; }
+        if (on) out[i] = 1;
+      }
+      return out;
+    }
+    if (!s.geo) return out;   // PDF で位置が取れていない（抽出の行数と合わない）ときは何もしない
+    const g = s.geo;
+    if (mode === 'mm') {
+      const mm = 72 / 25.4, top = Math.max(0, +Settings.get('hfTop') || 0) * mm, bot = Math.max(0, +Settings.get('hfBottom') || 0) * mm;
+      for (let i = 0; i < g.length; i++) {
+        const q = g[i]; if (!q || q.y == null) continue;
+        if (q.y >= q.ph - top || q.y <= bot) out[i] = 1;   // y は紙の下端からの高さ
+      }
+      return out;
+    }
+    // 'auto'：ページごとに端の行を集め、数字を伏せた形が繰り返されるものを外す
+    const pages = new Map();
+    for (let i = 0; i < g.length; i++) { const q = g[i]; if (!q) continue; if (!pages.has(q.p)) pages.set(q.p, []); pages.get(q.p).push(i); }
+    if (pages.size < 3) return out;                        // 2ページ以下では「繰り返し」を判断できない
+    const skel = x => x.replace(/[0-9０-９]+/g, '#').replace(/\s+/g, ' ').trim();
+    const edge = [];                                        // 端の行の添字（ページごと）
+    for (const [, idx] of pages) {
+      const ph = g[idx[0]].ph || 842, band = ph * 0.15;
+      const e = new Set([...idx.slice(0, 3), ...idx.slice(-3)]);
+      for (const i of idx) { const q = g[i]; if (q.y >= ph - band || q.y <= band) e.add(i); }
+      edge.push([...e].sort((a, b) => a - b));
+    }
+    const seenOn = new Map();                               // 形 → その形が出たページの数
+    edge.forEach((idx, pi) => {
+      for (const k of new Set(idx.map(i => skel(s.lines[i])))) {
+        if (!k) continue; const v = seenOn.get(k) || new Set(); v.add(pi); seenOn.set(k, v);
+      }
+    });
+    const need = Math.ceil(pages.size * 0.7), keep = new Set();
+    for (const [k, v] of seenOn) if (v.size >= need) keep.add(k);
+    if (!keep.size) return out;
+    for (const idx of edge) for (const i of idx) if (keep.has(skel(s.lines[i]))) out[i] = 1;
+    return out;
+  }
+  /* 設定が「比較する」のときでも、自動で見つけたらどれだけあるかを数えておく（案内のため）。
+     6人の利用者から要望された機能なので、既定（比較する）のままでも気づけるようにする */
+  function hfWould(side) {
+    const s = S[side]; if (!s || !s.lines.length) return null;
+    if (s.kind !== 'docx' && !s.geo) return null;
+    if (s._hfW && s._hfW.n === s.lines.length) return s._hfW.v;
+    const keep = Settings.get('hfSkip');
+    let v = null;
+    try { cur_hf_override = 'auto'; v = hfCompute(s); } finally { cur_hf_override = null; }
+    void keep;
+    s._hfW = { n: s.lines.length, v };
+    return v;
+  }
+  /* その側の「比較から外す行」。Settings が変わったら作り直す */
+  function hfLines(side) {
+    const s = S[side]; if (!s) return null;
+    if (Settings.get('hfSkip') === 'off') return null;
+    const k = hfKey();
+    if (s._hf && s._hf.k === k && s._hf.n === s.lines.length) return s._hf.v;
+    const v = hfCompute(s);
+    s._hf = { k, n: s.lines.length, v };
+    return v;
+  }
+  /* 'auto' で見つけたヘッダー・フッターが占める上下の幅（pt）。重ね合わせの検査範囲に使う。
+     返り値：{ top, bottom }（紙の上端・下端からの pt）。見つからなければ 0 */
+  function hfBand(side) {
+    const s = S[side], mode = Settings.get('hfSkip');
+    if (!s || mode === 'off') return { top: 0, bottom: 0 };
+    const mm = 72 / 25.4;
+    if (mode === 'mm') return { top: Math.max(0, +Settings.get('hfTop') || 0) * mm, bottom: Math.max(0, +Settings.get('hfBottom') || 0) * mm };
+    const v = hfLines(side), g = s.geo;
+    if (!v || !g) return { top: 0, bottom: 0 };
+    let top = 0, bottom = 0;
+    for (let i = 0; i < g.length; i++) {
+      if (!v[i]) continue;
+      const q = g[i]; if (!q || q.y == null) continue;
+      const ph = q.ph || 842, h = q.h || 10;
+      if (q.y > ph / 2) top = Math.max(top, ph - (q.y - h * 0.4));
+      else bottom = Math.max(bottom, q.y + h * 1.4);
+    }
+    return { top, bottom };
   }
   const visualOnly = s => !!(s && (s.kind === 'image' || s.noTextLayer));
   /* 「紙を取り込んだもの」か（重ね合わせで、ずれの許容と2段階のしきい値を使うかどうかの判断に使う）。
@@ -8092,6 +8335,7 @@ Word はヘッダー・フッター・脚注・コメントも、Excel は数式
 <tr><td>大文字小文字を無視</td><td>英字の大小を同じものとして扱います（ソースコード・型番の突き合わせなど）</td></tr>
 <tr><td>空行を無視</td><td>空の行があるかないかを違いにしません</td></tr>
 <tr><td>全角・半角を無視</td><td>「ABC」と「ＡＢＣ」、「1」と「１」を同じものとして扱います</td></tr>
+<tr><td>ヘッダー・フッター</td><td>ページの端にあって毎ページ繰り返される行（版名・ページ番号・部署名など）を、比較から外します。<b>「自動で見つけて外す」</b>は、ページの端にあり、数字を伏せた形が7割以上のページに出る行を探します。<b>「上下の幅で外す」</b>は、上端・下端から指定した mm に入る行を外します。外した行は行の対応付けからも外すので、差分の箇所に数えません（ただし、版名の改称のように<b>文字そのものが変わった場合は差分に出ます</b>）。外した行は薄く表示して <b>H/F</b> の印を付け、件数を状態表示に出します。PDF と Word に効きます（Excel・CSV・テキストにはヘッダー・フッターがないため対象外）。<b>この設定は重ね合わせ比較の「検査範囲」と共通</b>で、重ね合わせではその帯を比べません</td></tr>
 <tr><td>行のずれを合わせない<br>（同じ行番号どうしを比較）</td><td>既定では、行が増減しても似ている行どうしを自動で並べます。これをオンにすると、<b>左の n 行目と右の n 行目をそのまま横に並べます</b>。固定長のデータや、行数が変わらないことが分かっている帳票で、行が1行ずれて以降が全部違って見えるのを防げます。逆に、途中で1行増えた文書では以降がすべて違いとして出ます。オンの間は、状態表示に「※ 同じ行番号どうしで比較しています」と出ます</td></tr>
 </table>
 <span class="muted">比較条件を変えても、ファイルの中身は変わりません。条件は次に開いたときも覚えています。各レポートには、そのとき使った比較条件を書き出します。</span>
@@ -8110,6 +8354,7 @@ Word・Excel・PowerPoint・テキストは、取り出した文字を組み直�
 <h4>重ね合わせ比較</h4>
 <b>左右とも PDF または画像のときだけ使えます。</b>画素を重ねて比べる機能なので、Word・Excel・PowerPoint・テキストは対象外です（取り出した文字を A4 に組み直した画像になり、元の見た目とは違うため）。それらの見た目を比べたいときは、元のアプリから PDF に出力するか、画面を画像として保存してから読み込んでください。<br>
 PDF・画像のページを重ねて、変わった部分を色分けします（赤＝左にだけある、青＝右にだけある、紫＝形は同じで色が変わった）。色の比較は「色の違いも検出」で切り替えられます（紙のスキャンでは最初はオフ）。変更箇所はオレンジの枠と番号で示します。右側のパネルには、選んだ表示方法で使う項目だけが出ます。<br>
+「検査範囲」で、ページの端（版名・ページ番号の帯）を比べないようにできます（テキスト比較の「比較条件」の「ヘッダー・フッター」と同じ設定です）。<br>
 スキャン画像は開いたときに自動で位置と傾きを合わせます（「自動位置合わせ」で再実行）。細かなずれを差分にしたくないときは「ずれの許容」を増やしてください。A1・A0 などの大きな図面は「解像度」で軽量／精細を選べます。<br>
 途中でページが挿入・削除されていても、似ているページどうしを自動で組にします（ページ送り・一括チェック・ページ表示の連動に使います）。スキャンで左右のページ数が同じときは、同じページ番号どうしを組にします。ページの入れ替え・差し替えがあるときは、右のパネルの「見た目で対応を調べ直す」を押してください（このボタンは、ページ数が同じで、まだ見た目では調べていないときだけ出ます。調べたあとは、結果がその場所に出ます）。「全ページの差分を調べる」で、どのページに変更があるか、追加・削除されたページを一覧できます。「レポート」で差分画像と一覧を HTML に出力できます。<br>
 「ページ一覧」を押すと、左にページの縮小画像が縦に並び、変更箇所の位置と件数、コメントの有無が分かります（クリックでそのページへ移動）。<br>
@@ -8120,7 +8365,7 @@ PDF・画像のページを重ねて、変わった部分を色分けします�
 <span class="muted">すべての処理はこのブラウザの中だけで行われ、ファイルが外部に送信されることはありません（ネットワーク接続なしで動作します）。</span>`
   });
 
-  Object.assign(app, { resetDrag: () => { dragDepth = 0; }, setMode, showSlots, setFull, loadFile, loadPair, setTab, updateSlot, visualOnly, paperScan });
+  Object.assign(app, { resetDrag: () => { dragDepth = 0; }, setMode, showSlots, setFull, loadFile, loadPair, setTab, updateSlot, visualOnly, paperScan, hfLines, hfBand, hfWould, PAGE_SEP_RE });
   return app;
 })();
 

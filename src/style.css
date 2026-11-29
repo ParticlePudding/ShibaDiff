@@ -567,6 +567,10 @@ button:has(>.ic),summary:has(>.ic){display:inline-flex;align-items:center;justif
   .toolbar select,.ov-side select{font-size:14px}
   .nt-st button{min-height:40px;min-width:48px}
 }
+/* ヘッダー・フッターとして比較から外した行：薄く出し、「H/F」の印を付ける（黙って隠さない） */
+.row.hfskip .tx{opacity:.55}
+.hfmk{display:inline-block;font-family:var(--ui);font-size:9.5px;line-height:1.3;color:#5b6472;background:#eef1f5;border:1px solid #c7ced8;border-radius:3px;padding:0 3px;margin-right:4px;vertical-align:.1em;letter-spacing:.02em}
+@media (forced-colors:active){.row.hfskip .tx{opacity:1}.hfmk{forced-color-adjust:none;border-color:CanvasText;color:CanvasText;background:Canvas}}
 /* 横に大きくなぞったときに、ブラウザの「戻る」が働いて読み込んだファイルが消えるのを防ぐ（R18 が報告） */
 html,body{overscroll-behavior-x:contain}
 .ov-view,.pv-scroll,.pane,#diffwrap{overscroll-behavior-x:contain}
