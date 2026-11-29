@@ -505,6 +505,22 @@ const Diff = (() => {
     out.push([st, arr.length]);
     return out;
   }
+  /* 行の先頭にある「品番・コード」。左右で違っていれば、その2行は別の品目なので、
+     数字どうしを引き算した札（値上げ率など）を出してはいけない
+     （5回目のレビューで R18 が、廃番の FZ-1097 と新規の FZ-1105 が1つの「変更」に並べられ
+      「Δ+600 / +46.9%円」と出た、炭酸水500ml と 麦茶600ml が突き合わされたと報告。R08 B4 も同じ根）。
+     英字で始まり数字が続くもの（FZ-1105・ME02・DR-5068）だけを見る。
+     数字だけの先頭（行番号・連番）は品番と区別できないので対象にしない */
+  const CODE_RE = /^[A-Za-zＡ-Ｚａ-ｚ]{1,6}[-‐－_]?[0-9０-９]{2,}[A-Za-z0-9０-９-]*$/;
+  // CODE_MAX：先頭の区切りを探す範囲。長い1行（300万文字の JSON など）で行全体をつなぎ直さないための上限
+  const CODE_MAX = 40;
+  const headCode = arr => {
+    let i = 0;
+    while (i < arr.length && i <= CODE_MAX && arr[i] !== '\t' && arr[i] !== ' ' && arr[i] !== '\u3000') i++;
+    if (i > CODE_MAX) return null;
+    const t = arr.slice(0, i).join('');
+    return CODE_RE.test(t) ? t : null;
+  };
   function pairByCell(A, B, csv) {
     const cells = x => csv ? csvCellSpans(x) : (x.includes('\t') ? cellSpans(x) : null);
     const sa = cells(A), sb = cells(B);
@@ -512,7 +528,13 @@ const Diff = (() => {
     const out = [];
     for (let i = 0; i < sa.length; i++) {
       const [a0, a1] = sa[i], [b0, b1] = sb[i];
-      if (A.slice(a0, a1).join('') === B.slice(b0, b1).join('')) continue;   // 変わっていないセル
+      const ta = A.slice(a0, a1).join(''), tb = B.slice(b0, b1).join('');
+      if (ta === tb) continue;   // 変わっていないセル
+      /* 品番・コードの項目が左右で違う → その2行は別の記録なので、この行には札を1つも出さない。
+         「行のずれを合わせない」で、原料コード RM-1001 の行と RM-1085 の行が同じ行番号で並び、
+         配合量 12.0 と 75.0 から「Δ+63.0 / +525.0%」と出ていた（5回目のレビューで R02 が報告）。
+         行頭のコードを見る規則（headCode）では、コードが3列目にある表を拾えなかった */
+      if (ta.length <= CODE_MAX && tb.length <= CODE_MAX && CODE_RE.test(ta.trim()) && CODE_RE.test(tb.trim())) return [];
       const na = numbersWhere(A, csv, n => n.st >= a0 && n.en <= a1), nb = numbersWhere(B, csv, n => n.st >= b0 && n.en <= b1);
       if (na.length !== nb.length) continue;                                  // 数字の個数が違うセルは組にしない
       na.forEach((o, k) => out.push([o, nb[k]]));
@@ -521,24 +543,13 @@ const Diff = (() => {
   }
   // 数字のすぐ後ろの文字（単位）。「1か月」→「2週間」のように単位が変わったものは、差を出しても意味がない
   const unitAfter = (arr, n) => arr.slice(n.en, n.en + 3).join('').replace(/[\s　].*$/, '').replace(/[)）,，。、].*$/, '');
-  /* 行の先頭にある「品番・コード」。左右で違っていれば、その2行は別の品目なので、
-     数字どうしを引き算した札（値上げ率など）を出してはいけない
-     （5回目のレビューで R18 が、廃番の FZ-1097 と新規の FZ-1105 が1つの「変更」に並べられ
-      「Δ+600 / +46.9%円」と出た、炭酸水500ml と 麦茶600ml が突き合わされたと報告。R08 B4 も同じ根）。
-     英字で始まり数字が続くもの（FZ-1105・ME02・DR-5068）だけを見る。
-     数字だけの先頭（行番号・連番）は品番と区別できないので対象にしない */
-  const CODE_RE = /^[A-Za-zＡ-Ｚａ-ｚ]{1,6}[-‐－_]?[0-9０-９]{2,}[A-Za-z0-9０-９-]*$/;
-  const headCode = arr => {
-    const i = arr.findIndex(c => c === '\t' || c === ' ' || c === '\u3000');
-    const t = arr.slice(0, i < 0 ? arr.length : i).join('');
-    return CODE_RE.test(t) ? t : null;
-  };
   /* 片方が「数字だけの行」、もう片方が文章の行。「行のずれを合わせない」で同じ行番号どうしを
      並べると起こる（字幕ファイルの通し番号「100」と、本文「海の 0.1 度の変化が…」が並び、
      「Δ+99.9 / +99900.0%」と出ていた。5回目のレビューの R08 の確認中に見つけた）。
      別のものを突き合わせているので、差を出しても意味がない */
   const NUMONLY_RE = /^[-+−]?[0-9０-９][0-9０-９,，.．]*$/;
-  const numOnly = arr => NUMONLY_RE.test(arr.join('').trim());
+  // 長さで先に切る（300万文字の1行をつなぎ直さないため）。数字だけの行がこれより長いことはない
+  const numOnly = arr => arr.length <= CODE_MAX && NUMONLY_RE.test(arr.join('').trim());
   function numberDeltas(cd) {
     { const ca = headCode(cd.A), cb = headCode(cd.B); if (ca && cb && ca !== cb) return []; }
     if (numOnly(cd.A) !== numOnly(cd.B)) return [];

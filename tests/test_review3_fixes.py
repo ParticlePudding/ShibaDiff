@@ -254,7 +254,7 @@ async def main():
         pairs = await t.js('PageMatch.ready().map(q => [q.l, q.r])')
         ck('見た目で対応を調べ直すと、削除されたページと挿入されたページを見つける', pairs == [[0, 0], [1, -1], [2, 1], [3, 2], [4, 3], [5, 4], [-1, 5], [6, 6], [7, 7]], pairs)
         info = await p.inner_text('#ovMatchInfo')
-        ck('結果を右のパネルに示し、ボタンは消える', '右で追加されたページ：6' in info and '右で削除されたページ（左のページ番号）：2' in info and not await p.is_visible('#ovRematch'), info)
+        ck('結果を右のパネルに示し、ボタンは消える', '右だけにあるページ：右の 6 ページ目' in info and '左だけにあるページ：左の 2 ページ目' in info and not await p.is_visible('#ovRematch'), info)
 
         # ---- フォルダ比較：↑↓ で行を選び、Enter で開く ----
         await t.load_folders(os.path.join(D, 'FD', 'L'), os.path.join(D, 'FD', 'R'))

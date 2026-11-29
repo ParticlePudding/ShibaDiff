@@ -148,9 +148,10 @@ async def main():
         for a, b, nm in [(docs['v1'], docs['v2'], '文字'), (docs['v1s'], docs['v2s'], 'スキャン')]:
             await t.load(a, b)
             if await t.js('App.tab') != 'overlay': await t.tab('overlay')
-            await t.wait_for("/追加|削除|ありません/.test(document.querySelector('#ovMatchInfo').textContent)", 120)
+            await t.wait_for("/だけにある|ありません/.test(document.querySelector('#ovMatchInfo').textContent)", 120)
             info = await t.page.inner_text('#ovMatchInfo')
-            ck(f'{nm}：挿入された右の3ページ目を見つける', '右で追加されたページ：3' in info, info)
+            # v1.5.17 で文言を変えた（「右で追加されたページ：9」が「9ページ分追加」と読めると R12 が報告）
+            ck(f'{nm}：挿入された右の3ページ目を見つける', '右だけにあるページ：右の 3 ページ目' in info, info)
             seq = []
             for _ in range(4):
                 await t.wait_for("!document.querySelector('#busy').classList.contains('on')", 60); await t.page.wait_for_timeout(300)

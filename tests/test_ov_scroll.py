@@ -21,7 +21,7 @@ async def main():
         # ---- 全ページ表示（スキャン、3ページ目に挿入） ----
         await t.load(docs['v1s'], docs['v2s'])
         if await t.js('App.tab') != 'overlay': await t.tab('overlay')
-        await t.wait_for("/追加|削除|ありません/.test(document.querySelector('#ovMatchInfo').textContent)", 120)
+        await t.wait_for("/だけにある|ありません|同じため|多すぎる/.test(document.querySelector('#ovMatchInfo').textContent)", 120)
         await t.click('#ovViewSw button[data-v=scroll]')
         await t.wait_for(f"{SLOTS} && {SLOTS}.length === 6 && {SLOTS}[0].v", 120)
         ck('全ページ表示：対応付けた組の数だけページを並べる', await t.js(f"{SLOTS}.length") == 6)

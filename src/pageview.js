@@ -264,6 +264,16 @@ const PV = (() => {
   chgBtn.onclick = () => {
     if (!OV.usable()) { syncChgBtn(); return toast('変更箇所の枠は、左右とも PDF または画像のときだけ出せます（Word・Excel・テキストは、取り出した文字を組み直した表示になり、画素では比べられません）', false, 8000); }
     st.showChg = !st.showChg; store.set('pvChanges', st.showChg); syncChgBtn(); redrawChanges();
+    /* 枠を出す設定にしたのに、見えているページの変更箇所をまだ調べていないと、何も起きない。
+       500ページの PDF では「押せるのに何も出ず、案内もない」状態になっていた
+       （5回目のレビューで R19 が報告。R18 B5・R12 B4 も同じ家族）。何を押せばよいかを伝える */
+    if (st.showChg) setTimeout(() => {
+      const sd = st.sides[0] || st.sides[1];
+      const shown = sd ? sd.slots.filter(s => s.visible) : [];
+      if (shown.length && shown.every(s => !s.chg.childElementCount)) {
+        toast('いま見えているページは、まだ変更箇所を調べていません。［ページ一覧］を開いて「残りも調べる」を押すか、［重ね合わせ］で「全ページの差分を調べる」を押してください', false, 9000);
+      }
+    }, 900);
   };
   const pagePairs = () => {
     const nl = st.sides[0] ? st.sides[0].pages.length : 0, nr = st.sides[1] ? st.sides[1].pages.length : 0;
@@ -274,21 +284,31 @@ const PV = (() => {
 
   /* ---------- ページの一覧（ページマップ）：縮小画像に変更箇所の位置を重ねて出す ---------- */
   const mapBtn = $('#pvMapBtn'), mapEl = $('#pvMap');
+  /* 一覧の「いまのます」を、左右の今のページから決める。
+     片側だけのページ（追加・削除）は pairOf では引けないので、左右そろいで探してから片側で探す。
+     v1.5.16 までは引けずに −1 となり、押したますではなく手前のますに選択枠が付いていた（R15 が報告） */
+  function mapCurrent() {
+    const ps = pagePairs();
+    const i0 = currentPage(0).i, i1 = currentPage(1).i;
+    let k = ps.findIndex(q => q.l === i0 && q.r === i1);
+    if (k < 0) k = ps.findIndex(q => q.l === i0 && q.r >= 0);
+    if (k < 0) k = ps.findIndex(q => q.r === i1 && q.l >= 0);
+    if (k < 0) k = ps.findIndex(q => q.l === i0 || q.r === i1);
+    return k;
+  }
+  /* 押したますを覚えておく。片側だけのますを押したときは、反対側の今のページが動かないので、
+     左のスクロールから引き直すと手前のますに枠が戻ってしまう（5回目のレビューで R15 が報告） */
+  let mapPicked = -1;
   const pmap = PageMap.create(mapEl, {
     pairs: () => (st.sides[0] || st.sides[1] ? pagePairs() : []),
-    current: () => {
-      /* 片側だけのページ（追加・削除）は pairOf では引けないので、左→右の順に「そのページを含む組」を探す。
-         v1.5.16 までは引けずに −1 となり、押したますではなく手前のますに選択枠が付いていた（R15 が報告） */
-      const ps = pagePairs();
-      const i0 = currentPage(0).i, i1 = currentPage(1).i;
-      let k = ps.findIndex(q => q.l === i0 && q.r === i1);
-      if (k < 0) k = ps.findIndex(q => q.l === i0 && q.r >= 0);
-      if (k < 0) k = ps.findIndex(q => q.r === i1 && q.l >= 0);
-      if (k < 0) k = ps.findIndex(q => q.l === i0 || q.r === i1);
-      return k;
-    },
+    current: () => (mapPicked >= 0 ? mapPicked : mapCurrent()),
     regions: () => OV.usable(),
-    pick: p => { if (p.l >= 0) goPage(0, p.l); if (p.r >= 0) goPage(1, p.r); if (mapOn) requestAnimationFrame(() => pmap.setCurrent(pmap.current)); },
+    pick: (p, k) => {
+      mapPicked = k;
+      if (p.l >= 0) goPage(0, p.l);
+      if (p.r >= 0) goPage(1, p.r);
+      if (mapOn) requestAnimationFrame(() => pmap.setCurrent(k));
+    },
     hide: () => showMap(false)
   });
   let mapOn = store.get('pvMap', false) === true;
@@ -297,7 +317,7 @@ const PV = (() => {
     mapBtn.classList.toggle('on', mapOn); mapBtn.setAttribute('aria-pressed', mapOn);
     if (mapOn) pmap.build(); else pmap.clear();
   }
-  function showMap(on) { mapOn = !!on; store.set('pvMap', mapOn); syncMap(); }
+  function showMap(on) { mapOn = !!on; store.set('pvMap', mapOn); if (!mapOn) mapPicked = -1; syncMap(); }
   mapBtn.onclick = () => showMap(!mapOn);
   const mapRefresh = () => { if (mapOn && App.tab === 'page') pmap.build(); };
   const NCOL = { ok: '#2f9e44', ask: '#d9480f', '': '#f08c00' };
@@ -529,7 +549,16 @@ const PV = (() => {
     sc.addEventListener('scroll', () => {
       const cp = currentPage(side);
       const inp = $('.pvPage', col); if (document.activeElement !== inp) inp.value = cp.i + 1;
-      if (mapOn && !side) { const p = pairOf(0, cp.i); pmap.setCurrent(p ? pagePairs().indexOf(p) : -1); }
+      /* 押したますが片側だけのページのときは、左のページが動かないので上書きしない。
+         利用者が自分でスクロールして別のページに来たら、そのますに移す */
+      if (mapOn && !side) {
+        const k = mapCurrent();
+        if (mapPicked >= 0 && k !== mapPicked) {
+          const ps = pagePairs(), q = ps[mapPicked];
+          if (!q || (q.l >= 0 && q.l !== cp.i)) mapPicked = -1;
+        }
+        pmap.setCurrent(mapPicked >= 0 ? mapPicked : k);
+      }
       // 連動で動かした側の scroll イベント（こちらが設定した位置そのもの）は無視する。
       // 以前は「動かした側を0.15秒固定」していたため、その間の利用者のスクロールが反対側に伝わらず、左右がずれることがあった
       const ex = st.expect[side];
@@ -881,6 +910,7 @@ const PV = (() => {
   }
   function invalidate(side) {
     st.dirty[side] = true; syncReflow();
+    mapPicked = -1;   // 文書が変わったら、覚えていた「押したます」を捨てる
     if (App.tab === 'page') build(side);
   }
   function onKey(e) {

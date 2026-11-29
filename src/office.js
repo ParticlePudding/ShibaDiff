@@ -289,7 +289,7 @@ const Office = (() => {
       for (const nf of all(sd, 'numFmt')) custom.set(+nf.getAttribute('numFmtId'), nf.getAttribute('formatCode') || '');
       /* セルの書式の種類を見分ける。''＝日付ではない / 'd'＝日付（時刻を含むことがある）/
          't'＝時:分 / 't:s'＝時:分:秒 / 'd:s'＝日付＋時:分:秒 / 'm:s'＝分:秒 /
-         'e:h' 'e:M' 'e:m' 'e:s'＝経過時間（[h]:mm:ss / [mm] / [mm]:ss / [ss]）
+         'e:h' 'e:H' 'e:M' 'e:m' 'e:s'＝経過時間（[h]:mm:ss / [h]:mm / [mm] / [mm]:ss / [ss]）
          v1.5.16 までは時刻をすべて 't'（時:分）として出していたため、mm:ss 書式の
          「44分50秒」が「00:44」になり、秒だけ違う行（142秒と160秒＝どちらも「00:02」）が
          差分に出ないまま消えていた（5回目のレビューで R08 が報告）。刻みを書式どおりに出す */
@@ -302,7 +302,7 @@ const Office = (() => {
         const sec = /s/i.test(c);
         // 経過時間（[h] [mm] [ss]）は 24 時間を超えることがあり、日付では表せない
         const el = /\[(h+|m+|s+)\]/i.exec(code);
-        if (el) { const u = el[1][0].toLowerCase(); return u === 'h' ? 'e:h' : u === 's' ? 'e:s' : sec ? 'e:m' : 'e:M'; }
+        if (el) { const u = el[1][0].toLowerCase(); return u === 'h' ? (sec ? 'e:h' : 'e:H') : u === 's' ? 'e:s' : sec ? 'e:m' : 'e:M'; }
         if (/[ydge]/i.test(c)) return sec ? 'd:s' : 'd';
         if (/h/i.test(c)) return sec ? 't:s' : 't';
         // 時がなく秒があれば「分:秒」。m だけなら月なので日付
@@ -320,7 +320,9 @@ const Office = (() => {
         if (kind === 'e:s') return sgn + t;
         if (kind === 'e:M') return sgn + Math.floor(t / 60);
         if (kind === 'e:m') return `${sgn}${Math.floor(t / 60)}:${p(t % 60)}`;
-        return `${sgn}${Math.floor(t / 3600)}:${p(Math.floor(t / 60) % 60)}:${p(t % 60)}`;
+        // [h]:mm は分まで、[h]:mm:ss は秒まで。時は2桁にそろえる（h:mm と並べたときに読みやすいため）
+        if (kind === 'e:H') return `${sgn}${p(Math.floor(t / 3600))}:${p(Math.floor(t / 60) % 60)}`;
+        return `${sgn}${p(Math.floor(t / 3600))}:${p(Math.floor(t / 60) % 60)}:${p(t % 60)}`;
       }
       // 分:秒（mm:ss）。1日未満なら「時:分」に丸めず、分と秒で出す（秒の違いを消さないため）
       if (kind === 'm:s' && Math.abs(n) < 1) {

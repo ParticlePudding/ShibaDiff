@@ -36,7 +36,7 @@ async def main():
         # ---- 重ね合わせ（挿入ページあり） ----
         await t.load(docs['v1'], docs['v2'])
         if await t.js('App.tab') != 'overlay': await t.tab('overlay')
-        await t.wait_for("/追加|削除|ありません/.test(document.querySelector('#ovMatchInfo').textContent)", 120)
+        await t.wait_for("/だけにある|ありません|同じため|多すぎる/.test(document.querySelector('#ovMatchInfo').textContent)", 120)
         h = await report(t, '#ovReport', 'すべてのページ', lambda: t.page.check('#modal input[data-k=layout][value=side]'))
         ck('重ね合わせ：左右に並べる（組ごとに2枚、追加ページは片側＋空き）', h.count('<img') == 11 and '対応するページなし' in h and h.count('class="pair"') == 6, h.count('<img'))
         h = await report(t, '#ovReport', 'すべてのページ', lambda: t.page.check('#modal input[data-k=layout][value=both]'))
