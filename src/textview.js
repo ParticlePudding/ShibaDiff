@@ -16,12 +16,12 @@ const TV = (() => {
   const DN = () => (st.unified ? st.uv.length : st.view.length);
 
   function opts() {
-    return { ws: $('#oWs').value, ignoreCase: $('#oCase').checked, blank: $('#oBlank').checked, zen: $('#oZen').checked, fold: $('#oFold').checked };
+    return { ws: $('#oWs').value, ignoreCase: $('#oCase').checked, blank: $('#oBlank').checked, zen: $('#oZen').checked, pos: $('#oPos').checked, fold: $('#oFold').checked };
   }
   function saveOpts() { store.set('textopts', opts()); }
   function loadOpts() {
     const o = store.get('textopts', null); if (!o) return;
-    $('#oWs').value = o.ws || 'none'; $('#oCase').checked = !!o.ignoreCase; $('#oBlank').checked = !!o.blank; $('#oZen').checked = !!o.zen; $('#oFold').checked = !!o.fold;
+    $('#oWs').value = o.ws || 'none'; $('#oCase').checked = !!o.ignoreCase; $('#oBlank').checked = !!o.blank; $('#oZen').checked = !!o.zen; $('#oPos').checked = !!o.pos; $('#oFold').checked = !!o.fold;
   }
   const L = side => (S[side] ? S[side].lines : []);
 
@@ -61,6 +61,24 @@ const TV = (() => {
     if (s.kind === 'pdf' || s.kind === 'pptx') return s._sepKeys && s._sepKeys.src === lines ? s._sepKeys.keys : (s._sepKeys = { src: lines, keys: lines.map(l => PAGE_SEP.test(l) ? l.replace(/ [0-9]+ / , ' ') : l) }).keys;
     return null;
   }
+  /* 「行のずれを合わせない」：自動の行合わせをせず、左の n 行目と右の n 行目をそのまま横に並べる。
+     行番号が1行もずれないので、行番号で突き合わせる台帳・固定長の記録を見るときに読みやすい。
+     違う行・違う文字にはいつもどおり印が付くので、見落とし防止は損なわない（ユーザー提案 2026-11-28） */
+  function byLineNumber(A, B, ia, ib) {
+    const rows = [], n = Math.min(A.length, B.length), m = Math.max(A.length, B.length);
+    for (let i = 0; i < n; i++) rows.push({ a: i, b: i, t: ia[i] === ib[i] ? 'e' : 'c', blk: -1 });
+    for (let i = n; i < m; i++) rows.push(i < A.length ? { a: i, b: -1, t: 'd', blk: -1 } : { a: -1, b: i, t: 'i', blk: -1 });
+    const blocks = [];
+    for (let i = 0; i < rows.length;) {
+      if (rows[i].t === 'e') { i++; continue; }
+      const r0 = i; while (i < rows.length && rows[i].t !== 'e') { rows[i].blk = blocks.length; i++; }
+      const a0 = rows[r0].a >= 0 ? rows[r0].a : A.length, b0 = rows[r0].b >= 0 ? rows[r0].b : B.length;
+      let a1 = a0, b1 = b0;
+      for (let k = r0; k < i; k++) { if (rows[k].a >= 0) a1 = rows[k].a + 1; if (rows[k].b >= 0) b1 = rows[k].b + 1; }
+      blocks.push({ r0, r1: i, a0, a1, b0, b1 });
+    }
+    return { rows, blocks: Diff.splitBig(rows, blocks) };
+  }
   function compare(keepPos = false) {
     st.dirty = false;
     const A = L(0), B = L(1), o = opts();
@@ -74,7 +92,8 @@ const TV = (() => {
     for (let i = 0; i < B.length; i++) ib[i] = idOf(KB ? KB[i] : B[i]);
     st.keyed = [KA, KB];
     let rows, blocks;
-    if (!o.blank) ({ rows, blocks } = Diff.buildRows(Diff.seq(ia, ib), A, B, { same: (i, j) => ia[i] === ib[j] }));
+    if (o.pos) ({ rows, blocks } = byLineNumber(A, B, ia, ib));
+    else if (!o.blank) ({ rows, blocks } = Diff.buildRows(Diff.seq(ia, ib), A, B, { same: (i, j) => ia[i] === ib[j] }));
     else ({ rows, blocks } = diffIgnoringBlank(A, B, ia, ib));
     st.rows = rows; st.blocks = blocks; st.hit = -1; st.shifted = undefined;
     st.noteIds = S[0] && S[1] ? Notes.textIds(blocks, A, B) : []; noteClasses();
@@ -753,7 +772,7 @@ const TV = (() => {
       if (nn >= 0) msg += `<span style="color:#b45309">（末尾の改行の有無も異なります：${nn ? '右' : '左'}は改行なしで終わる）</span>`;
       if ([0, 1].some(i => S[i].kind === 'binary' && S[i].bytes && S[i].bytes.length > Enc.DUMP_MAX)) msg += `<span>（バイナリは先頭 ${fmtSize(Enc.DUMP_MAX)} だけを表示・比較しています。それより後ろの違いは数に含みません）</span>`;
     }
-    $('#textStatus').innerHTML = `${msg}${wideMsg}<span class="grow"></span><span>左: ${esc(sideInfo(S[0]))}</span><span>右: ${esc(sideInfo(S[1]))}</span>`;
+    $('#textStatus').innerHTML = `${msg}${wideMsg}${opts().pos ? '<span style="color:#b45309">　※ 同じ行番号どうしで比較しています（行のずれは合わせていません）</span>' : ''}<span class="grow"></span><span>左: ${esc(sideInfo(S[0]))}</span><span>右: ${esc(sideInfo(S[1]))}</span>`;
     const go = $('#goOverlay'); if (go) go.onclick = () => App.setTab('overlay');
   }
 
@@ -843,6 +862,9 @@ const TV = (() => {
     toast(extracted ? '取り出した文字の差分を出力しました（差分の記録用です。Word・Excel・PDF などの元のファイルには当てられません）'
       : !applicable ? `差分を UTF-8 で出力しました（差分の記録用です）。${/^utf-16/.test(e0) || /^utf-16/.test(e1) ? 'UTF-16 のファイルには' : '左右の文字コードが違うため、元のファイルには'}、そのままでは当てられません`
         : `パッチを出力しました（git形式・${Enc.NAMES[enc]}）。適用: ${S[0].rel ? 'フォルダの直下で ' : ''}git apply / patch -p1`, false, applicable ? undefined : 9000);
+    /* パッチは、画面の表示（比較条件）に関わらず、いつも本当の差分から作る（そうしないと git apply で当たらない）。
+       「行のずれを合わせない」がオンのときは画面と中身が食い違うので、そのことを知らせる */
+    if (opts().pos) toast('パッチは、画面の表示とは別に「行のずれを合わせた本当の差分」から作っています（そうしないと元のファイルに当てられないため）', false, 9000);
   }
   /* レポートの大きさの見込み（MB）。1行あたり、左右の文字数＋タグの分をざっと見込む */
   function estReportMB() {
@@ -902,7 +924,7 @@ const TV = (() => {
     }
     let cl = 0, dl = 0, il = 0; for (const r of st.rows) { if (r.t === 'c') cl++; else if (r.t === 'd') dl++; else if (r.t === 'i') il++; }
     const co = opts();
-    const cond = [co.ws === 'change' ? '空白の量を無視' : co.ws === 'all' ? '空白を無視' : '', co.ignoreCase ? '大小文字無視' : '', co.blank ? '空行無視' : '', co.zen ? '全角半角無視' : '', co.fold ? '差分のみ表示' : ''].filter(Boolean).join('、') || 'なし（完全一致で比較）';
+    const cond = [co.ws === 'change' ? '空白の量を無視' : co.ws === 'all' ? '空白を無視' : '', co.ignoreCase ? '大小文字無視' : '', co.blank ? '空行無視' : '', co.zen ? '全角半角無視' : '', co.pos ? '行のずれを合わせない（同じ行番号どうし）' : '', co.fold ? '差分のみ表示' : ''].filter(Boolean).join('、') || 'なし（完全一致で比較）';
     const [h0, h1] = o.files ? await Promise.all([Report.sha256(S[0].bytes), Report.sha256(S[1].bytes)]) : ['', ''];
     // 画面の状態表示に出していることのうち、受け取った人が知らないと読み違えるもの
     const extra = [];
@@ -996,10 +1018,15 @@ ${uni ? `<table class="files"><tr><th>左</th><td>${info(S[0], h0)}</td></tr><tr
   $('#tPatch').onclick = exportPatch; $('#tReport').onclick = exportReport;
   // 比較条件のうち、既定から変えている数をボタンに出す（たたんでいても条件が効いていることが分かるように）
   function markOpts() {
-    const n = ($('#oWs').value !== 'none') + $('#oCase').checked + $('#oBlank').checked + $('#oZen').checked;
+    const n = ($('#oWs').value !== 'none') + $('#oCase').checked + $('#oBlank').checked + $('#oZen').checked + $('#oPos').checked;
     $('#oBadge').hidden = !n; $('#oBadge').textContent = n;
+    /* 「空行を無視」は行をずらして合わせる条件なので、「行のずれを合わせない」とは両立しない。
+       オンのときは押せなくし、理由を説明に出す */
+    const pos = $('#oPos').checked, bl = $('#oBlank');
+    bl.disabled = pos;
+    const lb = bl.closest('label'); if (lb) { lb.classList.toggle('off', pos); lb.title = pos ? '「行のずれを合わせない」がオンのときは使えません（空行を無視するには、行をずらして合わせる必要があります）' : ''; }
   }
-  for (const id of ['#oWs', '#oCase', '#oBlank', '#oZen']) $(id).addEventListener('change', () => { saveOpts(); markOpts(); compare(); });
+  for (const id of ['#oWs', '#oCase', '#oBlank', '#oZen', '#oPos']) $(id).addEventListener('change', () => { saveOpts(); markOpts(); compare(); });
   // 前回の比較条件を戻してから数を出す（逆の順だと、起動した直後は条件が効いているのにバッジが出ず、差分を見落とす）
   loadOpts(); markOpts();
   $('#oFold').addEventListener('change', () => {

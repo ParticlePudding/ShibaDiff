@@ -216,6 +216,19 @@ const PV = (() => {
   st.showChg = !!store.get('pvChanges', true);
   const chgBtn = $('#pvChanges');
   const syncChgBtn = () => { chgBtn.classList.toggle('on', st.showChg); chgBtn.setAttribute('aria-pressed', st.showChg); };
+  /* 「取り出した文字を A4 に組み直した表示」であることを画面に出す（レポートと読み込み時の通知だけでは伝わらない）。
+     変更箇所の枠は画素の比較（重ね合わせ）から作るので、PDF・画像どうしでないと出せない。
+     「重ね合わせは PDF・画像だけ」というユーザーの決定（2026-11-28）に合わせた */
+  const KINDNAME = { docx: 'Word', xlsx: 'Excel', pptx: 'PowerPoint', text: 'テキスト', binary: 'バイナリ' };
+  function syncReflow() {
+    const el = $('#pvReflow'); if (!el) return;
+    const bad = [0, 1].filter(i => S[i] && !['pdf', 'image'].includes(S[i].kind));
+    if (!bad.length) { el.hidden = true; el.textContent = ''; return; }
+    el.hidden = false;
+    el.textContent = `${bad.map(i => `${i ? '右' : '左'}（${KINDNAME[S[i].kind] || S[i].kind}）`).join('と')}は、`
+      + '取り出した文字を組み直した表示です（元の見た目ではありません）。'
+      + `そのため「変更箇所」の枠は出ません${S[0] && S[1] ? '。中身の違いは［テキスト］で比べてください' : ''}`;
+  }
   syncChgBtn();
   // 変更箇所を調べている間は、ボタンに「調べています」の印を出す（スキャンや大きな図面では、位置合わせと画素の比較に数秒かかる。
   // 何も出さないと、ページ表示が急に重くなったように見えるため）
@@ -226,7 +239,10 @@ const PV = (() => {
     chgBtn.classList.toggle('busy', on); chgBtn.setAttribute('aria-busy', on);
     chgBtn.title = on ? '変更箇所を調べています…（重いときは、このボタンでオフにできます）' : CHG_TITLE;
   }
-  chgBtn.onclick = () => { st.showChg = !st.showChg; store.set('pvChanges', st.showChg); syncChgBtn(); redrawChanges(); };
+  chgBtn.onclick = () => {
+    if (!OV.usable()) return toast('変更箇所の枠は、左右とも PDF または画像のときだけ出せます（Word・Excel・テキストは、取り出した文字を組み直した表示になり、画素では比べられません）', false, 8000);
+    st.showChg = !st.showChg; store.set('pvChanges', st.showChg); syncChgBtn(); redrawChanges();
+  };
   const pagePairs = () => {
     const nl = st.sides[0] ? st.sides[0].pages.length : 0, nr = st.sides[1] ? st.sides[1].pages.length : 0;
     return PageMatch.ready() || Array.from({ length: Math.max(nl, nr) }, (_, i) => ({ l: i < nl ? i : -1, r: i < nr ? i : -1 }));
@@ -795,6 +811,7 @@ const PV = (() => {
   };
 
   function activate() {
+    syncReflow();
     // 左右の連動で、挿入・削除されたページを飛ばして対応するページに合わせられるよう、裏で対応付けを調べておく
     if (S[0] && S[1] && PageMatch.enabled() && !PageMatch.ready()) PageMatch.compute().then(() => { if (App.tab === 'page') redrawChanges(); }).catch(() => { });
     if (window.innerWidth < 760 && $('#pvShow').value === 'both') {
@@ -808,7 +825,7 @@ const PV = (() => {
     setTimeout(() => { if (App.tab === 'page') redrawChanges(); }, 0);
   }
   function invalidate(side) {
-    st.dirty[side] = true;
+    st.dirty[side] = true; syncReflow();
     if (App.tab === 'page') build(side);
   }
   function onKey(e) {

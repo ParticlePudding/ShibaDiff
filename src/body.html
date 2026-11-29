@@ -7,7 +7,7 @@
   <nav id="tabs" role="tablist" aria-label="表示の切り替え">
     <button role="tab" data-tab="text" class="on" aria-selected="true" title="テキスト比較"><i data-i="file-diff"></i>テキスト</button>
     <button role="tab" data-tab="page" aria-selected="false" tabindex="-1" title="ページ表示・注釈"><i data-i="book-open"></i>ページ・注釈</button>
-    <button role="tab" data-tab="overlay" aria-selected="false" tabindex="-1" title="重ね合わせ比較"><i data-i="layers"></i>重ね合わせ</button>
+    <button role="tab" data-tab="overlay" aria-selected="false" tabindex="-1" title="重ね合わせ比較（PDF・画像どうしのみ）"><i data-i="layers"></i>重ね合わせ</button>
   </nav>
   <button id="btnBackFolder" class="hdr-btn" hidden title="フォルダ比較の一覧に戻る"><i data-i="arrow-left"></i>フォルダ一覧</button>
   <div id="hdrFiles">
@@ -58,6 +58,7 @@
           <label><input type="checkbox" id="oCase">大文字・小文字を区別しない</label>
           <label><input type="checkbox" id="oBlank">空行を無視</label>
           <label><input type="checkbox" id="oZen">全角・半角を区別しない</label>
+          <label><input type="checkbox" id="oPos">行のずれを合わせない（同じ行番号どうしを比較）</label>
         </div>
       </details>
       <div class="sep"></div>
@@ -98,6 +99,7 @@
         <span class="pv-hint" role="note">ペン・マーカー・枠・付箋・消去は、マウスまたは指で描きます（キーボードだけでは描けません）。変更箇所への「確認済」「ひとこと」は、キーボードだけでも記録できます</span>
       </div>
       <button id="pvChanges" class="toolbtn" aria-pressed="false" title="重ね合わせで見つけた変更箇所を、番号付きの枠で表示（枠の番号をクリックすると、確認の状態とひとことを付けられます）"><i data-i="scan-search"></i>変更箇所</button>
+      <span class="pv-hint" id="pvReflow" role="note" hidden></span>
       <div class="grp swatches" id="swatches"></div>
       <button id="annUndo" title="注釈を元に戻す (Ctrl+Z)" aria-label="注釈を元に戻す" disabled><i data-i="undo-2"></i></button><button id="annRedo" title="注釈をやり直す (Ctrl+Y)" aria-label="注釈をやり直す" disabled><i data-i="redo-2"></i></button>
       <select id="annWidth" title="線の太さ"><option value="1">細</option><option value="2" selected>中</option><option value="4">太</option></select>

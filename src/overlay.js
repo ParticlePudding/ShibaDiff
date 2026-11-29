@@ -465,8 +465,6 @@ const OV = (() => {
     // 見落としやすい場合の注意：スキャンは、ずれを許す分だけ小さな文字の違いを拾えない。Word・Excel などは元の見た目ではない
     const notes = [];
     if (res.scan) notes.push('紙を取り込んだ画像の比較では、小さな文字1字の違い（数字の 8 と 9 など）に枠が付かないことがあります。大事な数字は「並べて表示」「点滅」でも確かめてください');
-    const ex = [0, 1].filter(i => S[i] && !['pdf', 'image'].includes(S[i].kind));
-    if (ex.length) notes.push(`${ex.map(i => i ? '右' : '左').join('・')}は、文書から取り出した文字を並べた画像です（元の見た目ではありません）。中身の違いはテキスト比較で確かめてください`);
     if (res.W && res.cw && res.ch && ((res.aw > res.ah * 1.15 && res.ch > res.cw * 1.15) || (res.ah > res.aw * 1.15 && res.cw > res.ch * 1.15))) notes.unshift('左右でページの向き（縦・横）が違います。90°回った文書は、重ね合わせでは合わせられません（向きをそろえた文書で比べてください）');
     // ページの大きさが違うと、同じ幅に縮めて重ねるので中身の倍率がずれ、全面が差になる（トンボ付き↔仕上がりなど）
     else if (res.sizeNote) notes.unshift(res.sizeNote);
@@ -639,10 +637,31 @@ const OV = (() => {
 
   const BINARY = '<div class="pv-empty" style="color:#f2f4f6">バイナリとして読み込んだファイルは、重ね合わせでは比べられません<br><span style="font-size:12.5px">「テキスト」タブで、中身（16進表示）の違いを確かめられます</span></div>';
   const hasBinary = () => S.some(s => s && s.kind === 'binary');
+  /* 重ね合わせは画素を重ねる機能なので、使えるのは左右とも PDF か画像のときだけ（要件 FR-OV-01）。
+     Word・Excel・PowerPoint・テキストは、取り出した文字を A4 に組み直した画像を重ねることになり、
+     元の見た目とは似ても似つかず、1文字増えただけで以降が全部ずれて全面が差になる。
+     v1.5.14 までは注意書きを出すだけだったが、それでは誤解を招くため、比較そのものをしない */
+  const OVOK = ['pdf', 'image'];
+  const ovUsable = () => S[0] && S[1] && S.every(s => OVOK.includes(s.kind));
+  const NOT_OV = () => {
+    const bad = [0, 1].filter(i => S[i] && !OVOK.includes(S[i].kind));
+    const what = bad.map(i => `${i ? '右' : '左'}の「${esc(S[i].name)}」（${{ docx: 'Word', xlsx: 'Excel', pptx: 'PowerPoint', text: 'テキスト', binary: 'バイナリ' }[S[i].kind] || S[i].kind}）`).join('と');
+    return '<div class="pv-empty" style="color:#f2f4f6">重ね合わせで比べられるのは、<b>左右とも PDF または画像</b>のときだけです'
+      + `<br><span style="font-size:12.5px">${what ? what + 'は、' : 'Word・Excel・PowerPoint・テキストは、'}`
+      + '文書から取り出した文字を組み直した表示になり、元の見た目とは違うため対象外です。<br>'
+      + '中身の違いは［テキスト］で比べてください。見た目で比べたいときは、元のアプリから PDF に出力するか、'
+      + '画面を画像として保存してから読み込んでください</span>'
+      + '<br><button id="ovGoText" style="margin-top:10px">テキスト比較へ</button></div>';
+  };
+  const showNotOv = () => {
+    view.innerHTML = NOT_OV();
+    const b = $('#ovGoText'); if (b) b.onclick = () => App.setTab('text');
+  };
   async function update() {
     st.dirty = false; stopBlink();
     const gen = ++st.gen;
     if (hasBinary()) { dropSlots(); st.cur = null; view.innerHTML = BINARY; $('#ovStats').textContent = '—'; $('#ovMatchInfo') && ($('#ovMatchInfo').textContent = ''); return; }
+    if (S[0] && S[1] && !ovUsable()) { dropSlots(); st.cur = null; showNotOv(); $('#ovStats').textContent = '—'; $('#ovMatchInfo') && ($('#ovMatchInfo').textContent = ''); return; }
     const pl = await pages(0).catch(() => null), pr = await pages(1).catch(() => null);
     if (gen !== st.gen) return;
     selectPages(pl, pr);
@@ -937,6 +956,7 @@ const OV = (() => {
   // 結果は、ファイル・感度・許容・解像度が同じあいだ覚えておく。同じ組を同時に頼まれたら同じ計算を待つ
   const rcache = new Map();
   function regionsFor(l, r) {
+    if (!ovUsable()) return Promise.resolve(null);   // 画素の比較ができない組み合わせ（PDF・画像以外）
     const key = `${st.gen0}:${l}:${r}:${thrVal()}:${$('#ovTolPx').value}:${Settings.get('ovRes')}:${colorCheck()}`;
     if (!rcache.has(key)) {
       if (rcache.size > 200) rcache.clear();
@@ -966,6 +986,7 @@ const OV = (() => {
   async function scan() {
     if (st.scanning) { st.scanning = false; return; }
     if (hasBinary()) return toast('バイナリとして読み込んだファイルは、重ね合わせでは比べられません');
+    if (!ovUsable()) return toast('重ね合わせで比べられるのは、左右とも PDF または画像のときだけです（Word・Excel・テキストは、取り出した文字を組み直した表示になり、元の見た目とは違うため）');
     const pl = await pages(0).catch(() => null), pr = await pages(1).catch(() => null);
     if (!pl || !pr) return toast('左右に文書を読み込んでください');
     const res = $('#ovScanRes'), btn = $('#ovScan');
@@ -1270,5 +1291,5 @@ const OV = (() => {
     if (e.key === ' ' && st.mode === 'blink' && st.blinkFrame) { st.blinkFrame(); return true; }
     return false;
   }
-  return { activate, deactivate, invalidate, onKey, st, regionsFor, setPages: (l, r) => { st.l = l; st.r = r; } };
+  return { activate, deactivate, invalidate, onKey, st, regionsFor, usable: ovUsable, setPages: (l, r) => { st.l = l; st.r = r; } };
 })();
