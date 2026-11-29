@@ -49,9 +49,9 @@ const PageMap = (() => {
         el.innerHTML = '<div class="pm-th"><canvas></canvas><div class="pm-ov"></div><div class="pm-wait"></div></div>'
           + `<div class="pm-cap"><span class="pm-n">${pageLabel(p)}</span><span class="pm-badge"></span></div>`;
         el.title = p.l < 0 ? `右の ${p.r + 1} ページ（右で追加）` : p.r < 0 ? `左の ${p.l + 1} ページ（右で削除）` : `左 ${p.l + 1} ページ ／ 右 ${p.r + 1} ページ`;
-        el.onclick = () => hooks.pick(p, k);
+        el.onclick = () => { setCurrent(k); hooks.pick(p, k); };
         el.onkeydown = e => {
-          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); hooks.pick(p, k); return; }
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setCurrent(k); hooks.pick(p, k); return; }
           const d = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
           if (!d) return;
           e.preventDefault();

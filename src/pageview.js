@@ -269,9 +269,19 @@ const PV = (() => {
   const mapBtn = $('#pvMapBtn'), mapEl = $('#pvMap');
   const pmap = PageMap.create(mapEl, {
     pairs: () => (st.sides[0] || st.sides[1] ? pagePairs() : []),
-    current: () => { const p = pairOf(0, currentPage(0).i) || pairOf(1, currentPage(1).i); return p ? pagePairs().indexOf(p) : -1; },
+    current: () => {
+      /* 片側だけのページ（追加・削除）は pairOf では引けないので、左→右の順に「そのページを含む組」を探す。
+         v1.5.16 までは引けずに −1 となり、押したますではなく手前のますに選択枠が付いていた（R15 が報告） */
+      const ps = pagePairs();
+      const i0 = currentPage(0).i, i1 = currentPage(1).i;
+      let k = ps.findIndex(q => q.l === i0 && q.r === i1);
+      if (k < 0) k = ps.findIndex(q => q.l === i0 && q.r >= 0);
+      if (k < 0) k = ps.findIndex(q => q.r === i1 && q.l >= 0);
+      if (k < 0) k = ps.findIndex(q => q.l === i0 || q.r === i1);
+      return k;
+    },
     regions: () => OV.usable(),
-    pick: p => { if (p.l >= 0) goPage(0, p.l); if (p.r >= 0) goPage(1, p.r); },
+    pick: p => { if (p.l >= 0) goPage(0, p.l); if (p.r >= 0) goPage(1, p.r); if (mapOn) requestAnimationFrame(() => pmap.setCurrent(pmap.current)); },
     hide: () => showMap(false)
   });
   let mapOn = store.get('pvMap', false) === true;
