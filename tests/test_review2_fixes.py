@@ -38,7 +38,8 @@ async def main():
         await t.load(os.path.join(D, 'R16', 'measurements_run1.csv'), os.path.join(D, 'R16', 'measurements_run1_corrected.csv'))
         await t.tab('text'); await t.page.wait_for_timeout(500)
         nums = await t.js("[...document.querySelectorAll('.dnum')].map(e => e.textContent)")
-        ck('CSV：厚さ 156→160 は「+4 / +2.6%」（12,300,156 と読まない）', '+4 / +2.6%' in nums and not any('0.0%' in x for x in nums), nums)
+        # 札には頭に Δ が付く（v1.5.14 から。読み上げ用の名前も持つ）。0.908→0.925 にも札が付く（測定値の変化）
+        ck('CSV：厚さ 156→160 は「+4 / +2.6%」（12,300,156 と読まない）', 'Δ+4 / +2.6%' in nums and not any('0.0%' in x for x in nums), nums)
         # 数値でないもの・％
         r = await t.js("""(() => { const f = (a, b) => Diff.numberDeltas(Diff.chars(a, b, 'char')).map(d => d.text);
           return [f('令和9年4月1日', '令和9年7月1日'), f('2026-11-20', '2026-11-27'), f('透過率 92%', '透過率 94%'), f('等級 G4', '等級 G5'), f('1日最大10mg', '1日最大20mg'), f('===== スライド 4 =====', '===== スライド 5 =====')]; })()""")
@@ -47,17 +48,12 @@ async def main():
         # ---- 部首補助の文字 ----
         ck('PDFの「⻭」「⻑」を通常の漢字にする', await t.js("normCJK('⻭肉肥厚・上⻑印')") == '歯肉肥厚・上長印')
 
-        # ---- すべてコピーは確認してから ----
+        # ---- 差分のコピー・元に戻すはない（v1.5.15 でなくした。比較専用のツールにするため） ----
         await t.load(os.path.join(D, 'R16', 'measurements_run1.csv'), os.path.join(D, 'R16', 'measurements_run1_corrected.csv'))
-        await t.click('#tAllToR'); await t.page.wait_for_timeout(300)
-        ck('「全て右へ」は確認を出す', await t.page.is_visible('#modal.on'))
-        await t.click('#modal.on .foot button:has-text("キャンセル")'); await t.page.wait_for_timeout(300)
-        ck('キャンセルすれば書き換えない', not await t.js('S[1].dirty'))
-        await t.click('#tAllToR'); await t.click('#modal.on .foot button.primary'); await t.page.wait_for_timeout(500)
+        gone = await t.js("['#tToR','#tToL','#tAllToR','#tAllToL','#tUndo','#tRedo'].filter(s => document.querySelector(s))")
+        ck('差分のコピー・元に戻すのボタンはない', gone == [], gone)
         st = await t.page.inner_text('#textStatus')
-        ck('コピー後の「同一」には、編集後・未保存の内容だと添える', '編集後・未保存' in st, st[:80])
-        await t.click('#tUndo'); await t.page.wait_for_timeout(300)
-        ck('元に戻すで、未保存の編集がなくなる', not await t.js('S[1].dirty'))
+        ck('状態表示に「編集後・未保存」は出ない', '編集後・未保存' not in st, st[:80])
 
         # ---- フォルダ：サイズだけの判定では「同一」としない ----
         await t.tab('folder'); await t.page.uncheck('#fdContent')

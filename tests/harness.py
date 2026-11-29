@@ -21,7 +21,7 @@
 
 主なセレクタ:
   タブ: #tabs button[data-tab=text|page|overlay|folder]
-  テキスト比較: #tFirst #tPrev #tNext #tLast #tToR #tToL #tAllToR #tAllToL #tUndo #tRedo
+  テキスト比較: #tFirst #tPrev #tNext #tLast（v1.5.15 で、差分のコピー・元に戻す・やり直しはなくした）
                 比較条件は details#oPop の中（先に '#oPop summary' を押して開く）：#oWs(select) #oCase #oBlank #oZen
                 #oFold(checkbox) #searchBox #tFind #tLayout #tPatch #tReport
                 ステータス #textStatus、行 .pane .row（.t-c 変更 .t-d 左のみ .t-i 右のみ .cd 文字差分）

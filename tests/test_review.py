@@ -30,22 +30,19 @@ async def main():
         check('すべて削除で設定が初期化', r == ['m', '', 'm'], r)
         await t.page.keyboard.press('Escape'); await t.page.wait_for_timeout(200); await t.page.keyboard.press('Escape')
 
-        # 編集で末尾の改行を消したら finalNL=false
-        await t.js("S[0]=App.newTextSide(); S[0].lines=['a','b']; App.updateSlot(0)")
-        await t.click('.slot[data-side="0"] [data-act=edit]')
-        await t.page.fill('#edTa', 'a\nc'); await t.page.click('#modal .foot button.primary')
-        check('末尾改行なしを保持', await t.js("S[0].finalNL") is False)
-        await t.page.fill('#searchBox', '')
-        await t.click('.slot[data-side="0"] [data-act=edit]')
-        await t.page.fill('#edTa', 'a\nd\n'); await t.page.click('#modal .foot button.primary')
-        check('末尾改行ありを保持', await t.js("S[0].finalNL") is True)
+        # 末尾の改行の有無は、読み込んだファイルのまま扱う（v1.5.15 で編集機能をなくしたので、ファイルで確かめる）
+        await t.load(FIXTURES + 'R07/noeol_a.txt', FIXTURES + 'R07/crlf_a.txt')
+        check('末尾の改行なしを読み取る', await t.js("S[0].finalNL") is False)
+        check('末尾の改行ありを読み取る', await t.js("S[1].finalNL") is True)
 
-        # 折り返し表示で大きな差分を選んでも速い
-        ms = await t.js("""(()=>{S[0]={...App.newTextSide(),lines:Array.from({length:30000},(_,i)=>'L'+i)};
-          S[1]={...App.newTextSide(),lines:Array.from({length:30000},(_,i)=>i<5?'L'+i:'X'+i)};
-          Settings.set('wrap',true); TV.compare(); const t0=performance.now(); TV.go(0); return performance.now()-t0;})()""")
+        # 折り返し表示で大きな差分を選んでも速い（3万行のファイルを作って読み込む）
+        open(os.path.join(OUT, 'big30k_a.txt'), 'w').write('\n'.join(f'L{i}' for i in range(30000)) + '\n')
+        open(os.path.join(OUT, 'big30k_b.txt'), 'w').write('\n'.join((f'L{i}' if i < 5 else f'X{i}') for i in range(30000)) + '\n')
+        await t.load(os.path.join(OUT, 'big30k_a.txt'), os.path.join(OUT, 'big30k_b.txt'))
+        ms = await t.js("(()=>{Settings.set('wrap',true); TV.compare(); const t0=performance.now(); TV.go(0); return performance.now()-t0;})()")
         cur = await t.js("document.querySelectorAll('#wrapView .row.cur').length")
-        check('大きな差分の選択が速い', ms < 1500 and cur == 59990, f'{ms:.0f}ms / 印 {cur} 行')
+        # v1.5.15 から、大きすぎるまとまりは 200 行ずつに区切る（R04 B6）。1つ目のまとまりの印は 200 行 × 左右
+        check('大きな差分の選択が速い', ms < 1500 and cur == 400, f'{ms:.0f}ms / 印 {cur} 行')
         await t.js("Settings.set('wrap',false)")
 
         await t.js("S[0]=null; S[1]=null; App.updateSlot(0); App.updateSlot(1)")
@@ -87,36 +84,20 @@ async def round2(t):
     st = await t.status()
     check('同じバイナリは「完全に同一」', '完全に同一です' in st, st[:40])
 
-    # 2. 編集画面で適用しても末尾の改行を保つ（CRLF）。元に戻すと末尾の改行の状態も戻る
+    # 2. 編集機能はない（v1.5.15 でなくした）。ファイル欄に残るのは文字コードと閉じるだけ
     await t.load(FIXTURES + 'R07/crlf_a.txt', FIXTURES + 'R07/crlf_b.txt')
-    await t.click('.slot[data-side="0"] [data-act=edit]')
-    v = await t.page.input_value('#edTa')
-    check('編集欄に末尾の改行も出す', v.endswith('\n'), repr(v[-6:]))
-    await t.page.fill('#edTa', v.replace('y = 2', 'y = 9')); await t.page.click('#modal .foot button.primary')
-    await t.click('.slot[data-side="0"] [data-act=save]'); await t.page.wait_for_timeout(300)
-    if await t.js("$('#modal').classList.contains('on')"): await t.page.keyboard.press('Escape')
-    p = await t.download('.slot[data-side="0"] [data-act=save]')
-    check('編集して保存しても末尾の CRLF を保つ', open(p, 'rb').read() == b'x = 1\r\ny = 9\r\nz = 3\r\n', open(p, 'rb').read())
-    await t.click('.slot[data-side="0"] [data-act=edit]')
-    await t.page.fill('#edTa', 'x = 1\ny = 9\nz = 3'); await t.page.click('#modal .foot button.primary')
-    check('利用者が末尾の改行を消したら、改行なしになる', await t.js("S[0].finalNL") is False)
-    check('末尾の改行を消しただけでも「変更あり」になる', await t.js("S[0].dirty") is True)
-    await t.key('Control+z')
-    check('元に戻すと末尾の改行の状態も戻る', await t.js("S[0].finalNL") is True)
-    await t.click('.slot[data-side="0"] [data-act=edit]')
-    await t.page.fill('#edTa', 'x = 1\ny = 7\nz = 3\n'); await t.page.click('#modal .foot button.primary')
+    await t.open_slots('.slot[data-side="0"] [data-act=close]')
+    acts = await t.js("[...document.querySelectorAll('#slots [data-act]')].map(b => b.dataset.act)")
+    check('ファイル欄に編集・保存・改行コードはない', sorted(set(acts)) == ['close', 'enc'], acts)
+    gone = await t.js("['#tToR','#tToL','#tAllToR','#tAllToL','#tUndo','#tRedo'].filter(s => document.querySelector(s))")
+    check('差分のコピー・元に戻すのボタンはない', gone == [], gone)
+    api = await t.js("['newTextSide','openEditor','afterEdit'].filter(k => typeof App[k] === 'function')")
+    check('編集の入口（App の関数）もない', api == [], api)
 
-    # 5. 保存していない編集があるとき、別のファイルを読み込む前に確認する
+    # 5. 別のファイルを読み込むときは、確認なしで差し替わる（注釈・コメントがなければ）
     await t.page.set_input_files('.slot[data-side="0"] input[type=file]', FIXTURES + 'R07/noeol_a.txt')
-    await t.page.wait_for_timeout(300)
-    h = await t.page.inner_text('#modal .dlg h3') if await t.js("$('#modal').classList.contains('on')") else ''
-    check('未保存の編集があると、読み込む前に確認する', h == '保存していない変更', h)
-    await t.page.click('#modal .foot button:has-text("キャンセル")'); await t.page.wait_for_timeout(300)
-    check('キャンセルすると編集はそのまま残る', await t.js("S[0].name === 'crlf_a.txt' && S[0].dirty"))
-    await t.page.set_input_files('.slot[data-side="0"] input[type=file]', FIXTURES + 'R07/noeol_a.txt')
-    await t.page.wait_for_timeout(300); await t.page.click('#modal .foot button:has-text("続ける")')
     await t.wait_for("S[0] && S[0].name === 'noeol_a.txt'", 20)
-    check('続けると読み込む', True)
+    check('注釈がなければ、確認なしで読み込む', not await t.js("$('#modal').classList.contains('on')"))
 
     # 4. ZIP爆弾：展開後が大きすぎるものは途中で止め、分かるメッセージを出す
     t0 = asyncio.get_event_loop().time()

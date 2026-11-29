@@ -107,15 +107,23 @@ async def main():
         px1 = await t.js("(()=>{const c=document.querySelector('#ovView canvas'),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let r=0;for(let i=0;i<d.length;i+=4) if(d[i]>180&&d[i+1]<120) r++;return r})()")
         ck('透かし重ねで色を付けられる（左の線が赤になる）', px1 > px0 + 1000, f'{px0} → {px1}')
         await t.click('#ovModes button[data-mode=side]'); await t.page.wait_for_timeout(800)
-        ck('並べて表示でも変更箇所を数える', (await t.ov_stats()).startswith('9 箇所'), (await t.ov_stats())[:20])
+        # v1.5.15 から、ぴったり重なる画像では色の違いのしきい値を下げた（R11 B1）。この組は 9 → 10 箇所になり、
+        # 差分ハイライトと並べて表示で同じ件数になること（FR-OV-24）を確かめる
+        ck('並べて表示でも変更箇所を数える（差分ハイライトと同じ件数）', (await t.ov_stats()).startswith('10 箇所'), (await t.ov_stats())[:20])
         blue = "(()=>{const c=document.querySelectorAll('#ovView canvas')[1],d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let r=0;for(let i=0;i<d.length;i+=4) if(d[i]===26&&d[i+1]===115&&d[i+2]===232) r++;return r})()"
         b1 = await t.js(blue); await t.page.uncheck('#ovSideHl'); await t.page.wait_for_timeout(300); b0 = await t.js(blue)
         ck('並べて表示のハイライトを切り替えられる', b1 > 100 and b0 == 0, f'{b1} → {b0}')
-        # 拡大して並べても、左の画像の左端までスクロールで届く（中央寄せで左側がはみ出さない）
-        await t.page.select_option('#ovZoom', '1.5'); await t.page.wait_for_timeout(400)
-        await t.js("$('#ovView').scrollLeft = 0")
-        r = await t.js("(()=>{const v=$('#ovView').getBoundingClientRect(), cs=document.querySelectorAll('#ovView canvas'); return [cs[0].getBoundingClientRect().left - v.left, $('#ovView').scrollWidth - (cs[1].getBoundingClientRect().right - cs[0].getBoundingClientRect().left)]})()")
-        ck('拡大して並べても、左の画像の左端まで見える', r[0] >= 0 and r[1] >= 0, r)
+        # 拡大して並べると、左右それぞれが横スクロールできる欄（.pcol）に入り、同じ場所を映す（v1.5.15）
+        await t.page.select_option('#ovZoom', '1.5'); await t.page.wait_for_timeout(500)
+        r = await t.js("""(() => { const cols = [...document.querySelectorAll('#ovView .pcol')];
+          if (cols.length !== 2) return { cols: cols.length };
+          cols[0].scrollLeft = 0;
+          const off = cols.map(c => Math.round(c.querySelector('canvas').getBoundingClientRect().left - c.getBoundingClientRect().left));
+          const room = cols.map(c => c.scrollWidth - c.clientWidth);
+          cols[0].scrollLeft = 300; cols[0].dispatchEvent(new Event('scroll'));
+          return { cols: cols.length, off, room, synced: cols[1].scrollLeft }; })()""")
+        ck('拡大して並べても、左右それぞれ左端まで見えて、横スクロールが連動する',
+           r.get('cols') == 2 and all(x == 0 for x in r['off']) and all(x > 0 for x in r['room']) and r['synced'] == 300, r)
         await t.page.select_option('#ovZoom', 'fit'); await t.page.wait_for_timeout(300)
         await t.click('#ovModes button[data-mode=diff]'); await t.page.wait_for_timeout(800)
         await t.page.select_option('#ovZoom', 'fith'); await t.page.wait_for_timeout(300)

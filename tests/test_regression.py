@@ -52,14 +52,11 @@ async def main():
         await t.tab('page'); await t.shot('reg_page')
         await t.tab('text'); await t.click('#tLayout'); await t.shot('reg_unified'); await t.click('#tLayout')
 
-        # 英数字だけのファイルに日本語を入れて保存 → 文字コードを聞き、Shift_JIS で保存できる
+        # 英数字だけのファイル：文字コードを選び直すと、その文字コードとして読み直す（保存の機能は v1.5.15 で廃止）
         await t.load(W + 'R08/ascii_l.ini', W + 'R08/ascii_l.ini')
-        await t.click('.slot[data-side="0"] button[data-act=edit]'); await t.page.fill('#edTa', '[a]\nname=日本語\n'); await t.click('.dlg .foot button.primary')
-        await t.click('.slot[data-side="0"] button[data-act=save]'); await t.page.wait_for_timeout(300)
-        h = await t.page.inner_text('#modal .dlg h3') if await t.js("$('#modal').classList.contains('on')") else ''
-        t.check('英数字のファイルに日本語を入れると、保存する文字コードを聞く', h == '保存する文字コード', h)
-        p = await t.download('.dlg .foot button:has-text("Shift_JIS")')
-        t.check('Shift_JIS・CRLF・末尾改行ありで保存', open(p, 'rb').read() == '[a]\r\nname=日本語\r\n'.encode('cp932'), open(p, 'rb').read())
+        await t.open_slots('.slot[data-side="0"] select[data-act=enc]')
+        t.check('英数字だけのファイルでも、文字コードのプルダウンは出る', await t.page.is_visible('.slot[data-side="0"] select[data-act=enc]'))
+        t.check('編集・保存のボタンは出ない', await t.js("document.querySelectorAll('#slots [data-act=edit], #slots [data-act=save], #slots [data-act=eol]').length") == 0)
 
         # レポートを印刷表示で開ける
         await t.load(C + '07_Word/議事録_初版.docx', C + '07_Word/議事録_修正版.docx'); rp = await t.download('#tReport')

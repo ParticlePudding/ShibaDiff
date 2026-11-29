@@ -28,15 +28,10 @@ async def main():
             await t.load(W + 'R07/' + a, W + 'R07/' + b)
             apply_patch(t, a, b, await t.download('#tPatch'))
 
-        # --- 英数字だけのファイル：日本語が入っていなければ文字コードを聞かない／改行の混在は確認する
+        # --- 改行が混在したファイルは、同一のときも注記する（v1.5.15 で保存機能をなくしたので、表示で確かめる）
         await t.load(W + 'R08/ascii_l.ini', W + 'R08/mixed.ini')
-        await t.click('#tAllToL'); await t.click('#modal.on .foot button.primary'); await t.click('.slot[data-side="0"] button[data-act=save]'); await t.page.wait_for_timeout(300)
-        t.check('英数字のみの保存で文字コードを聞かない', not await t.js("$('#modal').classList.contains('on')"))
-        await t.page.keyboard.press('Escape')
-        await t.click('.slot[data-side="1"] button[data-act=save]'); await t.page.wait_for_timeout(300)
-        h = await t.page.inner_text('#modal .dlg h3') if await t.js("$('#modal').classList.contains('on')") else ''
-        t.check('改行が混在したファイルの保存で確認を出す', h == '改行コードの確認', h)
-        await t.page.keyboard.press('Escape')
+        st = await t.page.inner_text('#textStatus')
+        t.check('改行が混在したファイルは、その旨を状態表示に出す', '混在' in st, st[:120])
 
         # --- Excel の日付・数式
         await t.load(W + 'R04/見積_A社_v1.xlsx', W + 'R04/見積_A社_v2.xlsx')

@@ -173,7 +173,13 @@ const PV = (() => {
       attachPointer(side, i, svg);
     });
     sc.append(frag);
-    $('.pvTotal', col).textContent = '/ ' + pages.length;
+    /* PowerPoint・Word・Excel・テキストは、取り出した文字を A4 に組み直したページなので、
+       この枚数は元の文書のページ数・スライド数とは違う（36枚のスライドが「/ 6」と出て、
+       「6枚目を直して」と伝えると別の所を直される。4回目のレビューで R16 が報告）。
+       そのため、組み直したページであることを数のそばに出す */
+    const reflow = S[side] && !['pdf', 'image'].includes(S[side].kind);
+    $('.pvTotal', col).textContent = '/ ' + pages.length + (reflow ? '（組み直し）' : '');
+    $('.pvTotal', col).title = reflow ? '文書から取り出した文字を A4 に組み直したページ数です。元の文書のページ数・スライド数とは違います' : '';
     layout(side);
     sd.slots.forEach((_, i) => drawAnn(side, i));
     observers[side] = new IntersectionObserver(ents => {

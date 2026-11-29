@@ -121,10 +121,7 @@ async def main():
         await t.open_slots('.slot[data-side="0"] select[data-act="enc"]')
         await p.select_option('.slot[data-side="0"] select[data-act="enc"]', 'utf-8'); await p.wait_for_timeout(500)
         ck('文字コードを選び直して文字化けしたら、読めない文字の数を通知する', '読めない文字' in await t.toast(), await t.toast())
-        await t.open_slots('.slot[data-side="0"] [data-act="save"]')
-        await p.click('.slot[data-side="0"] [data-act="save"]'); await p.wait_for_timeout(400)
-        ck('文字化けしたまま保存しようとすると、確認を出す', await p.inner_text('#dlgTitle') == '文字化けの確認' and await p.is_visible('#modal.on'), await p.inner_text('#dlgTitle'))
-        await p.keyboard.press('Escape'); await p.wait_for_timeout(200)
+        ck('通知に「正しく比較できない」と書く（保存の機能は v1.5.15 でなくした）', '正しく比較できません' in await t.toast(), await t.toast())
 
         # ---- 見えない制御文字 ----
         r = await t.js("[esc('請求書\\u202Etxt.exe'), esc('a\\u2066b<')]")
@@ -154,18 +151,14 @@ async def main():
         ck('閉じたら、その組のコメントは消える（開き直しても戻らない）', await t.js('Object.keys(Notes.all()).length') == 0)
         await t.js('Unsaved.clear()')
 
-        # ---- テキストの入力：Ctrl+Enter で適用、Esc の前に確認 ----
-        await t.open_slots('.slot[data-side="0"] [data-act="edit"]')
-        await p.click('.slot[data-side="0"] [data-act="edit"]'); await p.wait_for_timeout(300)
-        nm_ = await p.get_attribute('#edTa', 'aria-label')
-        await p.fill('#edTa', '一行目\n書き換えた行\n三行目\n'); await p.keyboard.press('Escape'); await p.wait_for_timeout(300)
-        t1 = await p.inner_text('#dlgTitle')
-        await p.click('#modal.on .foot button:not(.primary)'); await p.wait_for_timeout(300)   # 入力に戻る
-        back = await p.input_value('#edTa')
-        await p.focus('#edTa'); await p.keyboard.press('Control+Enter'); await p.wait_for_timeout(500)
-        ck('入力欄に名前があり、Esc では入力を捨てる前に確認し、戻ると入力が残っている', nm_ == '左のテキスト' and t1 == '入力の破棄' and '書き換えた行' in back, (nm_, t1))
-        ck('Ctrl+Enter で適用する', not await p.is_visible('#modal.on') and await t.js("S[0].lines[1]") == '書き換えた行')
-        await t.js("S[0].dirty = false; 0")   # 次の読み込みで「保存していない変更」の確認を出さない
+        # ---- 編集・保存の入口がないこと（v1.5.15 でなくした。比較専用のツールにするため） ----
+        await t.load(w('e_a.txt', '一行目\n二行目\n三行目\n'), w('e_b.txt', '一行目\n二行目（変更）\n三行目\n'))
+        await t.open_slots('.slot[data-side="0"] [data-act="close"]')
+        acts = await t.js("[...document.querySelectorAll('#slots [data-act]')].map(b => b.dataset.act)")
+        gone = await t.js("['#tToR','#tToL','#tAllToR','#tAllToL','#tUndo','#tRedo','#edTa'].filter(s => document.querySelector(s))")
+        api = await t.js("['newTextSide','openEditor','afterEdit'].filter(k => typeof App[k] === 'function')")
+        ck('ファイル欄は文字コードと閉じるだけ、コピー・元に戻す・編集欄はない', sorted(set(acts)) == ['close', 'enc'] and gone == [] and api == [], (acts, gone, api))
+        ck('パッチの出力は残っている', await t.js("!!document.querySelector('#tPatch')"))
 
         # ---- 読み上げ用の状態・名前 ----
         r = await t.js("""[...document.querySelectorAll('#toolGrp button, #ovModes button, #ovViewSw button')].every(b => b.getAttribute('aria-pressed') === String(b.classList.contains('on')))
@@ -198,7 +191,8 @@ async def main():
         await t.load(screen(os.path.join(D, '画面_前.png'), (150, 150, 150), (90, 170, 230)), screen(os.path.join(D, '画面_後.png'), (70, 70, 70), (20, 90, 200), True))
         await t.wait_for("/箇所/.test(document.querySelector('#ovStats').textContent)", 60); await p.wait_for_timeout(400)
         s = await t.ov_stats(); n = await t.js('OV.st.cur.regions.length')
-        ck('画面の取り込みどうし（ぴったり重なる PNG）：ラベルの文字を濃くした変更も拾う', n >= 5 and '色の濃さの違いも拾う' in s and 'スキャンの比較では' not in s, (n, s[:80]))
+        # v1.5.15 で言い方を変えた（「紙を取り込んだ画像」とだけ区別する）
+        ck('画面の取り込みどうし（ぴったり重なる PNG）：ラベルの文字を濃くした変更も拾う', n >= 5 and 'ぴったり重なる画像' in s and '紙を取り込んだ画像の比較では' not in s, (n, s[:80]))
         await p.click('#ovScan'); await t.wait_for("document.querySelectorAll('#ovScanRes tr[data-k]').length > 0", 60)
         r = await t.js("(() => { const tr = document.querySelector('#ovScanRes tr[data-k]'); return [tr.tabIndex, (tr.querySelector('.pv') || {}).textContent || '', document.querySelector('#busyLive').textContent]; })()")
         ck('一括の結果：行は Tab で選べ、変化量を数値でも示し、読み上げにも伝える', r[0] == 0 and r[1].endswith('%') and '変更ありのページ 1 / 1' in r[2], r)
@@ -206,9 +200,17 @@ async def main():
         ck('一括の結果の行は、Enter で開ける', await t.js("OV.st.mode") == 'diff')
 
         # ---- ページ表示：変更箇所の番号札は、文字のない場所に置く ----
-        lines = [f'{i + 1:02d} これは行の対応を確かめるための本文です。上の行にも下の行にも文字があります。' for i in range(30)]
-        l2 = list(lines); l2[14] = l2[14].replace('本文です', '本文でした')
-        await t.load(w('pv_a.txt', '\n'.join(lines) + '\n'), w('pv_b.txt', '\n'.join(l2) + '\n')); await t.tab('page')
+        # 変更箇所の枠は画素の比較（重ね合わせ）から作るので、PDF・画像どうしでないと出ない（v1.5.15）。
+        # 文字の詰まったページの画像を作って確かめる
+        def dense(path, change):
+            im = Image.new('RGB', (1240, 1754), 'white'); dr = ImageDraw.Draw(im); f = G.font(24)
+            for i in range(30):
+                s2 = f'{i + 1:02d} これは行の対応を確かめるための本文です。上の行にも下の行にも文字があります。'
+                if change and i == 14:
+                    s2 = s2.replace('本文です', '本文でした')
+                dr.text((60, 60 + i * 56), s2, fill=(20, 20, 20), font=f)
+            im.save(path); return path
+        await t.load(dense(os.path.join(D, 'pv_a.png'), False), dense(os.path.join(D, 'pv_b.png'), True)); await t.tab('page')
         await t.wait_for("document.querySelectorAll('.pv-chg .cb').length >= 2", 60); await p.wait_for_timeout(800)
         r = await t.js("""(() => { const g = document.querySelector('.pv-chg .cb'), rs = g.querySelectorAll('rect'), b = rs[0], l = rs[1], n = k => +l.getAttribute(k), m = k => +b.getAttribute(k);
           const cv = g.closest('.pv-page, .page, div').parentNode.querySelector('canvas') || document.querySelector('.pv-pane canvas');

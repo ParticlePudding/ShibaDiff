@@ -2,7 +2,7 @@
 import asyncio, json, os, sys, zipfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE); sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'tools'))
-from harness import Tool, OUT as O
+from harness import Tool, OUT as O, OUT
 import gen_samples as G
 from reportlab.pdfgen import canvas
 
@@ -191,7 +191,9 @@ async def main():
 
         # ---- 検索：CJK部首補助の文字もそろえる ----
         await t.js("document.querySelector('#btnClear').click()"); await p.wait_for_timeout(300)
-        await t.js("S[0] = App.newTextSide(); S[0].lines = ['歯科検診の結果', '上⻑印']; S[1] = App.newTextSide(); S[1].lines = ['歯科検診の結果', '上⻑印']; App.updateSlot(0); App.updateSlot(1); TV.compare()")
+        rad = os.path.join(OUT, 'radical.txt')
+        open(rad, 'w', encoding='utf-8').write('歯科検診の結果\n上⻑印\n')
+        await t.load(rad, rad)
         await p.fill('#searchBox', '⻭科'); await p.click('#tFind'); await p.wait_for_timeout(200)
         ck('検索：部首補助の「⻭」で「歯」が見つかる', await t.js('TV.st.hit') == 0 and '1 / 1 件' in await t.toast(), await t.toast())
         await p.fill('#searchBox', '上長'); await p.click('#tFind'); await p.wait_for_timeout(200)
@@ -276,8 +278,9 @@ async def main():
         ck, p = t.check, t.page
         bar = "document.querySelector('#tab-text .toolbar')"
         ck('狭い画面：ツールバーの右に続きがあることを示す', await t.js(bar + ".classList.contains('more-r') && !" + bar + ".classList.contains('more-l')"))
-        await t.js(bar + ".scrollLeft = 300"); await p.wait_for_timeout(300)
-        ck('狭い画面：スクロールすると、左にも続きがあることを示す', await t.js(bar + ".classList.contains('more-l') && " + bar + ".classList.contains('more-r')"))
+        # 送る量は、端まで行かない範囲にする（v1.5.15 で差分のコピー6ボタンをなくし、ツールバーが短くなった）
+        await t.js(bar + ".scrollLeft = 120"); await p.wait_for_timeout(300)
+        ck('狭い画面：スクロールすると、左にも続きがあることを示す', await t.js(bar + ".classList.contains('more-l') && " + bar + ".classList.contains('more-r')"), await t.js(f'[{bar}.scrollLeft, {bar}.scrollWidth, {bar}.clientWidth]'))
         await p.click('#oPop summary'); await p.wait_for_timeout(300)
         r = await t.js("(() => { const b = document.querySelector('#oPop .pop-body').getBoundingClientRect(); const el = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return [b.left >= 0 && b.right <= innerWidth && b.height > 80, !!el.closest('#oPop .pop-body')]; })()")
         ck('狭い画面：比較条件のポップアップが、切り取られずに画面の中に出る', r == [True, True], r)

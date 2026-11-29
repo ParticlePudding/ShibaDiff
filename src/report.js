@@ -5,7 +5,7 @@ const Report = (() => {
     try { if (!bytes || !crypto.subtle) return ''; const h = await crypto.subtle.digest('SHA-256', bytes); return Array.from(new Uint8Array(h), b => b.toString(16).padStart(2, '0')).join(''); }
     catch (e) { return ''; }
   }
-  // 1つのファイルの情報（名前・大きさ・更新日時・文字コード・ページ数・SHA-256・未保存の編集）
+  // 1つのファイルの情報（名前・大きさ・更新日時・文字コード・ページ数・SHA-256）
   function fileInfo(s, hash) {
     if (!s) return '<span class="sub">（なし）</span>';
     const parts = [];

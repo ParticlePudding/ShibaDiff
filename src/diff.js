@@ -270,8 +270,18 @@ const Diff = (() => {
   }
   function numberSpans(arr, csv) {
     const s = arr.join(''), out = [];
-    // UTF-16 の添字 → コードポイントの添字（絵文字などで2つ分になる文字があるため）
-    const cpAt = i => Array.from(s.slice(0, i)).length;
+    /* UTF-16 の添字 → コードポイントの添字（絵文字などで2つ分になる文字があるため）。
+       対応表を1回だけ作る。数字1つごとに先頭から数え直すと、1行が数十万文字で数字が数万個あるファイルで
+       37 秒かかっていた（長さが同じなら、代わる文字はないので添字もそのまま） */
+    const plain = s.length === arr.length;
+    let map = null;
+    if (!plain) {
+      map = new Int32Array(s.length + 1);
+      let u = 0;
+      for (let k = 0; k < arr.length; k++) { const w = arr[k].length; for (let j = 0; j < w; j++) map[u + j] = k; u += w; }
+      map[s.length] = arr.length;
+    }
+    const cpAt = i => plain ? i : map[i];
     const scan = (from, to, re) => {
       for (const m of s.slice(from, to).matchAll(re)) {
         const st = cpAt(from + m.index);
@@ -391,8 +401,10 @@ const Diff = (() => {
   function kindOf(arr, n) {
     if (arr[0] === '=' && arr.slice(0, 5).join('') === '=====') return 'skip';           // 「===== ページ 3 =====」などの区切り
     if (inFormula(arr, n)) return 'skip';                                                 // 数式の中（‹=…›）
-    // 桁の多い整数で、区切りも小数点もないもの：JAN コード・口座番号・伝票番号など、量ではない番号
-    if (/^[0-9０-９]{7,}$/.test(n.text)) return 'skip';
+    /* 桁の多い整数で、3桁区切りも小数点もないもの：JAN コード（13桁）・口座番号・伝票番号など、量ではない番号。
+       11 桁からとするのは、区切りなしで書かれた金額（1234567 など、10桁まで＝100億未満）には差を出したいため
+       （4回目のレビューで R04 が、13 桁の JAN コードどうしの引き算で「−445,926,680,960」と出たと報告） */
+    if (/^[0-9０-９]{11,}$/.test(n.text)) return 'skip';
     // 行頭の「4.8」「5.」：節番号・手順番号（前に文字がなく、後ろが空白か「.」のとき）
     if (/^[\s　]*$/.test(arr.slice(0, n.st).join('')) && (/^[\s　]/.test(arr.slice(n.en).join('')) || /^[.．][\s　]/.test(arr.slice(n.en).join('')))) return 'skip';
     const b = arr[n.st - 1] || '', b2 = arr[n.st - 2] || '', a = arr[n.en] || '', a2 = arr[n.en + 1] || '';
