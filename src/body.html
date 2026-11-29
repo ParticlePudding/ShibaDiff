@@ -114,6 +114,8 @@
         <button id="zIn" title="拡大"><i data-i="zoom-in"></i></button>
       </div>
       <div class="sep"></div>
+      <button id="pvMapBtn" class="toolbtn" aria-pressed="false" aria-controls="pvMap" title="ページの一覧（縮小画像に変更箇所の位置を重ねて表示）"><i data-i="gallery-vertical-end"></i>ページ一覧</button>
+      <div class="sep"></div>
       <div class="grp">
         <label><input type="checkbox" id="pvSync" checked>スクロール連動</label>
         <select id="pvShow" aria-label="表示する側"><option value="both">左右に並べる</option><option value="0">左のみ</option><option value="1">右のみ</option></select>
@@ -127,6 +129,7 @@
       </div>
     </div>
     <div class="pv-wrap" id="pvWrap" data-tool="select">
+      <aside class="pgmap" id="pvMap" hidden></aside>
       <div class="pv-col" data-side="0">
         <div class="pv-head"><span class="nm">左</span>
           <button class="pvPrev" title="前のページ"><i data-i="chevron-left"></i></button><input type="text" class="pvPage" value="1" aria-label="ページ番号"><span class="pvTotal">/ 0</span><button class="pvNext" title="次のページ"><i data-i="chevron-right"></i></button>
@@ -166,6 +169,8 @@
         <button data-v="scroll" aria-pressed="false" title="全ページを縦に並べてスクロールで表示" aria-label="全ページを縦に並べて表示"><i data-i="gallery-vertical-end"></i></button>
       </div>
       <div class="sep"></div>
+      <button id="ovMapBtn" class="toolbtn" aria-pressed="false" aria-controls="ovMap" title="ページの一覧（縮小画像に変更箇所の位置を重ねて表示）"><i data-i="gallery-vertical-end"></i>ページ一覧</button>
+      <div class="sep"></div>
       <div class="grp">
         <button id="ovHand" class="toolbtn" aria-pressed="false" title="手のひらツール（H）：ドラッグで表示位置を移動、ホイールで拡大・縮小"><i data-i="hand"></i>移動</button>
         <button id="ovZOut" title="縮小"><i data-i="zoom-out"></i></button><select id="ovZoom" title="表示の大きさ（Ctrl+ホイールでも拡大・縮小）"><option value="fit">幅に合わせる</option><option value="fith">縦に合わせる</option><option value="0.5">50%</option><option value="0.75">75%</option><option value="1">100%</option><option value="1.5">150%</option><option value="2">200%</option><option value="custom" hidden>—</option></select><button id="ovZIn" title="拡大"><i data-i="zoom-in"></i></button>
@@ -174,6 +179,7 @@
       <button id="ovReport" title="全ページの差分画像と変更箇所の一覧を、HTMLレポートに出力"><i data-i="clipboard-list"></i>レポート</button>
     </div>
     <div class="ov-wrap">
+      <aside class="pgmap" id="ovMap" hidden></aside>
       <div class="ov-view" id="ovView" tabindex="0" aria-label="重ね合わせの表示領域"><div class="pv-empty" style="color:#f2f4f6">左右にPDFまたは画像を読み込むと、ページを重ねて変更箇所を検出します</div></div>
       <div class="ov-side">
         <h4>結果</h4>

@@ -182,6 +182,7 @@ const PV = (() => {
     $('.pvTotal', col).title = reflow ? '文書から取り出した文字を A4 に組み直したページ数です。元の文書のページ数・スライド数とは違います' : '';
     layout(side);
     sd.slots.forEach((_, i) => drawAnn(side, i));
+    mapRefresh();
     observers[side] = new IntersectionObserver(ents => {
       for (const en of ents) {
         const s = sd.slots[+en.target.dataset.i]; s.visible = en.isIntersecting;
@@ -255,6 +256,25 @@ const PV = (() => {
   };
   // そのページの組（左右とも読み込み、反対側に対応するページがあるとき）
   function pairOf(side, i) { const p = pagePairs().find(q => (side ? q.r : q.l) === i); return p && p.l >= 0 && p.r >= 0 ? p : null; }
+
+  /* ---------- ページの一覧（ページマップ）：縮小画像に変更箇所の位置を重ねて出す ---------- */
+  const mapBtn = $('#pvMapBtn'), mapEl = $('#pvMap');
+  const pmap = PageMap.create(mapEl, {
+    pairs: () => (st.sides[0] || st.sides[1] ? pagePairs() : []),
+    current: () => { const p = pairOf(0, currentPage(0).i) || pairOf(1, currentPage(1).i); return p ? pagePairs().indexOf(p) : -1; },
+    regions: () => OV.usable(),
+    pick: p => { if (p.l >= 0) goPage(0, p.l); if (p.r >= 0) goPage(1, p.r); },
+    hide: () => showMap(false)
+  });
+  let mapOn = store.get('pvMap', false) === true;
+  function syncMap() {
+    mapEl.hidden = !mapOn;
+    mapBtn.classList.toggle('on', mapOn); mapBtn.setAttribute('aria-pressed', mapOn);
+    if (mapOn) pmap.build(); else pmap.clear();
+  }
+  function showMap(on) { mapOn = !!on; store.set('pvMap', mapOn); syncMap(); }
+  mapBtn.onclick = () => showMap(!mapOn);
+  const mapRefresh = () => { if (mapOn && App.tab === 'page') pmap.build(); };
   const NCOL = { ok: '#2f9e44', ask: '#d9480f', '': '#f08c00' };
   const NLAB = { ok: '#237a35', ask: '#c9400c', '': '#b35f00' }; // 番号札の地の色（白い文字とのコントラスト比 4.5 以上）
   /* 変更箇所の番号札を置く場所。枠の左上のすぐ上（既定）に置くと、上の行の文字を隠すことがあるので、ページの画像を見て、
@@ -307,7 +327,7 @@ const PV = (() => {
   function redrawChanges() {
     for (const side of [0, 1]) { const sd = st.sides[side]; if (!sd) continue; sd.slots.forEach((s, i) => { if (!st.showChg) s.chg.innerHTML = ''; else if (s.visible) drawChanges(side, i); }); }
   }
-  Notes.on(() => { if (App.tab === 'page' && st.showChg) redrawChanges(); });
+  Notes.on(() => { if (App.tab === 'page' && st.showChg) redrawChanges(); if (mapOn && App.tab === 'page') pmap.refreshNotes(); });
   // 枠の番号をクリック → コメントの入力欄を、その枠の近くに出す
   const pop = document.createElement('div'); pop.id = 'pvNotePop'; pop.hidden = true; document.body.appendChild(pop);
   function openNotePop(side, i, k, x, y) {
@@ -484,6 +504,7 @@ const PV = (() => {
     sc.addEventListener('scroll', () => {
       const cp = currentPage(side);
       const inp = $('.pvPage', col); if (document.activeElement !== inp) inp.value = cp.i + 1;
+      if (mapOn && !side) { const p = pairOf(0, cp.i); pmap.setCurrent(p ? pagePairs().indexOf(p) : -1); }
       // 連動で動かした側の scroll イベント（こちらが設定した位置そのもの）は無視する。
       // 以前は「動かした側を0.15秒固定」していたため、その間の利用者のスクロールが反対側に伝わらず、左右がずれることがあった
       const ex = st.expect[side];
@@ -818,6 +839,7 @@ const PV = (() => {
 
   function activate() {
     syncReflow();
+    syncMap();
     // 左右の連動で、挿入・削除されたページを飛ばして対応するページに合わせられるよう、裏で対応付けを調べておく
     if (S[0] && S[1] && PageMatch.enabled() && !PageMatch.ready()) PageMatch.compute().then(() => { if (App.tab === 'page') redrawChanges(); }).catch(() => { });
     if (window.innerWidth < 760 && $('#pvShow').value === 'both') {

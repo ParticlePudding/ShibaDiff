@@ -677,6 +677,7 @@ const OV = (() => {
     dropSlots(); view.innerHTML = ''; view.appendChild(v.el);
     setCurrent(v);
     startBlink();
+    mapCur();
   }
 
   /* ---- 全ページ表示：全ページを縦に並べ、見えているページだけを描く ---- */
@@ -1149,6 +1150,32 @@ const OV = (() => {
     go();
   }
 
+  /* ---------- ページの一覧（ページマップ）：縮小画像に変更箇所の位置を重ねて出す ---------- */
+  const mapBtn = $('#ovMapBtn'), mapEl = $('#ovMap');
+  const allPairs = () => {
+    const pairs = PageMatch.ready();
+    if (pairs) return pairs;
+    const nl = $('#ovLPage').options.length - 1, nr = $('#ovRPage').options.length - 1;   // 先頭は「—」
+    if (nl <= 0 && nr <= 0) return [];
+    return Array.from({ length: Math.max(nl, nr) }, (_, i) => ({ l: i < nl ? i : -1, r: i < nr ? i : -1 }));
+  };
+  const pmap = PageMap.create(mapEl, {
+    pairs: () => (ovUsable() ? allPairs() : []),
+    current: () => { const ps = allPairs(); return ps.length ? pairIndex(ps) : -1; },
+    regions: () => ovUsable(),
+    pick: p => { st.l = p.l; st.r = p.r; go(); },
+    hide: () => showMap(false)
+  });
+  let mapOn = store.get('ovMap', false) === true;
+  function syncMap() {
+    mapEl.hidden = !mapOn;
+    mapBtn.classList.toggle('on', mapOn); mapBtn.setAttribute('aria-pressed', mapOn);
+    if (mapOn) pmap.build(); else pmap.clear();
+  }
+  function showMap(on) { mapOn = !!on; store.set('ovMap', mapOn); syncMap(); }
+  mapBtn.onclick = () => showMap(!mapOn);
+  const mapCur = () => { if (mapOn) { const ps = allPairs(); pmap.setCurrent(ps.length ? pairIndex(ps) : -1); } };
+
   $$('#ovModes button').forEach(b => b.onclick = () => setMode(b.dataset.mode));
   $('#ovLPrev').onclick = () => step(0, -1); $('#ovLNext').onclick = () => step(0, 1);
   $('#ovRPrev').onclick = () => step(1, -1); $('#ovRNext').onclick = () => step(1, 1);
@@ -1257,8 +1284,10 @@ const OV = (() => {
   async function activate() {
     if (st.dirty) update();
     refreshMatch();
+    syncMap();
   }
   function deactivate() { stopBlink(); }
+  Notes.on(() => { if (mapOn && App.tab === 'overlay') pmap.refreshNotes(); });
   st.gen0 = 0;
   function invalidate() {
     dropSlots(); st.cur = null; st.gen0++; rcache.clear();

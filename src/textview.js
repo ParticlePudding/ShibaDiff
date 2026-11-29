@@ -436,31 +436,54 @@ const TV = (() => {
     if (map.width !== Math.round(W * dpr) || map.height !== Math.round(H * dpr)) { map.width = Math.round(W * dpr); map.height = Math.round(H * dpr); }
     const c = map.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
     const n = DN(); if (!n) return;
-    const pad = 3, hh = H - pad * 2, rh = Math.max(1.5, hh / n);
+    const pad = 3, hh = H - pad * 2;
+    const g = mapGeom(); if (!g) return;
+    // 行の帯が、マップの中で占める高さ。スクロールが要らない短い文書では、マップの上の方だけを使う
+    const sc = g.used / g.total, rh = Math.max(1.5, hh * sc / n);
     const colW = (W - 9) / 2;
     for (let v = 0; v < st.view.length; v++) { // n は一列表示では st.uv の数。回すのは表示上の行（st.view）
       const e = st.view[v]; if (typeof e !== 'number') continue;
       const r = st.rows[e]; if (r.t === 'e') continue;
-      const y = pad + D(v) / n * hh;
+      const y = pad + D(v) / n * sc * hh;
       c.fillStyle = r.a >= 0 ? COLL[r.t] : PADC; c.fillRect(3, y, colW, rh);
       c.fillStyle = r.b >= 0 ? COLR[r.t] : PADC; c.fillRect(6 + colW, y, colW, rh);
     }
     if (st.cur >= 0) {
       const b = st.blocks[st.cur], v0 = st.rowToView[b.r0], v1 = st.rowToView[b.r1 - 1];
-      const y0 = pad + D(v0) / n * hh, y1 = pad + (D(v1) + (st.unified ? 2 : 1)) / n * hh;
+      const y0 = pad + D(v0) / n * sc * hh, y1 = pad + (D(v1) + (st.unified ? 2 : 1)) / n * sc * hh;
       c.fillStyle = '#6e40c9'; c.fillRect(0, y0 - 1, 2.5, Math.max(3, y1 - y0 + 2));
     }
-    const p = panes[0];
-    const vy0 = wrapOn() ? pad + wrapEl.scrollTop / Math.max(1, wrapEl.scrollHeight) * hh : pad + (p.scrollTop / ROWH) / n * hh;
-    const vh = wrapOn() ? wrapEl.clientHeight / Math.max(1, wrapEl.scrollHeight) * hh : (p.clientHeight / ROWH) / n * hh;
+    const vy0 = pad + g.top / g.total * hh, vh = Math.min(hh, g.view / g.total * hh);
     c.strokeStyle = 'rgba(30,50,80,.55)'; c.lineWidth = 1; c.fillStyle = 'rgba(30,60,110,.08)';
     c.fillRect(1, vy0, W - 2, Math.max(4, vh)); c.strokeRect(1.5, vy0 + 0.5, W - 3, Math.max(4, vh) - 1);
   }
+  /* マップの縮尺。used＝行が占める高さ、view＝見えている高さ、total＝マップが表す高さ（＝その大きい方）。
+     行数の割合だけで描いていたため、スクロールの要らない短い文書では、印が本文より下にずれていた
+     （5行の文書の2行目の変更が、マップでは全体の 1/5〜2/5 の位置に出ていた） */
+  function mapGeom() {
+    const p = panes[0];
+    if (wrapOn()) {
+      const view = wrapEl.clientHeight;
+      /* 折り返し表示では、行の高さがそろわないので、ブラウザが数えた高さ（scrollHeight）に合わせる
+         （画面の外のかたまりは描画を後回しにしているため、1つずつ足すと仮の高さになってしまう）。
+         全体が画面に収まっているときは scrollHeight が画面の高さと同じになるので、最後の行の下端で測る */
+      let used = wrapEl.scrollHeight;
+      if (used <= view + 1) {
+        const rows = wrapEl.querySelectorAll('.row');
+        const last = rows[rows.length - 1];
+        if (last) used = last.getBoundingClientRect().bottom - wrapEl.getBoundingClientRect().top + wrapEl.scrollTop;
+      }
+      return { used, view, total: Math.max(used, view, 1), top: wrapEl.scrollTop };
+    }
+    const view = p.clientHeight, used = DN() * ROWH;
+    return { used, view, total: Math.max(used, view, 1), top: p.scrollTop };
+  }
   function mapJump(e) {
-    const rc = map.getBoundingClientRect(), n = DN(); if (!n) return;
+    const rc = map.getBoundingClientRect(), g = mapGeom(); if (!g) return;
     const f = (e.clientY - rc.top - 3) / (rc.height - 6);
-    if (wrapOn()) { wrapEl.scrollTop = Math.max(0, f * wrapEl.scrollHeight - wrapEl.clientHeight / 2); return; }
-    panes[0].scrollTop = Math.max(0, f * n * ROWH - panes[0].clientHeight / 2);
+    const to = Math.max(0, f * g.total - g.view / 2);
+    if (wrapOn()) { wrapEl.scrollTop = to; return; }
+    panes[0].scrollTop = to;
   }
   map.addEventListener('pointerdown', e => { map.setPointerCapture(e.pointerId); mapJump(e); });
   map.addEventListener('pointermove', e => { if (e.buttons & 1) mapJump(e); });
