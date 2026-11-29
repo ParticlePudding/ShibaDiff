@@ -53,7 +53,8 @@ const Pages = (() => {
     // treat 96dpi pixels as 72dpi points
     const s = 0.75;
     return [{
-      w: bmp.width * s, h: bmp.height * s, bitmap: bmp,
+      // srcW/srcH：ファイルの実際の画素数（w・h は 72dpi の点に直した値なので、案内にはこちらを使う）
+      w: bmp.width * s, h: bmp.height * s, srcW: bmp.width, srcH: bmp.height, bitmap: bmp,
       async draw(canvas, scale) {
         canvas.width = Math.max(1, Math.round(bmp.width * s * scale)); canvas.height = Math.max(1, Math.round(bmp.height * s * scale));
         const c = canvas.getContext('2d');

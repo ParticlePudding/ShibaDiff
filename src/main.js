@@ -19,14 +19,34 @@ const App = (() => {
     return null;
   }
 
+  /* ファイルについての案内（形式・空・動く画像など）は、いったん溜めてから1つの通知にまとめて出す。
+     v1.5.16 までは prepare() の中から直接 toast() を呼んでいたため、左右をまとめて読み込むと
+     2つ目の読み込みの冒頭の toast('') が1つ目の案内を消し、autoTab() の「切り替えました」でも消えていた
+     （5回目のレビューで R20 が「0バイトの PDF・Word・Excel・画像に案内が出ない」と報告。
+      0バイトの .txt だけ出ていたのは、たまたま最後の案内だったため） */
+  let notices = [];
+  // side：その案内が「左のファイル」「右のファイル」どちらについてのものか（null＝組について）
+  const notice = (msg, isErr = false, ms = 0, side = null) => { notices.push({ msg, isErr, ms, side }); };
+  // 片方を読み込み直したときは、その側と組についての案内だけを捨て、反対側の案内は残す
+  const dropNotices = side => { notices = notices.filter(n => side == null ? false : (n.side != null && n.side !== side)); };
+  function flushNotices() {
+    if (!notices.length) return toast('');
+    const q = notices;   // 出したあとも残しておく（反対側を読み込んだときに、もう一度まとめて出すため）
+    const isErr = q.some(n => n.isErr);
+    const ms = Math.max(...q.map(n => n.ms || 0), isErr ? 12000 : 5000, 2600 + 2200 * (q.length - 1));
+    toast(q.map(n => n.msg).join('　／　'), isErr, ms);
+  }
+
   function setText(s, text) {
     const sp = Enc.splitLines(text);
     s.lines = sp.lines; s.eol = sp.eol; s.mixed = sp.mixed; s.finalNL = sp.finalNL;
   }
 
-  async function prepare(s) {
+  async function prepare(s, side = null) {
     const b = s.bytes, ext = extOf(s.name), sn = sniff(b);
     s._pages = null;
+    const n0 = notices.length;   // このファイルについて案内を出したかどうかの目印（16進の案内を重ねないため）
+    const say = (msg, isErr = false, ms = 0) => notice(msg, isErr, ms, side);
     if (sn === 'pdf') {
       s.kind = 'pdf';
       s.pdf = await PDF.open(b, undefined, s.name);
@@ -36,7 +56,7 @@ const App = (() => {
       s.noTextLayer = !s.lines.some(l => l.trim() && !/^===== ページ \d+ =====$/.test(l));
       if (s.noTextLayer) {
         s.paperScan = await PDF.isScan(s.pdf);
-        if (!s.paperScan) toast(`「${s.name}」は文字の情報がない PDF です（文字をアウトライン化した版下・図面のようです）。文字では比較できないため、「重ね合わせ」で見た目を比べてください`, true, 9000);
+        if (!s.paperScan) say(`「${s.name}」は文字の情報がない PDF です（文字をアウトライン化した版下・図面のようです）。文字では比較できないため、「重ね合わせ」で見た目を比べてください`, true, 9000);
       }
       s.getPages = async () => (s._pages || (s._pages = await PDF.pages(s.pdf)));
       return;
@@ -44,7 +64,7 @@ const App = (() => {
     if (sn && sn.startsWith('image/')) {
       s.kind = 'image'; s.noText = true; s.mime = sn;
       s.frames = animFrames(b, sn);
-      if (s.frames > 1) toast(`「${s.name}」は動く画像（${s.frames} コマ）です。比べるのは1コマ目だけです（2コマ目以降の違いは分かりません）`, true, 9000);
+      if (s.frames > 1) say(`「${s.name}」は動く画像（${s.frames} コマ）です。比べるのは1コマ目だけです（2コマ目以降の違いは分かりません）`, true, 9000);
       s.lines = []; s.eol = '\r\n';
       s.getPages = async () => (s._pages || (s._pages = await Pages.fromImage(b, sn)));
       await s.getPages();
@@ -70,15 +90,15 @@ const App = (() => {
         return;
       }
     }
-    if (sn === 'tiff') toast('TIFF画像はブラウザで表示できないため、バイナリとして比較します。PNG/JPEG/PDFに変換すると重ね合わせ比較ができます', true);
-    else if (/^(zip|7z|lzh|rar|tar|gz|tgz|bz2|xz|cab)$/.test(ext)) toast(`「${s.name}」は圧縮ファイル（.${ext}）です。中身は比べられません。展開してから、中のファイルやフォルダを渡してください（いまは、バイナリとして表示しています）`, true, 9000);
-    else if (/^(xdw|xbd)$/.test(ext)) toast('DocuWorks文書(.xdw)は直接読めないため、バイナリとして比較します。DocuWorksでPDFに変換してから読み込んでください', true);
-    else if (sn === 'ole' && /^(doc|xls|ppt)$/.test(ext)) toast(`旧形式の .${ext} はテキストを取り出せないため、バイナリとして比較します。.${ext}x 形式で保存し直すと中身を比較できます`, true);
+    if (sn === 'tiff') say('TIFF画像はブラウザで表示できないため、バイナリとして比較します。PNG/JPEG/PDFに変換すると重ね合わせ比較ができます', true);
+    else if (/^(zip|7z|lzh|rar|tar|gz|tgz|bz2|xz|cab)$/.test(ext)) say(`「${s.name}」は圧縮ファイル（.${ext}）です。中身は比べられません。展開してから、中のファイルやフォルダを渡してください（いまは、バイナリとして表示しています）`, true, 9000);
+    else if (/^(xdw|xbd)$/.test(ext)) say('DocuWorks文書(.xdw)は直接読めないため、バイナリとして比較します。DocuWorksでPDFに変換してから読み込んでください', true);
+    else if (sn === 'ole' && /^(doc|xls|ppt)$/.test(ext)) say(`旧形式の .${ext} はテキストを取り出せないため、バイナリとして比較します。.${ext}x 形式で保存し直すと中身を比較できます`, true);
     // OLE なのに .docx・.xlsx・.pptx：Office がパスワードで保護した文書は、中身を暗号化して OLE の入れ物に入れる
-    else if (sn === 'ole' && /^(docx|xlsx|pptx|docm|xlsm|pptm)$/.test(ext)) toast(`「${s.name}」はパスワードで保護されている可能性があります（中身が暗号化されていて読めません）。Office で開いてパスワードを外し、保存し直してから読み込んでください（いまは、バイナリとして表示しています）`, true);
-    else if (ext === 'jtd' || ext === 'jtdc') toast('一太郎文書(.jtd)は直接読めないため、バイナリとして比較します。一太郎でPDFまたはWord形式に変換してから読み込んでください', true);
-    else if (sn === 'ole') toast(`「${s.name}」は古い Office 形式の入れ物（OLE）です。テキストを取り出せないため、バイナリとして比較します`, true);
-    else if (!b.length) toast(`「${s.name}」は空のファイル（0バイト）です。中身がないため、反対側の全体が「右のみ（または左のみ）」として出ます`, true);
+    else if (sn === 'ole' && /^(docx|xlsx|pptx|docm|xlsm|pptm)$/.test(ext)) say(`「${s.name}」はパスワードで保護されている可能性があります（中身が暗号化されていて読めません）。Office で開いてパスワードを外し、保存し直してから読み込んでください（いまは、バイナリとして表示しています）`, true);
+    else if (ext === 'jtd' || ext === 'jtdc') say('一太郎文書(.jtd)は直接読めないため、バイナリとして比較します。一太郎でPDFまたはWord形式に変換してから読み込んでください', true);
+    else if (sn === 'ole') say(`「${s.name}」は古い Office 形式の入れ物（OLE）です。テキストを取り出せないため、バイナリとして比較します`, true);
+    else if (!b.length) say(`「${s.name}」は空のファイル（0バイト）です${ext ? `（拡張子は .${ext} ですが、中身が1バイトもありません）` : ''}。中身がないため、反対側の全体が「右のみ（または左のみ）」として出ます`, true);
     s.kind = 'text';
     s.enc = Enc.detect(b);
     s.asciiOnly = s.enc === 'utf-8' && b.every(x => x < 0x80);
@@ -86,7 +106,7 @@ const App = (() => {
       s.kind = 'binary';
       // ここまでに形式ごとの案内を出していなければ、16進で比べることを知らせる
       // （parquet・データベースなど、中身を読めない形式を「比較できた」と誤解させないため）
-      if (!$('#toast').classList.contains('on')) toast(`「${s.name}」は中身を読み取れない形式のため、バイナリ（16進）として比較します。中身を比べるには、テキスト・CSV・PDF などに変換してください`, true);
+      if (notices.length === n0) say(`「${s.name}」は中身を読み取れない形式のため、バイナリ（16進）として比較します。中身を比べるには、テキスト・CSV・PDF などに変換してください`, true);
     }
     setText(s, Enc.decode(b, s.enc));
     s.getPages = async () => (s._pages || (s._pages = Pages.fromText(s.lines, s.name)));
@@ -130,17 +150,17 @@ const App = (() => {
   // 変更履歴の残る Word 文書を読み込んだときの通知。左右をまとめて読み込んだときは、1つの通知にまとめる（あとの通知で前の通知が消えないように）
   function noticeTracked(sides) {
     const t = sides.filter(i => S[i] && S[i].tracked).map(i => `${i ? '右' : '左'}の「${S[i].name}」（挿入 ${S[i].tracked.ins}・削除 ${S[i].tracked.del}）`);
-    if (t.length) toast(`${t.join('と')}には変更履歴が残っています。変更をすべて承諾した状態の文字で比較します（削除された文字は比較に出ません）`, false, 8000);
+    if (t.length) notice(`${t.join('と')}には変更履歴が残っています。変更をすべて承諾した状態の文字で比較します（削除された文字は比較に出ません）`, false, 8000);
   }
 
   async function loadFile(side, file) {
     if (!await confirmForget([side], '別のファイルを読み込む', false)) return;
-    toast(''); // 前のファイルについての通知を残さない（新しいファイルの案内と取り違えるため）
+    dropNotices(side);  // その側の前のファイルについての案内だけを捨てる（反対側の案内は残す）
     try {
       await withBusy(`${file.name} を読み込み中…`, async () => {
         const bytes = new Uint8Array(await file.arrayBuffer());
         const s = { name: file.name, size: file.size, mtime: file.lastModified, bytes, key: `${file.name}|${file.size}|${file.lastModified}`, file };
-        await prepare(s);
+        await prepare(s, side);
         disposeSide(S[side]);
         S[side] = s;
       });
@@ -148,13 +168,14 @@ const App = (() => {
       noticeTracked([side]);
     } catch (e) {
       console.error(e);
-      toast(`「${file.name}」を読み込めませんでした。${errMsg(e)}${S[side] ? '（前のファイルはそのまま残っています。画面の結果は前のファイルのものです）' : ''}`, true, 12000);
+      notice(`「${file.name}」を読み込めませんでした。${errMsg(e)}${S[side] ? '（前のファイルはそのまま残っています。画面の結果は前のファイルのものです）' : ''}`, true, 12000, side);
     }
+    flushNotices();
   }
   // rel：フォルダ比較の一覧から開いたときの、フォルダからの相対パス（ファイル欄の説明と、パッチの見出しに使う）
   async function loadPair(files, rel) {
     if (!await confirmForget([0, 1], '別のファイルを読み込む', false)) return false;
-    toast(''); // 前のファイルについての通知を残さない
+    dropNotices();  // 左右とも読み込み直すので、前の案内はすべて捨てる
     let failed = false; // 読み込めなかったものがあれば、その通知を残す（変更履歴の通知で上書きしない）
     for (let i = 0; i < 2; i++) {
       if (!files[i]) continue;
@@ -163,9 +184,9 @@ const App = (() => {
           const f = files[i], bytes = new Uint8Array(await f.arrayBuffer());
           const s = { name: f.name, size: f.size, mtime: f.lastModified, bytes, key: `${f.name}|${f.size}|${f.lastModified}`, file: f };
           if (rel && rel !== f.name) s.rel = rel;
-          await prepare(s); disposeSide(S[i]); S[i] = s;
+          await prepare(s, i); disposeSide(S[i]); S[i] = s;
         });
-      } catch (e) { failed = true; toast(`「${files[i].name}」を読み込めませんでした。${errMsg(e)}`, true, 12000); }
+      } catch (e) { failed = true; notice(`「${files[i].name}」を読み込めませんでした。${errMsg(e)}`, true, 12000, i); }
     }
     for (let i = 0; i < 2; i++) if (!files[i]) { disposeSide(S[i]); S[i] = null; }
     // 先に各画面へ「文書が変わった」ことを知らせてから表示を切り替える（逆だと、古い比較結果を新しい文書で描こうとして失敗する）
@@ -174,6 +195,7 @@ const App = (() => {
     changed([0, 1]);
     if (fromFolder) { setMode('file'); $('#btnBackFolder').hidden = false; }
     if (!failed) noticeTracked([0, 1].filter(i => files[i]));
+    flushNotices();
     requestAnimationFrame(fitHdrNames); // ヘッダのボタンが増減すると名前の欄の幅が変わる
     return true;
   }
@@ -196,7 +218,7 @@ const App = (() => {
     if (!(visualOnly(S[0]) || visualOnly(S[1]))) return;
     if (!S.every(s => s.kind === 'pdf' || s.kind === 'image')) return;
     setTab('overlay');
-    toast(`${S.some(s => s && s.kind === 'pdf' && visualOnly(s)) ? '文字情報のない画像（スキャン）' : '画像ファイル'}が含まれるため、「重ね合わせ比較」に切り替えました`, false, 4500);
+    notice(`${S.some(s => s && s.kind === 'pdf' && visualOnly(s)) ? '文字情報のない画像（スキャン）' : '画像ファイル'}が含まれるため、「重ね合わせ比較」に切り替えました`, false, 4500);
   }
 
 
@@ -349,7 +371,7 @@ const App = (() => {
   async function closeSide(side) {
     const s = S[side]; if (!s) return;
     if (!await confirmForget([side], '閉じる')) return;
-    toast(''); disposeSide(s); S[side] = null; changed([side]);
+    dropNotices(side); flushNotices(); disposeSide(s); S[side] = null; changed([side]);
   }
 
   /* ---------- tabs ---------- */
@@ -471,7 +493,7 @@ const App = (() => {
   };
   $('#btnClear').onclick = async () => {
     if (!await confirmForget([0, 1], 'すべて閉じる')) return;
-    toast(''); S.forEach(disposeSide); S = [null, null]; changed([0, 1]);
+    dropNotices(); toast(''); S.forEach(disposeSide); S = [null, null]; changed([0, 1]);
   };
 
   /* ---------- global drag & drop ---------- */

@@ -16,7 +16,13 @@ const PV = (() => {
   const annKey = side => 'ann:' + S[side].key;
   /* ---------- 注釈データの検証（読み込んだJSONや保存データは信用しない） ---------- */
   const COLOR_RE = /^#[0-9a-fA-F]{3,8}$/;
-  const num = (v, lo = -1e5, hi = 1e5) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : null; };
+  /* Number(v) は、valueOf・toString を持たない object を渡されると例外を投げる
+     （`{"__proto__": null}` を含む注釈ファイルで、読み込みが丸ごと「JSONではないか壊れています」になっていた。
+      5回目のレビューで R20 が報告）。数と文字だけを受け取り、ほかは null にする */
+  const num = (v, lo = -1e5, hi = 1e5) => {
+    if (typeof v !== 'number' && typeof v !== 'string') return null;
+    const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : null;
+  };
   const str = (v, max = 2000) => (typeof v === 'string' ? v.slice(0, max) : '');
   const col = (v, def) => (typeof v === 'string' && COLOR_RE.test(v) ? v : def);
   function cleanAnnot(a) {
@@ -660,9 +666,10 @@ const PV = (() => {
       if (!Array.isArray(data.files)) data.files = data.files && typeof data.files === 'object' ? Object.values(data.files) : [];
       const hasNotes = !!(data.notes && typeof data.notes === 'object' && Object.keys(data.notes).length);
       if (!data.files.length && !hasNotes) throw new Error('注釈（files）も変更点のコメント（notes）も入っていません');
-      let applied = 0, dropped = 0; const wasUnsaved = Unsaved.on;
+      let applied = 0, dropped = 0, bad = 0; const wasUnsaved = Unsaved.on;
       const answered = [null, null]; // 文書が違う側に「読み込みますか」と聞いた答え（聞いていなければ null）
       for (const fe of data.files || []) {
+       try {
         if (!fe || typeof fe !== 'object') continue;
         fe.side = fe.side === 1 ? 1 : 0;
         let side = [0, 1].find(s => S[s] && S[s].name === fe.name);
@@ -678,6 +685,7 @@ const PV = (() => {
         pushHist(side); st.ann[side] = cleanAnnMap(fe.annotations); st.rot[side] = [0, 90, 180, 270].includes(fe.rot) ? fe.rot : 0; saveAnn(side); saveRot(side);
         { const cnt = m => Object.values(m && typeof m === 'object' ? m : {}).reduce((n, x) => n + (Array.isArray(x) ? x.length : 0), 0); dropped += Math.max(0, cnt(fe.annotations) - cnt(st.ann[side])); }
         applied++; await build(side);
+       } catch (e) { console.warn(e); bad++; }   // 1件の形がおかしくても、残りのファイル分は読み込む
       }
       // 変更点のコメント：左右とも読み込んでいて、左右とも注釈ファイルを保存したときの文書と同じとき（名前で照合。左右の向きも同じ）は、
       // そのまま今の組に足す。違うときは、別の文書のコメントが紛れ込まないよう、確かめてから読み込む
@@ -702,7 +710,7 @@ const PV = (() => {
         if (ok) nn = Notes.merge(data.notes);
       }
       const withAnn = (data.files || []).filter(fe => fe && fe.annotations && Object.values(fe.annotations).some(x => Array.isArray(x) && x.length)).length;
-      const skipped = (nFile && !both ? `（変更点のコメント ${nFile} 件は、左右とも開いてから読み込んでください）` : '') + (dropped ? `（注釈 ${fmtNum(dropped)} 個は、形式が正しくないか、1ページあたりの上限 5,000 個を超えたため読み込んでいません）` : '');
+      const skipped = (nFile && !both ? `（変更点のコメント ${nFile} 件は、左右とも開いてから読み込んでください）` : '') + (dropped ? `（注釈 ${fmtNum(dropped)} 個は、形式が正しくないか、1ページあたりの上限 5,000 個を超えたため読み込んでいません）` : '') + (bad ? `（${bad} ファイル分は、中身の形がおかしいため読み込んでいません）` : '');
       if (!wasUnsaved) Unsaved.clear(); // ファイルから読み込んだだけなら「保存していない書き込み」ではない
       toast(applied || nn ? `読み込みました：注釈 ${withAnn} ファイル分${nn ? `・変更点のコメント ${nn} 件` : ''}${skipped}` : '対応するファイルが見つかりませんでした（注釈ファイルの文書と、開いている文書が違います）' + skipped, !(applied || nn));
     } catch (err) { console.warn(err); toast('注釈ファイルを読み込めません。' + (/[ぁ-んァ-ヶ]/.test(err && err.message || '') ? err.message : 'ShibaDiff の注釈ファイル（JSON）ではないか、中身が壊れています'), true); }

@@ -62,7 +62,9 @@ const OV = (() => {
     (PageMatch.skipped() ? '<button type="button" id="ovRematch" title="各ページの縮小画像を比べて、入れ替え・差し替えられたページを探します（ページ数が多いと時間がかかります）"><i data-i="scan-search"></i>見た目で対応を調べ直す</button>' : '');
   async function ensureMatch() {
     const info = $('#ovMatchInfo');
-    if (!S[0] || !S[1] || !PageMatch.enabled()) { info.innerHTML = ''; return null; }
+    /* 重ね合わせの対象外（Word・Excel・テキスト）の組では、ページの対応を調べない。
+       調べていないのに「ページの挿入・削除はありません」と断定していた（5回目のレビューで R20 が報告） */
+    if (!S[0] || !S[1] || !PageMatch.enabled() || !ovUsable()) { info.innerHTML = ''; return null; }
     if (PageMatch.ready()) { info.innerHTML = matchInfoHtml(); return PageMatch.ready(); }
     info.textContent = 'ページの対応を調べています…';
     const pairs = await PageMatch.compute((k, n) => { info.textContent = `ページの対応を調べています… ${k} / ${n}`; });
@@ -533,10 +535,15 @@ const OV = (() => {
       res.sizeNote = sizeNote(pgL, pgR);
       /* 7,000万画素の画像を 2400×1680（約1/17）に縮めて比べていたのに、その案内がなかった（R19 が報告）。
          縮めると細い線・小さな文字の違いは消えるので、どれだけ縮めたかと、精細にする手だてを出す */
-      const srcW = Math.max(pgL ? pgL.w : 0, pgR ? pgR.w : 0), dstW = res.W;
+      // 画像のページは w が「96dpi の画素を 72dpi の点として見た値」（実画素の 0.75 倍）なので、
+      // 案内には srcW（実際の画素数）を使う。11,000px の画像を「8,250px 幅」と言っていた（5回目で R19 が報告）
+      const srcW = Math.max(pgL ? (pgL.srcW || pgL.w) : 0, pgR ? (pgR.srcW || pgR.w) : 0), dstW = res.W;
       if (srcW > dstW * 1.3 && [0, 1].every(i => S[i] && S[i].kind === 'image')) {
         res.shrinkNote = `元の画像より小さく描いて比べています（${fmtNum(srcW)}px 幅 → ${fmtNum(dstW)}px 幅。面積で約 1/${Math.round((srcW / dstW) ** 2)}）。`
-          + '細い線や小さな文字の違いは消えることがあります。「設定」の「重ね合わせの細かさ」を「精細」にすると、より細かく比べられます';
+          + '細い線や小さな文字の違いは消えることがあります。'
+          // すでに「精細」を選んでいるのに「精細にすると、より細かく比べられます」と出ていた（5回目で R19 が報告）
+          + (Settings.get('ovRes') === 'high' ? 'これが「精細」での上限です（これ以上大きくすると描けなくなるため）'
+            : '解像度を「精細（〜4000px）」にすると、より細かく比べられます');
       }
     }
     return { l, r, cl, cr, dx, dy, ang, res, autoMsg, scale, resF, both: !!(pl && pr) };
@@ -687,7 +694,12 @@ const OV = (() => {
     const gen = ++st.gen;
     if (hasBinary()) { dropSlots(); st.cur = null; view.innerHTML = BINARY; $('#ovStats').textContent = '—'; $('#ovMatchInfo') && ($('#ovMatchInfo').textContent = ''); return; }
     syncPanelEnabled();
-    if (S[0] && S[1] && !ovUsable()) { dropSlots(); st.cur = null; showNotOv(); $('#ovStats').textContent = NOT_OV_MSG; mapOn && showMap(false); return; }
+    if (S[0] && S[1] && !ovUsable()) {
+      dropSlots(); st.cur = null; showNotOv(); $('#ovStats').textContent = NOT_OV_MSG;
+      // 調べていないのに「ページの挿入・削除はありません」と出ていた（5回目のレビューで R20 が報告）
+      $('#ovMatchInfo') && ($('#ovMatchInfo').textContent = '');
+      mapOn && showMap(false); return;
+    }
     const pl = await pages(0).catch(() => null), pr = await pages(1).catch(() => null);
     if (gen !== st.gen) return;
     selectPages(pl, pr);

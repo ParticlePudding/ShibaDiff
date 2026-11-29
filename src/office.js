@@ -287,25 +287,54 @@ const Office = (() => {
     if (sd) {
       const custom = new Map();
       for (const nf of all(sd, 'numFmt')) custom.set(+nf.getAttribute('numFmtId'), nf.getAttribute('formatCode') || '');
-      // 日付・時刻の書式か。'd'＝日付（日付と時刻の両方を含む）、't'＝時刻だけ、''＝日付ではない
-      const TIME_IDS = new Set([18, 19, 20, 21, 32, 33, 45, 46, 47]);
+      /* セルの書式の種類を見分ける。''＝日付ではない / 'd'＝日付（時刻を含むことがある）/
+         't'＝時:分 / 't:s'＝時:分:秒 / 'd:s'＝日付＋時:分:秒 / 'm:s'＝分:秒 /
+         'e:h' 'e:M' 'e:m' 'e:s'＝経過時間（[h]:mm:ss / [mm] / [mm]:ss / [ss]）
+         v1.5.16 までは時刻をすべて 't'（時:分）として出していたため、mm:ss 書式の
+         「44分50秒」が「00:44」になり、秒だけ違う行（142秒と160秒＝どちらも「00:02」）が
+         差分に出ないまま消えていた（5回目のレビューで R08 が報告）。刻みを書式どおりに出す */
+      const TIME_IDS = { 18: 't', 19: 't:s', 20: 't', 21: 't:s', 32: 't', 33: 't:s', 45: 'm:s', 46: 'e:h', 47: 'm:s' };
       const dateFmt = id => {
-        if ((id >= 14 && id <= 22) || (id >= 27 && id <= 36) || (id >= 45 && id <= 47) || (id >= 50 && id <= 58)) return TIME_IDS.has(id) ? 't' : 'd';
+        if ((id >= 14 && id <= 22) || (id >= 27 && id <= 36) || (id >= 45 && id <= 47) || (id >= 50 && id <= 58)) return TIME_IDS[id] || 'd';
         const code = custom.get(id); if (!code) return '';
         const c = code.replace(/"[^"]*"|\[[^\]]*\]|\\./g, '');
         if (!(/[ymdhs]/i.test(c) && !/^[#0.,%E+\-\s]*$/i.test(c))) return '';
-        // 年・日・元号があれば日付。なければ、時・秒か、経過時間（[h] [mm] [ss]）があれば時刻だけ（m だけなら月）
-        return /[ydge]/i.test(c) ? 'd' : (/[hs]/i.test(c) || /\[(h+|m+|s+)\]/i.test(code)) ? 't' : 'd';
+        const sec = /s/i.test(c);
+        // 経過時間（[h] [mm] [ss]）は 24 時間を超えることがあり、日付では表せない
+        const el = /\[(h+|m+|s+)\]/i.exec(code);
+        if (el) { const u = el[1][0].toLowerCase(); return u === 'h' ? 'e:h' : u === 's' ? 'e:s' : sec ? 'e:m' : 'e:M'; }
+        if (/[ydge]/i.test(c)) return sec ? 'd:s' : 'd';
+        if (/h/i.test(c)) return sec ? 't:s' : 't';
+        // 時がなく秒があれば「分:秒」。m だけなら月なので日付
+        return sec ? 'm:s' : 'd';
       };
       const xfs = all(sd, 'cellXfs')[0];
       if (xfs) kids(xfs, 'xf').forEach((xf, i) => { dateStyle[i] = dateFmt(+xf.getAttribute('numFmtId')); });
     }
     const serialToDate = (v, kind) => {
       const n = parseFloat(v); if (!isFinite(n)) return v;
-      const ms = Math.round((n - 25569) * 86400000), d = new Date(ms), p = x => String(x).padStart(2, '0');
-      const date = `${d.getUTCFullYear()}/${p(d.getUTCMonth() + 1)}/${p(d.getUTCDate())}`, time = `${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
+      const p = x => String(x).padStart(2, '0');
+      // 経過時間（[h]:mm:ss など）。24時間を超える量や負の値もあるので、日付にはせず総量で出す
+      if (kind[0] === 'e') {
+        const sgn = n < 0 ? '-' : '', t = Math.round(Math.abs(n) * 86400);
+        if (kind === 'e:s') return sgn + t;
+        if (kind === 'e:M') return sgn + Math.floor(t / 60);
+        if (kind === 'e:m') return `${sgn}${Math.floor(t / 60)}:${p(t % 60)}`;
+        return `${sgn}${Math.floor(t / 3600)}:${p(Math.floor(t / 60) % 60)}:${p(t % 60)}`;
+      }
+      // 分:秒（mm:ss）。1日未満なら「時:分」に丸めず、分と秒で出す（秒の違いを消さないため）
+      if (kind === 'm:s' && Math.abs(n) < 1) {
+        const sgn = n < 0 ? '-' : '', t = Math.round(Math.abs(n) * 86400);
+        return `${sgn}${p(Math.floor(t / 60))}:${p(t % 60)}`;
+      }
+      const ms = Math.round((n - 25569) * 86400000), d = new Date(ms);
+      const date = `${d.getUTCFullYear()}/${p(d.getUTCMonth() + 1)}/${p(d.getUTCDate())}`;
+      /* 秒を出すかどうか。書式が秒を求めているとき、または書式が秒を隠すのに
+         値に秒が残っているときは出す（出さないと、秒だけ違う2つが同じ文字になって差分から消える） */
+      const withSec = /:s$/.test(kind) || d.getUTCSeconds() !== 0;
+      const time = `${p(d.getUTCHours())}:${p(d.getUTCMinutes())}` + (withSec ? `:${p(d.getUTCSeconds())}` : '');
       // 時刻だけの書式で1日未満の値は、0（0:00）でも時刻として出す（日付にすると 1899/12/30 になってしまう）
-      if (kind === 't' && n >= 0 && n < 1) return time;
+      if (kind[0] === 't' && n >= 0 && n < 1) return time;
       const frac = n - Math.floor(n);
       return frac > 1e-6 ? `${n >= 1 ? date + ' ' : ''}${time}` : date;
     };

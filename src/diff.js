@@ -423,6 +423,11 @@ const Diff = (() => {
     if (b === '.' && /[A-Za-z]/.test(b2)) return 'skip';                                                      // Rev.2、v.3
     if ((b === '.' && /[0-9]/.test(b2) && /\./.test(n.text)) || (a === '.' && /[0-9]/.test(a2)) || /[0-9０-９]+[.．][0-9０-９]+[.．]$/.test(pre)) return 'skip';  // 2.4.0・10.10.200.41・2026.11.20（版番号・IP アドレス・日付）
     if (/^[A-Za-z]+[0-9]/.test(post)) return 'skip';                                                           // 24H2（数字・英字・数字と続く名前）
+    /* 「12'30"」のような分・秒の組み（放送尺・経過時間）。分だけ・秒だけを引き算すると、
+       全体では 40 秒短くなっているのに「+20 / +66.7%」と増えたように読める
+       （5回目のレビューで R08 が 12'30" → 11'50" で報告） */
+    if (/^['’′][0-9０-９]{1,2}["”″]/.test(post)) return 'skip';                                                  // 分の側（12'30" の 12）
+    if (/[0-9０-９]['’′]$/.test(pre)) return 'skip';                                                            // 秒の側（12'30" の 30）
     if (/^(19|20)[0-9]{2}[.．](0[1-9]|1[0-2])$/.test(n.text)) return 'skip';                                    // 2024.06（年.月）
     if (/(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s*$/.test(pre)) return 'skip';             // Nov 14
     if (/^\s*[\/／]\s*[0-9０-９]/.test(post) || /[0-9０-９]\s*[\/／]\s*$/.test(pre)) return 'skip';              // 7 / 10（ページ番号・分数）
@@ -488,7 +493,20 @@ const Diff = (() => {
   }
   // 数字のすぐ後ろの文字（単位）。「1か月」→「2週間」のように単位が変わったものは、差を出しても意味がない
   const unitAfter = (arr, n) => arr.slice(n.en, n.en + 3).join('').replace(/[\s　].*$/, '').replace(/[)）,，。、].*$/, '');
+  /* 行の先頭にある「品番・コード」。左右で違っていれば、その2行は別の品目なので、
+     数字どうしを引き算した札（値上げ率など）を出してはいけない
+     （5回目のレビューで R18 が、廃番の FZ-1097 と新規の FZ-1105 が1つの「変更」に並べられ
+      「Δ+600 / +46.9%円」と出た、炭酸水500ml と 麦茶600ml が突き合わされたと報告。R08 B4 も同じ根）。
+     英字で始まり数字が続くもの（FZ-1105・ME02・DR-5068）だけを見る。
+     数字だけの先頭（行番号・連番）は品番と区別できないので対象にしない */
+  const CODE_RE = /^[A-Za-zＡ-Ｚａ-ｚ]{1,6}[-‐－_]?[0-9０-９]{2,}[A-Za-z0-9０-９-]*$/;
+  const headCode = arr => {
+    const i = arr.findIndex(c => c === '\t' || c === ' ' || c === '\u3000');
+    const t = arr.slice(0, i < 0 ? arr.length : i).join('');
+    return CODE_RE.test(t) ? t : null;
+  };
   function numberDeltas(cd) {
+    { const ca = headCode(cd.A), cb = headCode(cd.B); if (ca && cb && ca !== cb) return []; }
     let pairs = pairByCell(cd.A, cd.B, cd.csv);
     if (!pairs) {
       const na = numbersIn(cd.A, cd.a, cd.csv), nb = numbersIn(cd.B, cd.b, cd.csv);
@@ -501,9 +519,23 @@ const Diff = (() => {
     pairs.forEach(([o, n]) => {
       if (n.kind === 'skip' || o.kind === 'skip') return;
       if (unitAfter(cd.A, o) !== unitAfter(cd.B, n)) return;   // 単位が変わった（1か月 → 2週間）
+      /* 左右とも西暦4桁で、差が小さいもの（2026 → 2027）は年号。年に増減率を出しても意味がない
+         （5回目のレビューで R18 が、カタログのフッターに全10ページ「Δ+1 / +0.1%未満」が付くと報告。
+          「年」「月」が添えてあるものは DATE_NEAR で除いているが、「2026 秋冬号」のように
+          添え字のない年号は残っていた）。桁区切りのある 2,026 は年号としない。
+          すぐ後ろに単位が付くもの（2026個 → 2030個）は数量なので、そのまま札を出す */
+      if (!unitAfter(cd.A, o) && /^(19|20)[0-9]{2}$/.test(o.t) && /^(19|20)[0-9]{2}$/.test(n.t) && Math.abs(n.v - o.v) <= 20) return;
       const dec = Math.max(n.dec, o.dec), d = scaled(n.t, dec) - scaled(o.t, dec); if (d === 0n) return;
       const up = d > 0n;
-      let t = (up ? '+' : '−') + fmtScaled(d, dec);
+      /* 小数の桁が多い値（Excel の改定率 0.07407407407407418 など）の差をそのまま出すと
+         17 桁の札になり、1つで画面の半分を食う（5回目のレビューで R18 が報告）。6桁までに丸め、
+         丸めたことが分かるよう「約」を付ける。丸めて 0 になるものは「0.000001未満」とする */
+      const DMAX = 6;
+      let t = (up ? '+' : '−');
+      if (dec > DMAX) {
+        const sc = 10n ** BigInt(dec - DMAX), ab = d < 0n ? -d : d, r = (ab + sc / 2n) / sc;
+        t += r === 0n ? '0.000001未満' : '約' + fmtScaled(r, DMAX).replace(/(\.[0-9]*[1-9])0+$/, '$1').replace(/\.0+$/, '');
+      } else t += fmtScaled(d, dec);
       if (n.kind === 'pct' && o.kind === 'pct') t += 'ポイント';
       // 増減率は、元の値が正のときだけ出す。元が 0 のときは計算できず、元が負のとき（−100 → 100 など）は
       // 「+200%」のような、増えたのか減ったのか読み違える数字になるので、差だけを出す

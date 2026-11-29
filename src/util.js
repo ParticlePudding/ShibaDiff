@@ -11,7 +11,10 @@ const showCtl = s => String(s).replace(BIDI_CTL, c => `[U+${c.charCodeAt(0).toSt
      〜(U+301C) と ～(U+FF5E)、ハイフンの仲間（- ‐ – — ― −）、「が」と「か」＋結合濁点。
    - 見えない文字（幅がない・結合する）：印（◊）と文字コードを出す
    - 見分けのつかない文字（形が似ている）：文字はそのまま出し、文字コードを添える */
-const ZW_RE = /[\u200B-\u200F\u2060\uFEFF\uFE00-\uFE0F\u0300-\u036F\u3099\u309A\u{E0100}-\u{E01EF}]/u;
+/* 画面に出ない文字。札（U+XXXX）を出し、`looksSame` の見比べでは外す。
+   U+00AD（ソフトハイフン）が漏れていたため、それだけが入った行は「左右まったく同じに見えるのに変更の色が付く」
+   状態になっていた（5回目のレビューで R20 が報告）。同じ性質の U+061C・U+180E・U+2064 も足す */
+const ZW_RE = /[\u00AD\u061C\u180E\u200B-\u200F\u2060\u2064\uFEFF\uFE00-\uFE0F\u0300-\u036F\u3099\u309A\u{E0100}-\u{E01EF}]/u;
 const LOOKALIKE_RE = /[\u002D\u2010-\u2015\u2212\u30FC\uFF0D\u301C\uFF5E\u00B5\u03BC\uFF9E\uFF9F\u00A0\u3000\u2018\u2019\u201C\u201D\u2032\u2033]/u;
 const cpOf = c => 'U+' + c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0');
 /* 見た目では同じに見える2つの文字列か（違いが、空白・見えない文字・見分けのつかない文字だけ） */
