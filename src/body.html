@@ -61,6 +61,7 @@
           <label><input type="checkbox" id="oPos">行のずれを合わせない（同じ行番号どうしを比較）</label>
           <label>ヘッダー・フッター <select id="oHf" title="ページの端にあって毎ページ繰り返される行（版名・ページ番号・部署名など）を、比較から外すかどうか。重ね合わせ比較にも同じ設定が効きます"><option value="off">比較する</option><option value="auto">自動で見つけて外す</option><option value="mm">上下の幅で外す</option></select></label>
           <label id="oHfMm" hidden>　上端 <input type="number" id="oHfTop" min="0" max="100" step="1" value="20" style="width:4.2em" aria-label="上端から外す幅（mm）">mm ／ 下端 <input type="number" id="oHfBottom" min="0" max="100" step="1" value="20" style="width:4.2em" aria-label="下端から外す幅（mm）">mm</label>
+          <label>比較しない列 <button type="button" id="oColsBtn" title="表（Excel・CSV・TSV）で、比較の対象から外す列を選びます（累計残高のように、1か所の変更で以降の全行が変わってしまう列を外すと、本当の変更が見えます）">列を選ぶ…</button> <span class="muted" id="oColsInfo">（なし）</span></label>
           <div class="muted" id="oHfNote" style="margin:2px 0 0 2px;max-width:30em">版名・ページ番号・部署名のように毎ページ繰り返される行を、<b>行の対応付けからも外します</b>（差分の箇所に数えません）。PDF と Word に効きます（Excel・CSV・テキストにはヘッダー・フッターがないため対象外）。外した行は薄く表示して <b>H/F</b> の印を付け、件数を状態に出します。重ね合わせ比較では、その帯を比べません。</div>
         </div>
       </details>

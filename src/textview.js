@@ -10,6 +10,7 @@ const TV = (() => {
     rows: [], blocks: [], view: [], rowToView: new Int32Array(0), cur: -1, hit: -1,
     expanded: new Set(), maxCols: 0, charW: 7.8, dirty: true, identicalBytes: false,
     ntOpen: new Set(),   // 変更点の一覧で「ほか N 行」を開いているまとまり
+    skipCols: new Set(), // 比較しない列（0 から数えた列の番号）
     unified: false, uv: [], vToU: new Int32Array(0)
   };
   /* view index -> display row index (differs in unified/一列 mode) */
@@ -108,7 +109,9 @@ const TV = (() => {
     const ia = new Int32Array(A.length), ib = new Int32Array(B.length);
     // Excel は、数式を相対位置の形にした行（cmpKeys）で比べる：行を足した・消したために参照の番号がずれただけの数式は、違いにしない。
     // PDF の「===== ページ 3 =====」は、このツールが入れた区切りなので、ページが増減して番号がずれても違いにしない
-    const KA = keysOf(0, A), KB = keysOf(1, B);
+    let KA = keysOf(0, A), KB = keysOf(1, B);
+    // 比較しない列を選んでいるときは、比較用の行からその列を抜く（表示はそのまま）
+    if (st.skipCols.size) { KA = dropCols(KA || A); KB = dropCols(KB || B); }
     for (let i = 0; i < A.length; i++) ia[i] = idOf(KA ? KA[i] : A[i]);
     for (let i = 0; i < B.length; i++) ib[i] = idOf(KB ? KB[i] : B[i]);
     st.keyed = [KA, KB];
@@ -750,7 +753,7 @@ const TV = (() => {
         if (/^===== /.test(t)) break;
         seen++;
         const cs = splitRow(t, tb.sep), n = cs.filter(x => x.trim()).length;
-        if (n >= bestN) { bestN = n; best = cs; }
+        if (n > bestN) { bestN = n; best = cs; }   // 同じ数なら先に出てきた行（見出しは本文より前にある）
       }
       return best;
     };
@@ -762,6 +765,61 @@ const TV = (() => {
     } else h = pick(0);
     st.hdrCache.set(key, h);
     return h;
+  }
+  /* ---------- 比較しない列（FR-R5-08・税理士 Q1） ----------
+     元帳の「累計残高」のように、1か所の変更で以降の全行が変わってしまう列がある。
+     その列を外すと、1行の削除が「削除」として素直に出る（5回目のレビューで税理士事務所が報告）。
+     表示は変えず、**比較のときだけ**その列を空にする。
+     選んだ列は今の組の間だけ覚える（文書が変わると列の意味も変わるため、保存はしない） */
+  const firstDataLine = side => {
+    const s = S[side]; if (!s) return 0;
+    for (let i = 0; i < s.lines.length; i++) if (s.lines[i].trim() && !/^===== /.test(s.lines[i])) return i;
+    return 0;
+  };
+  function colsOf(side) {
+    const s = S[side], tb = tableSide(side); if (!s || !tb) return null;
+    const hdr = headerFor(side, firstDataLine(side));
+    let n = 0;
+    for (const l of s.lines) { if (!l.trim() || /^===== /.test(l)) continue; const c = splitRow(l, tb.sep).length; if (c > n) n = c; }
+    return { n, hdr: hdr || [], sep: tb.sep };
+  }
+  function colsDialog() {
+    const info = colsOf(0) || colsOf(1);
+    if (!info || !info.n) return toast('表（Excel・CSV・TSV）を読み込むと、比較しない列を選べます');
+    const rows = Array.from({ length: info.n }, (_, i) =>
+      `<label class="setrow"><input type="checkbox" data-c="${i}"${st.skipCols.has(i) ? ' checked' : ''}>`
+      + `${i + 1}列目（${colLetter(i)}）${info.hdr[i] && info.hdr[i].trim() ? '　' + esc(info.hdr[i].trim()) : ''}</label>`).join('');
+    modal({
+      title: '比較しない列', wide: true,
+      html: '<div class="rep-intro">チェックした列は、比較の対象から外します（表示はそのままです）。'
+        + '累計残高のように、1か所の変更で以降の全行が変わってしまう列を外すと、本当の変更が見えます。</div>'
+        + `<div style="max-height:52vh;overflow:auto">${rows}</div>`,
+      buttons: [{ label: 'キャンセル', value: null },
+        { label: 'この列を外して比較', primary: true, value: m => [...$$('input[data-c]', m)].filter(e => e.checked).map(e => +e.dataset.c) }]
+    }).then(r => {
+      if (!r) return;
+      st.skipCols = new Set(r); syncCols(); compare();
+    });
+  }
+  function syncCols() {
+    const el = $('#oColsInfo'); if (!el) return;
+    const n = st.skipCols.size;
+    el.textContent = n ? `${n} 列を外しています` : '（なし）';
+    const b = $('#oColsBtn'); if (b) b.disabled = !(tableSide(0) || tableSide(1));
+    markOpts();
+  }
+  // 比較用の行から、選んだ列を取り除く（表示には影響しない）
+  function dropCols(arr) {
+    const tb = tableSide(0) || tableSide(1); if (!tb || !st.skipCols.size) return arr;
+    const joiner = tb.sep;
+    return arr.map(l => {
+      if (!l || /^===== /.test(l)) return l;
+      const c = splitRow(l, tb.sep);
+      if (c.length < 2) return l;
+      let hit = false;
+      for (const i of st.skipCols) if (i < c.length && c[i] !== '') { c[i] = ''; hit = true; }
+      return hit ? c.join(joiner) : l;
+    });
   }
   /* 変わった列の手がかり。返り値：'3列目「小麦」 B12: ○ → ●' のような文の配列 */
   function colClue(r) {
@@ -968,6 +1026,7 @@ const TV = (() => {
       for (const r of st.rows) { if (r.t === 'c') cl++; else if (r.t === 'd') dl++; else if (r.t === 'i') il++; }
       msg = `差分 <b>${st.cur >= 0 ? st.cur + 1 : '-'} / ${n}</b> 箇所<span>変更 ${fmtNum(cl)}行・左のみ ${fmtNum(dl)}行・右のみ ${fmtNum(il)}行</span>`;
       if (shifted()) msg += `<span title="行を足した・消したために、数式の参照の番号（=C5 → =C6 など）だけがずれている行です">（数式の番号ずれだけの ${fmtNum(shifted())} 行は、変更に数えていません）</span>`;
+      if (st.skipCols.size) msg += `<span title="［比較条件］の「比較しない列」で選んだ列です。表示はそのままで、比較のときだけ外しています">（${st.skipCols.size} 列を比較から外しています）</span>`;
       if (hfCount()) msg += `<span title="ページの端にあって毎ページ繰り返される行（版名・ページ番号・部署名など）です。行の対応付けからも外しているので、差分の箇所には数えません。［比較条件］の「ヘッダー・フッター」で戻せます">（ヘッダー・フッターの ${fmtNum(hfCount())} 行は、比較から外しています）</span>`;
       /* 外していないときでも、差分の多くがヘッダー・フッターなら知らせる（この機能は6人から要望されたもので、
          既定は「比較する」のままにしているため、気づかないと使われない） */
@@ -1131,7 +1190,7 @@ const TV = (() => {
     let cl = 0, dl = 0, il = 0; for (const r of st.rows) { if (r.t === 'c') cl++; else if (r.t === 'd') dl++; else if (r.t === 'i') il++; }
     const co = opts();
     const HFCOND = { auto: 'ヘッダー・フッターを自動で見つけて比較から外す', mm: `ヘッダー・フッターを上端 ${Settings.get('hfTop')}mm・下端 ${Settings.get('hfBottom')}mm で比較から外す` };
-    const cond = [co.ws === 'change' ? '空白の量を無視' : co.ws === 'all' ? '空白を無視' : '', co.ignoreCase ? '大小文字無視' : '', co.blank ? '空行無視' : '', co.zen ? '全角半角無視' : '', co.pos ? '行のずれを合わせない（同じ行番号どうし）' : '', HFCOND[co.hf] || '', co.fold ? '差分のみ表示' : ''].filter(Boolean).join('、') || 'なし（完全一致で比較）';
+    const cond = [co.ws === 'change' ? '空白の量を無視' : co.ws === 'all' ? '空白を無視' : '', co.ignoreCase ? '大小文字無視' : '', co.blank ? '空行無視' : '', co.zen ? '全角半角無視' : '', co.pos ? '行のずれを合わせない（同じ行番号どうし）' : '', HFCOND[co.hf] || '', st.skipCols.size ? `比較しない列 ${[...st.skipCols].sort((x, y) => x - y).map(i => `${i + 1}列目`).join('・')}` : '', co.fold ? '差分のみ表示' : ''].filter(Boolean).join('、') || 'なし（完全一致で比較）';
     const [h0, h1] = o.files ? await Promise.all([Report.sha256(S[0].bytes), Report.sha256(S[1].bytes)]) : ['', ''];
     // 画面の状態表示に出していることのうち、受け取った人が知らないと読み違えるもの
     const extra = [];
@@ -1222,7 +1281,8 @@ ${uni ? `<table class="files"><tr><th>左</th><td>${info(S[0], h0)}</td></tr><tr
     measureChar(); applyLayout(); if (st.dirty) compare(); else { sizeSpacers(); render(); }
     renderNotes();
   }
-  function invalidate() { st.dirty = true; if (App.tab === 'text') compare(); }
+  function invalidate() {
+    st.skipCols.clear(); st.hdrCache = new Map(); queueMicrotask(syncCols); st.dirty = true; if (App.tab === 'text') compare(); }
 
   /* ---- toolbar ---- */
   $('#tFirst').onclick = () => go(0);
@@ -1234,7 +1294,7 @@ ${uni ? `<table class="files"><tr><th>左</th><td>${info(S[0], h0)}</td></tr><tr
   $('#tPatch').onclick = exportPatch; $('#tReport').onclick = exportReport;
   // 比較条件のうち、既定から変えている数をボタンに出す（たたんでいても条件が効いていることが分かるように）
   function markOpts() {
-    const n = ($('#oWs').value !== 'none') + $('#oCase').checked + $('#oBlank').checked + $('#oZen').checked + $('#oPos').checked + (Settings.get('hfSkip') !== 'off');
+    const n = ($('#oWs').value !== 'none') + $('#oCase').checked + $('#oBlank').checked + $('#oZen').checked + $('#oPos').checked + (Settings.get('hfSkip') !== 'off') + (st.skipCols.size ? 1 : 0);
     $('#oBadge').hidden = !n; $('#oBadge').textContent = n;
     $('#oBadge').setAttribute('aria-label', `既定から変えている比較条件が ${n} 件あります`);
     /* 「空行を無視」は行をずらして合わせる条件なので、「行のずれを合わせない」とは両立しない。
@@ -1253,13 +1313,14 @@ ${uni ? `<table class="files"><tr><th>左</th><td>${info(S[0], h0)}</td></tr><tr
     const ovh = $('#ovHf'); if (ovh) ovh.value = m;
     markOpts();
   }
+  $('#oColsBtn').addEventListener('click', colsDialog);
   $('#oHf').addEventListener('change', () => Settings.set('hfSkip', $('#oHf').value));
   for (const id of ['#oHfTop', '#oHfBottom']) $(id).addEventListener('change', () => {
     Settings.set('hfTop', Math.max(0, Math.min(100, +$('#oHfTop').value || 0)));
     Settings.set('hfBottom', Math.max(0, Math.min(100, +$('#oHfBottom').value || 0)));
   });
   Settings.on(k => { if (k === 'hfSkip' || k === 'hfTop' || k === 'hfBottom') { syncHf(); invalidate(); if (App.tab === 'text') compare(true); } });
-  queueMicrotask(syncHf);
+  queueMicrotask(() => { syncHf(); syncCols(); });
   // 前回の比較条件を戻してから数を出す（逆の順だと、起動した直後は条件が効いているのにバッジが出ず、差分を見落とす）
   loadOpts(); markOpts();
   $('#oFold').addEventListener('change', () => {
