@@ -58,6 +58,8 @@ const Diff = (() => {
   }
 
   /* full sequence diff with prefix/suffix trimming and patience splitting */
+  // Myers を先に試す上限（左右の行数の合計）と、その手間の上限
+  const MYERS_MAX = 60000, MYERS_WORK = 4e6;
   function seq(a, b) {
     const ops = [];
     const push = (c, n) => { for (let i = 0; i < n; i++) ops.push(c); };
@@ -70,7 +72,18 @@ const Diff = (() => {
       else if (y0 === y1) push('d', x1 - x0);
       else {
         let done = false;
-        if ((x1 - x0) + (y1 - y0) > 1500 && depth < 200) {
+        const n2 = (x1 - x0) + (y1 - y0);
+        /* まず Myers（最小の差分）を試す。手間がかかりすぎたときだけ、目印（どちらにも1回だけ
+           出てくる行）で分割する。
+           v1.5.16 までは合計 1,500 行を超えると必ず目印で分割していたため、条例の新旧対照表で
+           ページのフッター（…法制課 6 / 10）だけが目印になり、ページの区切りが動いて隣のページへ
+           流れた 37 行が境界の内側に閉じ込められ、同じ本文が「左のみ 261 行・右のみ 267 行」として
+           二重に出ていた（5回目のレビューで R12 が報告。Myers なら 3 行の挿入・削除で済む）。
+           MYERS_WORK：手間の上限。超えたら目印での分割に回す（50万行の CSV などを待たせないため）。
+           切り出し（slice）は必要になってからにする：50万行の区間をいちいち複写すると、
+           目印で分割する側に回す場合でも1秒ほど余計にかかる */
+        let r = n2 <= MYERS_MAX ? myers(a.slice(x0, x1), b.slice(y0, y1), 2500, n2 > 1500 ? MYERS_WORK : Infinity) : null;
+        if (!r && depth < 200) {
           const an = anchors(a, x0, x1, b, y0, y1);
           if (an.length) {
             let pa = x0, pb = y0;
@@ -80,8 +93,7 @@ const Diff = (() => {
           }
         }
         if (!done) {
-          const sa = a.slice(x0, x1), sb = b.slice(y0, y1);
-          const r = myers(sa, sb, 2500);
+          if (!r) r = myers(a.slice(x0, x1), b.slice(y0, y1), 2500);
           if (r) for (const o of r) ops.push(o);
           else { push('d', x1 - x0); push('i', y1 - y0); }
         }

@@ -41,8 +41,9 @@ async def main():
         await t.load(os.path.join(OUT, 'big30k_a.txt'), os.path.join(OUT, 'big30k_b.txt'))
         ms = await t.js("(()=>{Settings.set('wrap',true); TV.compare(); const t0=performance.now(); TV.go(0); return performance.now()-t0;})()")
         cur = await t.js("document.querySelectorAll('#wrapView .row.cur').length")
-        # v1.5.15 から、大きすぎるまとまりは 200 行ずつに区切る（R04 B6）。1つ目のまとまりの印は 200 行 × 左右
-        check('大きな差分の選択が速い', ms < 1500 and cur == 400, f'{ms:.0f}ms / 印 {cur} 行')
+        # v1.5.15 から、大きすぎるまとまりは区切る（R04 B6）。v1.5.17 で 200 行 → 50 行
+        # （5回目のレビューで R08・R11・R17 が「200行では中の1行に辿り着けない」と報告）。印は 50 行 × 左右
+        check('大きな差分の選択が速い', ms < 1500 and cur == 100, f'{ms:.0f}ms / 印 {cur} 行')
         await t.js("Settings.set('wrap',false)")
 
         await t.js("S[0]=null; S[1]=null; App.updateSlot(0); App.updateSlot(1)")

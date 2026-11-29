@@ -1254,7 +1254,16 @@ const OV = (() => {
   $('#ovMatch').onchange = async () => {
     Settings.set('pageMatch', $('#ovMatch').checked);
     $('#ovScanRes').innerHTML = '';
-    if ($('#ovMatch').checked) await ensureMatch(); else { $('#ovMatchInfo').innerHTML = ''; if (st.l < 0 || st.r < 0) { st.l = Math.max(0, st.l); st.r = Math.max(0, st.r); } }
+    if ($('#ovMatch').checked) await ensureMatch();
+    else {
+      $('#ovMatchInfo').innerHTML = '';
+      /* 「自動で対応付ける」を外したら、同じページ番号どうしに戻す。
+         v1.5.16 までは、片側だけのページ（-1）を 0 に直すだけだったため、
+         外したあとも「左10ページ目・右1ページ目」のような食い違った組のまま重ねていた
+         （5回目のレビューで R12 が報告） */
+      st.l = Math.max(0, st.l); st.r = Math.max(0, st.r);
+      if ($('#ovLink').checked) st.r = st.l;
+    }
     update();
   };
   $('#ovOpacity').oninput = () => { if (st.mode === 'overlay') update(); };

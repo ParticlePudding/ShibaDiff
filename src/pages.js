@@ -7,16 +7,27 @@ const Pages = (() => {
 
   function fromText(lines, title) {
     const ctx = measure(), maxW = PW - M * 2 - 6;
+    /* 1文字ずつの幅を覚えておき、足し算で折り返し位置を決める。
+       v1.5.16 までは 1 文字足すごとに measureText(cur + ch) を呼んでいたため、
+       1行120桁の固定長データ3万行で measureText が約360万回になり、
+       ［ページ・注釈］タブを押すと約41秒、進み具合も出ないまま固まっていた
+       （5回目のレビューで R07 が報告）。
+       この表示に使うのは等幅フォント（BIZ UDGothic・MS Gothic・monospace）なので、
+       文字を詰めたり広げたりしない＝1文字ずつの幅の合計が、まとめて測った幅と同じになる */
+    const wCache = new Map();
+    const cw = ch => { let w = wCache.get(ch); if (w === undefined) { w = ctx.measureText(ch).width; wCache.set(ch, w); } return w; };
     const vis = []; // [lineNo|null, text]
     lines.forEach((ln, i) => {
       const t = ln.replace(/\t/g, '    ');
       if (!t) { vis.push([i + 1, '']); return; }
-      if (t.length < 40 || ctx.measureText(t).width <= maxW) { vis.push([i + 1, t]); return; }
-      let cur = '', first = true;
+      if (t.length < 40) { vis.push([i + 1, t]); return; }
+      let cur = '', w = 0, first = true, wrapped = false;
       for (const ch of t) {
-        if (ctx.measureText(cur + ch).width > maxW && cur) { vis.push([first ? i + 1 : null, cur]); cur = ''; first = false; }
-        cur += ch;
+        const cwv = cw(ch);
+        if (w + cwv > maxW && cur) { vis.push([first ? i + 1 : null, cur]); cur = ''; w = 0; first = false; wrapped = true; }
+        cur += ch; w += cwv;
       }
+      if (!wrapped) { vis.push([i + 1, t]); return; }   // 折り返さなかった行は、そのまま1行として入れる
       vis.push([first ? i + 1 : null, cur]);
     });
     const per = Math.floor((PH - M * 2) / LH);

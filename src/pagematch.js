@@ -177,12 +177,21 @@ const PageMatch = (() => {
   function describe(pairs) {
     if (!pairs) return '';
     const add = pairs.filter(p => p.l < 0).map(p => p.r + 1), del = pairs.filter(p => p.r < 0).map(p => p.l + 1);
-    const fmt = a => a.length > 6 ? a.slice(0, 6).join('・') + ` ほか ${a.length - 6}` : a.join('・');
+    /* 「右で追加されたページ：9」は「9 ページ分が追加された」と読めてしまい、10ページどうしの
+       文書で「右で9ページ追加・左で10ページ削除」と誤判定されたと報告された（5回目のレビューで R12）。
+       ページ番号だと分かるように「9 ページ目」と書き、何枚なのかも添える */
+    const fmt = a => (a.length > 6 ? a.slice(0, 6).join('・') + ` ほか ${a.length - 6}` : a.join('・'))
+      + ` ページ目${a.length > 1 ? `（${a.length} ページ）` : ''}`;
     // 調べていないときは「ありません」とは言わない（スキャンでページ数が同じなら、同じページ番号どうしを組にしているだけ）
     if (skipped()) return [0, 1].some(i => App.visualOnly(S[i])) ? 'ページ数が同じスキャンのため、同じページ番号どうしを組にしています（ページの入れ替え・差し替えは調べていません）' : 'ページ数が同じため、同じページ番号どうしを組にしています';
     if (st.big) return 'ページ数が多すぎるため、ページの対応は調べず、同じページ番号どうしを組にしています';
     if (!add.length && !del.length) return 'ページの挿入・削除はありません' + (st.visual ? '（見た目で確認）' : '');
-    return [add.length ? `右で追加されたページ：${fmt(add)}` : '', del.length ? `右で削除されたページ（左のページ番号）：${fmt(del)}` : ''].filter(Boolean).join('<br>');
+    const msg = [add.length ? `右だけにあるページ：右の ${fmt(add)}` : '', del.length ? `左だけにあるページ：左の ${fmt(del)}` : ''].filter(Boolean).join('<br>');
+    /* 左右に同じ数だけ「片側だけのページ」が出るときは、ページが足された・消されたのではなく、
+       ページの区切りが動いて本文が隣のページへ流れただけのことがある（条例の新旧対照表など）。
+       そのときページ表示では中身の違いが見えないので、テキスト比較へ案内する（5回目のレビューで R12 が報告） */
+    return msg + (add.length && del.length
+      ? '<br><span class="muted">ページの区切りが動いて、本文が隣のページへ流れただけのこともあります。中身の違いは［テキスト］で確かめてください</span>' : '');
   }
   return { compute, invalidate, ready, skipped, other, describe, enabled, _align: align };
 })();
