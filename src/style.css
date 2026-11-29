@@ -617,3 +617,15 @@ html,body{overscroll-behavior-x:contain}
   .ov-wrap .pm-list{display:flex;flex-direction:row;overflow-x:auto;overflow-y:hidden;padding:4px 6px}
   .ov-wrap .pm-cell{flex:none;margin:0 6px 0 0}
 }
+
+/* 重ね合わせが使えないときの［テキスト比較へ］。親（.pv-empty）の明るい文字色をそのまま継いでいたため、
+   白いボタンに白い文字（コントラスト比 1.07:1）になっていた（5回目のレビューで5人が報告） */
+#ovGoText{color:#1f2937;background:#fff;border:1px solid #9aa4b2;padding:5px 12px;font-weight:600}
+#ovGoText:hover{background:#eef2f7}
+/* 文字コードの札は、次の文字に重ならないように小さく、上に逃がす（5回目のレビューで R12 が報告） */
+.wzw::after,.cpc::after{font-size:.6em;vertical-align:.55em;margin:0 2px 0 1px;line-height:1}
+
+/* 押せない操作（重ね合わせの対象外の組）。理由は画面の本文とツールバーの説明に出す */
+.ov-ctl .off,.ov-side .off{opacity:.45}
+.toolbtn.off{opacity:.5}
+button:disabled,select:disabled,input:disabled{cursor:not-allowed}

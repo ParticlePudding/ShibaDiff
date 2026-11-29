@@ -222,12 +222,20 @@ const PV = (() => {
   /* ---------- 変更箇所の表示（重ね合わせの結果）とコメント ---------- */
   st.showChg = !!store.get('pvChanges', true);
   const chgBtn = $('#pvChanges');
-  const syncChgBtn = () => { chgBtn.classList.toggle('on', st.showChg); chgBtn.setAttribute('aria-pressed', st.showChg); };
+  /* 使えない組（PDF・画像どうしでない）では、押された状態にしない。
+     v1.5.16 までは、枠が1つも出ないのに青く点灯したままで、何度押してもオフに戻らなかった
+     （5回目のレビューで5人が報告） */
+  const syncChgBtn = () => {
+    const on = st.showChg && OV.usable();
+    chgBtn.classList.toggle('on', on); chgBtn.setAttribute('aria-pressed', on);
+    chgBtn.classList.toggle('off', !OV.usable());
+  };
   /* 「取り出した文字を A4 に組み直した表示」であることを画面に出す（レポートと読み込み時の通知だけでは伝わらない）。
      変更箇所の枠は画素の比較（重ね合わせ）から作るので、PDF・画像どうしでないと出せない。
      「重ね合わせは PDF・画像だけ」というユーザーの決定（2026-11-28）に合わせた */
   const KINDNAME = { docx: 'Word', xlsx: 'Excel', pptx: 'PowerPoint', text: 'テキスト', binary: 'バイナリ' };
   function syncReflow() {
+    syncChgBtn();
     const el = $('#pvReflow'); if (!el) return;
     const bad = [0, 1].filter(i => S[i] && !['pdf', 'image'].includes(S[i].kind));
     if (!bad.length) { el.hidden = true; el.textContent = ''; return; }
@@ -247,7 +255,7 @@ const PV = (() => {
     chgBtn.title = on ? '変更箇所を調べています…（重いときは、このボタンでオフにできます）' : CHG_TITLE;
   }
   chgBtn.onclick = () => {
-    if (!OV.usable()) return toast('変更箇所の枠は、左右とも PDF または画像のときだけ出せます（Word・Excel・テキストは、取り出した文字を組み直した表示になり、画素では比べられません）', false, 8000);
+    if (!OV.usable()) { syncChgBtn(); return toast('変更箇所の枠は、左右とも PDF または画像のときだけ出せます（Word・Excel・テキストは、取り出した文字を組み直した表示になり、画素では比べられません）', false, 8000); }
     st.showChg = !st.showChg; store.set('pvChanges', st.showChg); syncChgBtn(); redrawChanges();
   };
   const pagePairs = () => {

@@ -653,6 +653,11 @@ const OV = (() => {
       + '画面を画像として保存してから読み込んでください</span>'
       + '<br><button id="ovGoText" style="margin-top:10px">テキスト比較へ</button></div>';
   };
+  /* 対象外のときは、どの入口でも同じ言葉で断る。v1.5.16 までは入口ごとに言うことが違い、
+     ［自動位置合わせ］は「左右に文書を読み込んでください」（読み込んでいるのに）、
+     ［レポート］は断らずに出力まで通っていた（5回目のレビューで R06・R07 が報告） */
+  const NOT_OV_MSG = '重ね合わせで比べられるのは、左右とも PDF または画像のときだけです（Word・Excel・テキストは、取り出した文字を組み直した表示になり、画素では比べられません）';
+  const refuseOv = () => { toast(NOT_OV_MSG, false, 8000); return true; };
   const showNotOv = () => {
     view.innerHTML = NOT_OV();
     const b = $('#ovGoText'); if (b) b.onclick = () => App.setTab('text');
@@ -661,7 +666,8 @@ const OV = (() => {
     st.dirty = false; stopBlink();
     const gen = ++st.gen;
     if (hasBinary()) { dropSlots(); st.cur = null; view.innerHTML = BINARY; $('#ovStats').textContent = '—'; $('#ovMatchInfo') && ($('#ovMatchInfo').textContent = ''); return; }
-    if (S[0] && S[1] && !ovUsable()) { dropSlots(); st.cur = null; showNotOv(); $('#ovStats').textContent = '—'; $('#ovMatchInfo') && ($('#ovMatchInfo').textContent = ''); return; }
+    syncPanelEnabled();
+    if (S[0] && S[1] && !ovUsable()) { dropSlots(); st.cur = null; showNotOv(); $('#ovStats').textContent = '—'; mapOn && showMap(false); return; }
     const pl = await pages(0).catch(() => null), pr = await pages(1).catch(() => null);
     if (gen !== st.gen) return;
     selectPages(pl, pr);
@@ -987,7 +993,7 @@ const OV = (() => {
   async function scan() {
     if (st.scanning) { st.scanning = false; return; }
     if (hasBinary()) return toast('バイナリとして読み込んだファイルは、重ね合わせでは比べられません');
-    if (!ovUsable()) return toast('重ね合わせで比べられるのは、左右とも PDF または画像のときだけです（Word・Excel・テキストは、取り出した文字を組み直した表示になり、元の見た目とは違うため）');
+    if (!ovUsable()) return refuseOv();
     const pl = await pages(0).catch(() => null), pr = await pages(1).catch(() => null);
     if (!pl || !pr) return toast('左右に文書を読み込んでください');
     const res = $('#ovScanRes'), btn = $('#ovScan');
@@ -1040,6 +1046,7 @@ const OV = (() => {
     });
   }
   async function exportReport() {
+    if (!ovUsable()) return refuseOv();
     const pl = await pages(0).catch(() => null), pr = await pages(1).catch(() => null);
     if (!pl || !pr) return toast('左右に文書を読み込んでください');
     const o = await Report.options('overlay', '重ね合わせ比較のレポート',
@@ -1124,6 +1131,21 @@ const OV = (() => {
     showPanelFor(m);
     update();
   }
+  /* 対象外の組（PDF・画像どうしでない）では、右のパネルの操作を押せなくする。
+     v1.5.16 までは「比べられません」と言いながら感度・許容・位置合わせ・一括チェックがそのまま効き、
+     「ページ数が同じため、同じページ番号どうしを組にしています」とも出て食い違っていた（5回目のレビューで6人が報告） */
+  const PANEL_CTL = '#ovThr,#ovTolPx,#ovRes,#ovBoxes,#ovColor,#ovFaint,#ovSideHl,#ovOpacity,#ovSwipe,#ovTint,'
+    + '#ovColL,#ovColR,#ovBlinkMs,#ovBlinkManual,#ovBlinkToggle,#ovDx,#ovDy,#ovRot,#ovAuto,#ovReset,#ovScan,'
+    + '#ovRegPrev,#ovRegNext,#ovMatch,#ovRematch,#ovReport';
+  function syncPanelEnabled() {
+    const ok = ovUsable();
+    $$(PANEL_CTL).forEach(e => {
+      e.disabled = !ok;
+      const lb = e.closest('label,div.thr-row,div.ov-colors');
+      if (lb) lb.classList.toggle('off', !ok);
+    });
+    const mi = $('#ovMatchInfo'); if (mi && !ok) mi.innerHTML = '';
+  }
   // 連動中で対応付けを計算している途中なら、終わるのを待つ（待たずに送ると、挿入・削除されたページを飛ばせず組がずれる）
   const needMatch = () => $('#ovLink').checked && S[0] && S[1] && PageMatch.enabled() && !PageMatch.ready();
   let waiting = null;
@@ -1173,7 +1195,7 @@ const OV = (() => {
     if (mapOn) pmap.build(); else pmap.clear();
   }
   function showMap(on) { mapOn = !!on; store.set('ovMap', mapOn); syncMap(); }
-  mapBtn.onclick = () => showMap(!mapOn);
+  mapBtn.onclick = () => { if (!mapOn && !ovUsable()) return refuseOv(); showMap(!mapOn); };
   const mapCur = () => { if (mapOn) { const ps = allPairs(); pmap.setCurrent(ps.length ? pairIndex(ps) : -1); } };
 
   $$('#ovModes button').forEach(b => b.onclick = () => setMode(b.dataset.mode));
@@ -1214,7 +1236,7 @@ const OV = (() => {
   for (const id of ['#ovTint', '#ovColL', '#ovColR']) $(id).addEventListener('change', () => { if (st.mode === 'overlay' || st.mode === 'swipe') update(); });
   $('#ovBlinkMs').oninput = () => { $('#ovBlinkVal').textContent = (+$('#ovBlinkMs').value / 1000).toFixed(2); startBlink(); };
   $('#ovBlinkManual').onchange = () => { startBlink(); if (st.mode === 'blink') $('#ovStats').innerHTML = $('#ovBlinkManual').checked ? '画像をクリック（または Space）で左右を切り替えます' : '左右を交互に表示しています（変わった部分がちらつきます）。画像のクリックでも切り替えられます'; };
-  $('#ovBlinkToggle').onclick = () => { if (st.blinkFrame) st.blinkFrame(); };
+  $('#ovBlinkToggle').onclick = () => { if (!ovUsable()) return refuseOv(); if (st.blinkFrame) st.blinkFrame(); };
   // OS の「動きを減らす」設定のときは、点滅を自動で始めない（手動の切り替えを初期値にする。チェックを外せば自動にできる）
   if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) $('#ovBlinkManual').checked = true;
   $('#ovFaint').onchange = () => update();
@@ -1233,6 +1255,7 @@ const OV = (() => {
   $('#ovDx').onchange = setOff; $('#ovDy').onchange = setOff; $('#ovRot').onchange = setOff;
   $('#ovReset').onclick = () => { $('#ovDx').value = 0; $('#ovDy').value = 0; $('#ovRot').value = 0; setOff(); };
   $('#ovAuto').onclick = async () => {
+    if (!ovUsable()) return refuseOv();
     if (!st.cl || !st.cr) return toast('左右に文書を読み込んでください');
     const [dx, dy, ang] = await withBusy('位置を合わせています…', async () => autoAlign(st.cl, st.cr));
     $('#ovDx').value = dx; $('#ovDy').value = dy; $('#ovRot').value = ang; setOff();

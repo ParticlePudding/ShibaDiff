@@ -258,19 +258,24 @@ const TV = (() => {
   const WS = { '\t': '<span class="wsc wtab">\t</span>', ' ': '<span class="wsc wsp"> </span>', '\u3000': '<span class="wsc wzsp">\u3000</span>' };
   const zwHtml = c => `<span class="wzw" data-cp="${cpOf(c)}" title="見えない文字（${cpOf(c)}）">${esc(c)}</span>`;
   const lkHtml = c => `<span class="cpc" data-cp="${cpOf(c)}" title="見分けのつかない文字（${cpOf(c)}）">${esc(c)}</span>`;
-  /* zw が true（変わった文字の中）のときは、見えない文字と見分けのつかない文字に文字コードを添える。
-     空白の記号表示がオンなら、変わっていない所の空白にも記号を出す */
-  function txt(str, zw = false) {
+  /* zw が true（変わった文字の中）のときは、見えない文字（幅のない文字）に印と文字コードを添える。
+     lk が true のときは、見分けのつかない文字（ハイフンの仲間・長音符・µ と μ など）にも文字コードを添える。
+
+     lk を「左右が見た目で同じになるとき」だけに限るのが大事。v1.5.16 までは変わった文字の中なら常に添えていたため、
+     ふつうの半角ハイフン（U+002D）やカタカナの長音符（U+30FC）にまで札が付き、
+     「OLT-[U+002D]017」「00:06:11,060 [U+002D][U+002D]> …」「-[U+002D]4,200,000」のように本文が読めなくなっていた
+     （5回目のレビューで4人が報告）。見れば違いが分かる変更に、文字コードは要らない */
+  function txt(str, zw = false, lk = false) {
     const ws = Settings.get('showWs');
     if (!ws && !zw) return esc(str);
     /* 1文字ずつ見るのは、長い行では重い（1行100万文字の折り返しで約31秒固まった。4回目のレビューで R20 が報告）。
        見せたい文字が1つもない行は、まとめて組み立てる */
-    if (!ZW_RE.test(str) && (!zw || !LOOKALIKE_RE.test(str)) && !(ws ? /[\t \u3000]/ : /\s/).test(str)) return esc(str);
+    if (!ZW_RE.test(str) && (!lk || !LOOKALIKE_RE.test(str)) && !(ws ? /[\t \u3000]/ : (lk ? /\s/ : /(?!)/)).test(str)) return esc(str);
     let out = '';
     for (const c of String(str)) {
       if (ws && WS[c]) out += WS[c];
       else if (ZW_RE.test(c)) out += zwHtml(c);
-      else if (zw && (LOOKALIKE_RE.test(c) || /\s/.test(c))) out += WS[c] || lkHtml(c);
+      else if (lk && (LOOKALIKE_RE.test(c) || /\s/.test(c))) out += WS[c] || lkHtml(c);
       else out += esc(c);
     }
     return out;
@@ -303,9 +308,11 @@ const TV = (() => {
     // 読み上げには、記号ではなく意味を伝える（R17 が「計10プラス1スラッシュプラス11.1パーセント名」と読まれると報告）
     if (side === 1 && Settings.get('numDelta') && S[0].kind !== 'binary' && S[1].kind !== 'binary') for (const d of Diff.numberDeltas(cd)) add(d.at, `<span class="dnum" role="img" aria-label="変更前との差 ${esc(d.text.replace('−', 'マイナス').replace('+', 'プラス').replace(' / ', '、'))}">Δ${esc(d.text)}</span>`);
     let out = '', buf = '', m = 0;
+    // 左右が見た目で同じになる行（空白・見えない文字・見分けのつかない文字だけの違い）でだけ、文字コードを添える
+    const lk = looksSame(L(0)[r.a] || '', L(1)[r.b] || '');
     // 変わった文字は、del（左：変更前）・ins（右：変更後）の要素にする（色と線だけでなく、読み上げにも「削除」「挿入」と伝わる）
     const tag = side ? 'ins' : 'del';
-    const flush = () => { if (buf) out += m ? `<${tag} class="cd">${txt(buf, true)}</${tag}>` : txt(buf); buf = ''; };
+    const flush = () => { if (buf) out += m ? `<${tag} class="cd">${txt(buf, true, lk)}</${tag}>` : txt(buf); buf = ''; };
     for (let k = 0; k <= n; k++) {
       if (ins.has(k)) { flush(); out += ins.get(k); }
       if (k === n) break;
