@@ -240,6 +240,8 @@ const OV = (() => {
        1画素未満ずれて、縁のアンチエイリアスだけが変わる。実測では
        本物の変更＝最大 246〜255・平均 133〜155、偽陽性＝最大 64・8画素だけ、とはっきり分かれた */
     const gmax = new Uint8Array(gw * gh), gcol = new Uint8Array(gw * gh);
+    // ます目ごとの「左だけ（赤）」「右だけ（青）」の数。文字が1画素未満ずれた所は赤と青が交互に出る
+    const gred = new Uint16Array(gw * gh), gblu = new Uint16Array(gw * gh);
     let changed = 0, ink = 0;
     /* 検査範囲：ヘッダー・フッターの帯（上端・下端）は比べない。
        「版名とページ番号ばかりが差分に出る」という要望（のべ6人）への対応で、
@@ -255,8 +257,8 @@ const OV = (() => {
         const unc = inBand || (covered !== null && !covered[j]);
         if (!unc && (ga < 200 || gb < 200)) ink++;
         if (unc) { const m = Math.min(ga, gb), v = 255 - ((255 - m) * 0.32 | 0); d[k] = d[k + 1] = d[k + 2] = v; }
-        else if (scan ? (ga < STRONG && bMin[j] >= WEAK) : (ga + (bMin[j] < INK ? thr2 : thr) < bMin[j])) { d[k] = 229; d[k + 1] = 50; d[k + 2] = 45; mask[j] = 1; changed++; const gi = gy + (x / CELL | 0); grid[gi]++; const dv = Math.min(255, bMin[j] - ga) | 0; if (dv > gmax[gi]) gmax[gi] = dv; }
-        else if (scan ? (gb < STRONG && aMin[j] >= WEAK) : (gb + (aMin[j] < INK ? thr2 : thr) < aMin[j])) { d[k] = 26; d[k + 1] = 115; d[k + 2] = 232; mask[j] = 2; changed++; const gi = gy + (x / CELL | 0); grid[gi]++; const dv = Math.min(255, aMin[j] - gb) | 0; if (dv > gmax[gi]) gmax[gi] = dv; }
+        else if (scan ? (ga < STRONG && bMin[j] >= WEAK) : (ga + (bMin[j] < INK ? thr2 : thr) < bMin[j])) { d[k] = 229; d[k + 1] = 50; d[k + 2] = 45; mask[j] = 1; changed++; const gi = gy + (x / CELL | 0); grid[gi]++; gred[gi]++; const dv = Math.min(255, bMin[j] - ga) | 0; if (dv > gmax[gi]) gmax[gi] = dv; }
+        else if (scan ? (gb < STRONG && aMin[j] >= WEAK) : (gb + (aMin[j] < INK ? thr2 : thr) < aMin[j])) { d[k] = 26; d[k + 1] = 115; d[k + 2] = 232; mask[j] = 2; changed++; const gi = gy + (x / CELL | 0); grid[gi]++; gblu[gi]++; const dv = Math.min(255, aMin[j] - gb) | 0; if (dv > gmax[gi]) gmax[gi] = dv; }
         else if (cm && cm[j]) { d[k] = 156; d[k + 1] = 54; d[k + 2] = 181; mask[j] = 3; changed++; const gi = gy + (x / CELL | 0); grid[gi]++; gcol[gi] = 1; }
         else { const m = Math.min(ga, gb), v = faint ? 255 - ((255 - m) * 0.32 | 0) : m; d[k] = d[k + 1] = d[k + 2] = v; }
         d[k + 3] = 255;
@@ -278,11 +280,12 @@ const OV = (() => {
     const seen = new Uint8Array(gw * gh), regions = [];
     for (let i = 0; i < mark.length; i++) {
       if (!mark[i] || seen[i]) continue;
-      let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1, cnt = 0, peak = 0, hasCol = false; const q = [i]; seen[i] = 1;
+      let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1, cnt = 0, peak = 0, hasCol = false, nRed = 0, nBlu = 0; const q = [i]; seen[i] = 1;
       while (q.length) {
         const c = q.pop(), cx = c % gw, cy = (c / gw) | 0; cnt += grid[c];
         if (gmax[c] > peak) peak = gmax[c];
         if (gcol[c]) hasCol = true;
+        nRed += gred[c]; nBlu += gblu[c];
         x0 = Math.min(x0, cx); y0 = Math.min(y0, cy); x1 = Math.max(x1, cx); y1 = Math.max(y1, cy);
         for (let yy = cy - 2; yy <= cy + 2; yy++) for (let xx = cx - 2; xx <= cx + 2; xx++) {
           if (xx < 0 || yy < 0 || xx >= gw || yy >= gh) continue;
@@ -290,12 +293,19 @@ const OV = (() => {
         }
       }
       if (cnt < regMin) continue;
-      /* 差の大きさで、本物の変更とアンチエイリアスだけの違いを分ける。
-         インクが増えた・消えたのなら、どこかに「白と黒」に近い差が必ず出る（実測 246〜255）。
-         文字が1画素未満ずれただけなら、縁の濃さがわずかに変わるだけ（実測 64）。
-         紙の取り込みは、薄い鉛筆や色の薄い紙で本物の差も小さくなるので、この条件は付けない
-         （2段階のしきい値で別に守っている）。色だけの違いは明るさが変わらないことがあるので除く */
-      if (!scan && !hasCol && peak < PEAK_MIN) continue;
+      /* 変わっていない文字に枠が付く偽陽性（アンチエイリアスだけの違い）を落とす。
+         次の2つがそろったときだけ捨てる：
+         (1) 「左だけ」と「右だけ」が両方かなりある ― 文字が1画素未満ずれると、
+             字の片側の縁が薄くなり反対側が濃くなるので、赤と青が交互に出る。
+             一方、文字を濃くした・ボタンの地色を変えた、のような**一様な濃さの変化**は
+             どちらか一方向にしか出ない（これを落とすと見落としになる）
+         (2) 明るさの差のいちばん大きい値が小さい ― インクが増えた・消えたのなら、
+             どこかに「白と黒」に近い差が必ず出る（実測 246〜255）。ずれただけなら縁の
+             濃さがわずかに変わるだけ（実測 64）
+         紙の取り込みは、薄い鉛筆や色の付いた紙で本物の差も小さくなるので、この条件は付けない
+         （2段階のしきい値で別に守っている）。色だけの違いを含む枠も対象外 */
+      const twoWay = Math.min(nRed, nBlu) * 3 >= Math.max(nRed, nBlu);
+      if (!scan && !hasCol && twoWay && peak < PEAK_MIN) continue;
       regions.push({ x: x0 * CELL - 6, y: y0 * CELL - 6, w: (x1 - x0 + 1) * CELL + 12, h: (y1 - y0 + 1) * CELL + 12 });
     }
     /* 上から下、同じ高さの帯の中では左から右に並べる。
