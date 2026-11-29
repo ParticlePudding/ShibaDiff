@@ -557,12 +557,15 @@ button:has(>.ic),summary:has(>.ic){display:inline-flex;align-items:center;justif
    ˅＝23×33px、ツールバー 25〜26px と小さすぎた。4回目のレビューで R18 が報告）。
    pointer:coarse は、指やペンで操作している画面にだけ当たる（マウスの画面は今までのまま） */
 @media (pointer:coarse){
-  header button,#hdrFiles .hf,.bar button,.bar select,.bar label,.slot .x,.pop button,.pop label{min-height:40px}
-  header button,.bar button{min-width:40px;padding-left:10px;padding-right:10px}
+  /* ツールバーの実際のクラスは .toolbar（4回目は .bar と書いていて、この指定がまったく効いていなかった。
+     5回目のレビューで R18 が「ツールバーのボタンは高さ 26px のまま」と実測して報告） */
+  header button,#hdrFiles .hf,.toolbar button,.toolbar select,.toolbar label,.slot .x,.pop button,.pop label,
+  .ov-side button,.ov-side select,.ov-side label,.nt-panel button{min-height:40px}
+  header button,.toolbar button{min-width:40px;padding-left:10px;padding-right:10px}
+  .toolbar .toolbtn,.toolbar .grp button{min-height:40px}
   .slot .x{min-width:40px;font-size:18px}
-  .bar select{font-size:14px}
+  .toolbar select,.ov-side select{font-size:14px}
   .nt-st button{min-height:40px;min-width:48px}
-  .pv-tool button,.ov-tool button{min-height:40px;min-width:40px}
 }
 /* 横に大きくなぞったときに、ブラウザの「戻る」が働いて読み込んだファイルが消えるのを防ぐ（R18 が報告） */
 html,body{overscroll-behavior-x:contain}

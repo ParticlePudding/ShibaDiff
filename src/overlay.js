@@ -2,7 +2,7 @@
 const OV = (() => {
   const view = $('#ovView');
   const st = {
-    mode: 'diff', l: 0, r: 0, dx: 0, dy: 0, ang: 0, resF: 1, zoom: 'fit', regions: [], regIdx: -1, cache: new Map(), alignMsg: new Map(),
+    mode: 'diff', l: 0, r: 0, dx: 0, dy: 0, ang: 0, resF: 1, zoom: 'fit', regions: [], regIdx: -1, cache: new Map(), alignMsg: new Map(), notPaper: false,
     blink: 0, blinkOn: false, hand: false, dirty: true, out: null, base: null, cl: null, cr: null, scanning: false, gen: 0,
     align: new Map() // ページの組み合わせごとの位置合わせ量 "l:r" -> [dx, dy]
   };
@@ -11,7 +11,7 @@ const OV = (() => {
      v1.5.14 までは「画像ファイルか、文字のない PDF」を一律スキャン扱いにしていたため、
      画面の取り込み・版下・ベクター図面でも 2px のずれを許してしまい、1px のずれ・小さな文字・色の違いを
      見落としていた（4回目のレビューで R02・R07・R10・R12 が報告。要件 FR-OV-06 にも反していた） */
-  const scanMode = () => [0, 1].some(i => App.paperScan(S[i]));
+  const scanMode = () => !st.notPaper && [0, 1].some(i => App.paperScan(S[i]));
   // 見た目だけで比べる組か（文字で比べられない）。言葉の使い分けに使う
   const visualPair = () => [0, 1].some(i => App.visualOnly(S[i]));
   const pairKey = () => `${st.l}:${st.r}`;
@@ -193,6 +193,7 @@ const OV = (() => {
        - 画素がぴったり合うもの（同じ大きさ・ずれ0・写真でない）：違いはすべて本物なので 3 まで下げる
        - それ以外（写真、大きさの違うもの）：6 を下限に */
     const exact = !scan && !o.dx && !o.dy && !o.ang && cl.width === cr.width && cl.height === cr.height && !photoPair(cl, cr);
+    const SATMIN = scan ? 40 : exact ? 10 : 24;   // 色が変わったとみなす前に求める「鮮やかさ」の下限
     const da = ca.d, db = cb.d, T = Math.max(scan ? 24 : exact ? 3 : 6, thr * (scan ? 0.6 : exact ? 0.05 : 0.18)), T2 = T * T * 9;
       const cdist = (p, i, q, k) => { const dr = p[i] - q[k], dg = p[i + 1] - q[k + 1], dbb = p[i + 2] - q[k + 2]; return dr * dr * 2 + dg * dg * 4 + dbb * dbb * 3; };
       const near = (p, i, q, x, y) => {
@@ -201,9 +202,13 @@ const OV = (() => {
       };
       for (let j = 0, i = 0; j < cm.length; j++, i += 4) {
         if (a[j] > 235 && b[j] > 235) continue;
-        // 灰色どうし（白黒の文書・スキャン）は調べない。濃さの違いは明るさの比較（とスキャンの2段階のしきい値）に任せる
+        /* 灰色どうし（白黒の文書・スキャン）は調べない。濃さの違いは明るさの比較に任せる。
+           この下限は素材で変える。紙の取り込みでは地色のムラを拾わないよう 40 のままにするが、
+           画素がぴったり合う画像では、淡い色どうしの塗り替えも本物の違いなので 10 まで下げる
+           （5回目のレビューで R18 が、棚割図の区画 ベージュ(236,228,210)→緑(206,236,222) が出ないと報告。
+            「最大−最小」が 26・30 で 40 に届かず、色の判定に入る前に捨てられていた） */
         const sa = Math.max(da[i], da[i + 1], da[i + 2]) - Math.min(da[i], da[i + 1], da[i + 2]), sb = Math.max(db[i], db[i + 1], db[i + 2]) - Math.min(db[i], db[i + 1], db[i + 2]);
-        if (sa < 40 && sb < 40) continue;
+        if (sa < SATMIN && sb < SATMIN) continue;
         if (cdist(da, i, db, i) <= T2) continue;
         // ずれの許容：相手の近く（許容の半径の中）に同じような色があれば、ずれとみなして色の変化にしない（両方向で確かめる）
         if (rad) { const x = j % W, y = (j / W) | 0; if (near(da, i, db, x, y) && near(db, i, da, x, y)) continue; }
@@ -469,6 +474,8 @@ const OV = (() => {
     // ページの大きさが違うと、同じ幅に縮めて重ねるので中身の倍率がずれ、全面が差になる（トンボ付き↔仕上がりなど）
     else if (res.sizeNote) notes.unshift(res.sizeNote);
     if (res.shrinkNote) notes.push(res.shrinkNote);
+    if (st.notPaper) notes.push('ぴったり重なる画像（紙の取り込みではない）と分かったので、ずれの許容を 0 に戻して比べています。'
+      + '紙を取り込んだ文書で細かなずれを拾いすぎるときは、「ずれの許容」を増やしてください');
     autoMsg += notes.map(t => `<br><span class="muted" style="color:#8a5a00">※ ${t}</span>`).join('');
     return (res.regions.length
       ? `<b style="color:#b42318">${res.regions.length} 箇所</b>の変更を検出<br><span class="muted">変化量: ${pctText(pct)}（文字・図の部分に対する割合）</span>`
@@ -499,6 +506,19 @@ const OV = (() => {
       off = st.slots ? await autoAlign(cl, cr) : await withBusy('スキャン画像の位置を合わせています…', () => autoAlign(cl, cr));
       if (stale()) return null;
       st.align.set(key, off);
+      /* 紙を取り込んだ画像なら、必ずどこかしらずれる。自動で合わせた結果が「X0・Y0・回転0」なら、
+         それは紙ではなく、画面から書き出した画像（入稿用の PDF など）。
+         紙向けの比べ方（2段階のしきい値＋ずれの許容2px）のままだと、
+         写真の差し替えや「20％→25％」のような小さな文字の変更まで消えてしまう
+         （5回目のレビューで R16 が「差異は見つかりませんでした」と断言されたと報告。
+          ずれの許容を 0 にすると、同じ組で 2 箇所・1,819 画素の差が出ることを確認）。
+         最初の組で分かった時点で、ずれの許容を 0 に戻し、その理由を画面に出す */
+      if (!st.notPaper && off[0] === 0 && off[1] === 0 && !off[2] && +$('#ovTolPx').value > 0) {
+        st.notPaper = true;
+        $('#ovTolPx').value = 0; $('#ovTolVal').textContent = '0';
+        st.cache.clear(); rcache.clear(); staleScan();
+        setTimeout(() => { if (App.tab === 'overlay') update(); }, 0);
+      }
       const jpegOnly = S.every(s => s && s.kind === 'image') && S.some(s => /jpeg/.test(s.mime || ''));
       autoMsg = `<br><span class="muted">${jpegOnly ? 'JPEG は写真や紙の取り込みに使う形式のため、ずれを許して' : '紙を取り込んだ画像のため、'}自動で位置合わせしました（X ${off[0]} / Y ${off[1]}px${off[2] ? ` / 回転 ${off[2]}°` : ''}）`
         + `${jpegOnly ? '。画面から書き出した図なら、「ずれの許容」を 0 にすると小さな違いも拾えます' : ''}</span>`;
@@ -1319,7 +1339,7 @@ const OV = (() => {
     st.gen++; st.scanning = false; // 実行中の描画・位置合わせ・一括チェックは捨てる（前のファイルの結果を残さないように）
     st.l = 0; st.r = 0; st.cache.clear(); st.dirty = true; $('#ovScanRes').innerHTML = '';
     // ファイルが変わったら位置合わせ量を必ず0に戻す
-    st.align.clear(); st.dx = 0; st.dy = 0; st.ang = 0; showOffset();
+    st.align.clear(); st.dx = 0; st.dy = 0; st.ang = 0; st.notPaper = false; showOffset();
     // 「1px程度のずれを無視」はスキャン画像のときだけ既定でON（CADやWordから作ったPDFでは小さな変更を見落とさないようOFF）
     $('#ovTolPx').value = scanMode() ? 2 : 0; $('#ovTolVal').textContent = $('#ovTolPx').value;
     // 紙のスキャン（文字のないPDF）は、紙の地色や印刷のムラを拾わないよう色の比較を既定でオフ。画像・文字のあるPDFはオン
