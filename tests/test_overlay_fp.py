@@ -67,6 +67,13 @@ async def main():
     make_table(os.path.join(D, '別表_第2版.pdf'), 2)
     make_label(os.path.join(D, '版下_旧.pdf'), 1)
     make_label(os.path.join(D, '版下_新.pdf'), 2)
+    # 文字の情報のない画像の組（手がかりを出さないことの確認用）
+    from PIL import Image, ImageDraw
+    for nm, v in (('図_前.png', 0), ('図_後.png', 1)):
+        im = Image.new('RGB', (400, 300), 'white'); dr = ImageDraw.Draw(im)
+        dr.rectangle([40, 40, 200, 140], outline=(0, 0, 0), width=3)
+        dr.rectangle([220, 40 + v * 30, 360, 140 + v * 30], fill=(0, 0, 0))
+        im.save(os.path.join(D, nm))
 
     Z = """(() => { const c = OV.st.cur, r = c && c.res; if (!r) return null;
       return { 箇所: (c.regions||[]).length, scan: r.scan, 枠: (c.regions||[]).map(z =>
@@ -112,6 +119,30 @@ async def main():
         miss = [q for q in pts if not covered(lb['枠'], q[0], q[1])]
         ck('6pt の数字5つと内容量の変更（計6か所）を、1つも落とさずに拾う',
            not miss, [lb['箇所'], miss, lb['枠']])
+
+        # ---- 変更箇所に手がかりを添える（文字のある PDF どうし。FR-R4-10・FR-R5-04・FR-R5-05）----
+        await t.load(os.path.join(D, '別表_第1版.pdf'), os.path.join(D, '別表_第2版.pdf'))
+        if await t.js('App.tab') != 'overlay':
+            await t.tab('overlay')
+        await t.wait_for("/箇所|差異|変更/.test(document.querySelector('#ovStats').textContent)", 120)
+        await t.wait_idle(1200)
+        cl = await t.js("[...document.querySelectorAll('#ovNotes .ov-clue')].map(e => e.textContent)")
+        ck('変更箇所の一覧に、その行の文字を「変更前 → 変更後」で添える',
+           cl and any('運航前点検' in x and '→' in x for x in cl), cl[:3])
+        await t.page.click('#ovReport'); await t.page.wait_for_timeout(800)
+        h = open(await t.download('#modal .foot button:has-text("変更のあるページだけ")'), encoding='utf-8').read()
+        ck('レポートにも「その行の文字」の列が入る',
+           'その行の文字（変更前 → 変更後）' in h and h.count('<td class="clue">') >= 1,
+           ['その行の文字（変更前 → 変更後）' in h, h.count('<td class="clue">')])
+
+        # 画像どうしには文字の情報がないので、手がかりは出さない
+        await t.load(os.path.join(D, '図_前.png'), os.path.join(D, '図_後.png'))
+        if await t.js('App.tab') != 'overlay':
+            await t.tab('overlay')
+        await t.wait_for("/箇所|差異|変更/.test(document.querySelector('#ovStats').textContent)", 120)
+        await t.wait_idle(1200)
+        ck('文字のない PDF では、手がかりを出さない（当てずっぽうを書かない）',
+           not await t.js("document.querySelectorAll('#ovNotes .ov-clue').length"))
         t.finish()
 
 

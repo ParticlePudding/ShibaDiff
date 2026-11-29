@@ -126,26 +126,31 @@ async def main():
         big_a = os.path.join(D, 'big_a.csv'); big_b = os.path.join(D, 'big_b.csv')
         open(big_a, 'w', encoding='utf-8').write('No,品名,数量\n' + ''.join(f'{i+1},品目{i+1},{10+i}\n' for i in range(30)))
         open(big_b, 'w', encoding='utf-8').write('No,品名,数量\n' + ''.join(f'{i+1},品目{i+1},{20+i}\n' for i in range(30)))
+        # 前の手順で付けた注釈・コメントの「未保存」の確認が出ると読み込みが止まるので、先に消す。
+        # ページ・注釈タブのままだとテキストのツールバーが隠れているので、テキスト比較に戻す
+        await t.js("Unsaved.clear()")
+        await t.tab('text')
         await t.load(big_a, big_b)
         await t.wait_idle(900)
-        if not await t.js("document.querySelectorAll('.nt-item').length"):
-            await t.click('#tNotes'); await p.wait_for_timeout(700)
+        if not await t.js("document.querySelectorAll('#tvNotes .nt-item').length"):
+            await t.click('#tNotes')
+        await t.page.wait_for_timeout(800)
         n0 = await t.js("document.querySelectorAll('.nt-item[data-b=\"0\"] .nt-pv .del, .nt-item[data-b=\"0\"] .nt-pv .add').length")
         btn = await t.js("(document.querySelector('.nt-item[data-b=\"0\"] .more')||{}).textContent || ''")
         ck('一覧は既定では代表の1行だけを出し、「ほか N 行を出す」を添える', n0 <= 2 and 'ほか' in btn and '行を出す' in btn, [n0, btn])
-        await p.click('.nt-item[data-b="0"] .more'); await p.wait_for_timeout(700)
+        await t.page.click('#tvNotes .nt-item[data-b="0"] .more'); await t.page.wait_for_timeout(700)
         n1 = await t.js("document.querySelectorAll('.nt-item[data-b=\"0\"] .nt-pv .del, .nt-item[data-b=\"0\"] .nt-pv .add').length")
         ck('押すと、そのまとまりの全行を出す（行番号つき）',
            n1 > n0 * 5 and await t.js("document.querySelectorAll('.nt-item[data-b=\"0\"] .nt-ln').length > 0")
            and await t.js("document.querySelector('.nt-item[data-b=\"0\"] .more').getAttribute('aria-expanded') === 'true'"), [n0, n1])
-        await p.click('.nt-item[data-b="0"] .more'); await p.wait_for_timeout(600)
+        await t.page.click('#tvNotes .nt-item[data-b="0"] .more'); await t.page.wait_for_timeout(600)
         ck('もう一度押すと畳む', await t.js("document.querySelectorAll('.nt-item[data-b=\"0\"] .nt-pv .del, .nt-item[data-b=\"0\"] .nt-pv .add').length") == n0)
 
         # ---- レポートの「一覧にまとまりの全行を載せる」----
         import re as _re
         got = {}
         for full in (False, True):
-            await p.click('#tReport'); await p.wait_for_timeout(700)
+            await t.click('#tReport'); await t.page.wait_for_timeout(700)
             await t.js(f"(() => {{ const e = document.querySelector('#modal input[data-k=\"notesFull\"]'); if (e) e.checked = {str(full).lower()}; }})()")
             h = open(await dl(t, '#modal .foot button:has-text("出力")'), encoding='utf-8').read()
             got[full] = len(_re.findall(r'ほか \d+ 行', h))

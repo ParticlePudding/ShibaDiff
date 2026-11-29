@@ -608,7 +608,9 @@ const OV = (() => {
             : '解像度を「精細（〜4000px）」にすると、より細かく比べられます');
       }
     }
-    return { l, r, cl, cr, dx, dy, ang, res, autoMsg, scale, resF, both: !!(pl && pr) };
+    // pgW・pgH：紙の大きさ（pt）。枠の位置から「どの行か」を引くのに使う
+    return { l, r, cl, cr, dx, dy, ang, res, autoMsg, scale, resF, both: !!(pl && pr),
+      pgW: (pgL || pgR) ? (pgL || pgR).w : 0, pgH: (pgL || pgR) ? (pgL || pgR).h : 0 };
   }
   // 表示用の要素を組み立てる（v.el）。差分の枠・点滅・スワイプはページごとの v に持たせる
   function compose(d) {
@@ -1010,15 +1012,44 @@ const OV = (() => {
     const r = (a, b, t) => { const p = Math.round(a / t * 100), q = Math.round((a + b) / t * 100); return p === q ? `${p}%` : `${p}〜${q}%`; };
     return `横 ${r(g.x, g.w, res.W)}・縦 ${r(g.y, g.h, res.H)}`;
   }
+  /* 枠に重なる行の文字（手がかり）。文字のある PDF どうしのときだけ取れる。
+     4回目・5回目の利用者レビューで、のべ8人から「ページ3の2箇所」では報告に使えないので
+     「どの行か」「近くの文字」を添えてほしいと要望された（FR-R4-10・FR-R5-04・FR-R5-05） */
+  const CLUE_MAX = 54;
+  const clueCut = x => { const t = (x || '').replace(/\s+/g, ' ').trim(); return t.length > CLUE_MAX ? t.slice(0, CLUE_MAX) + '…' : t; };
+  function regionClue(v, g, res) {
+    if (!v || v.l < 0 || v.r < 0 || !res || !res.W) return null;
+    // 枠（描いた画像の画素）→ 紙の pt。y は上から下なので、下端からの値に直す
+    const kx = (v.pgW || 0) / res.W, ky = (v.pgH || 0) / res.H;
+    if (!kx || !ky) return null;
+    const box = { x0: g.x * kx, x1: (g.x + g.w) * kx, y0: (v.pgH - (g.y + g.h) * ky), y1: (v.pgH - g.y * ky) };
+    const a = App.pdfLineAt(0, v.l, box), b = App.pdfLineAt(1, v.r, box);
+    if (!a && !b) return null;
+    const ta = a ? clueCut(a.text) : '', tb = b ? clueCut(b.text) : '';
+    return { left: ta, right: tb, same: ta === tb };
+  }
+  // 手がかりを1行の文にする（一覧・レポート・読み上げで同じ言い方にする）
+  function clueText(c) {
+    if (!c) return '';
+    if (c.same) return c.left ? `「${c.left}」の行` : '';
+    return `「${c.left || '（なし）'}」→「${c.right || '（なし）'}」`;
+  }
   function renderOvNotes() {
     const box = $('#ovNotes'); if (!box) return;
     const v = st.cur;
     if (!v || !v.noteIds || !v.noteIds.length || !(v.base || (v.side && v.side.res))) { box.innerHTML = ''; return; }
     const res = v.base || v.side.res;
     box.innerHTML = `<div class="ov-nt-h muted">変更箇所を選ぶと、確認の状態とひとことを付けられます（画像の枠のクリックでも選べます）</div>` +
-      v.regions.map((g, i) => `<div class="nt-item${i === v.regIdx ? ' cur' : ''}${noteCls(v.noteIds[i])}" data-i="${i}"><div class="nt-h"><b>${i + 1}</b><span class="muted">${regionPos(g, res)}</span></div><div class="nt-sum">${Notes.chip(v.noteIds[i])}</div></div>`).join('');
+      v.regions.map((g, i) => {
+        const cl2 = clueText(regionClue(v, g, res));
+        return `<div class="nt-item${i === v.regIdx ? ' cur' : ''}${noteCls(v.noteIds[i])}" data-i="${i}">`
+          + `<div class="nt-h"><b>${i + 1}</b><span class="muted">${regionPos(g, res)}</span></div>`
+          + (cl2 ? `<div class="ov-clue">${esc(cl2)}</div>` : '')
+          + `<div class="nt-sum">${Notes.chip(v.noteIds[i])}</div></div>`;
+      }).join('');
     const cur = $(`.nt-item[data-i="${v.regIdx}"]`, box);
-    if (cur) cur.appendChild(Notes.editor(v.noteIds[v.regIdx], `左 ${v.l + 1} ページ ／ 右 ${v.r + 1} ページ　変更箇所 ${v.regIdx + 1}（${regionPos(v.regions[v.regIdx], res)}）`));
+    if (cur) { const cc = clueText(regionClue(v, v.regions[v.regIdx], res));
+      cur.appendChild(Notes.editor(v.noteIds[v.regIdx], `左 ${v.l + 1} ページ ／ 右 ${v.r + 1} ページ　変更箇所 ${v.regIdx + 1}（${regionPos(v.regions[v.regIdx], res)}）${cc ? '　' + cc : ''}`)); }
     $$('.nt-item', box).forEach(el => el.addEventListener('click', e => { if (!e.target.closest('.nt-ed')) selectRegion(v, +el.dataset.i, true); }));
   }
   const noteCls = id => { const nv = Notes.get(id); return !nv ? '' : nv.st === 'ok' ? ' nt-ok' : nv.st === 'ask' ? ' nt-ask' : ' nt-c'; };
@@ -1193,10 +1224,15 @@ const OV = (() => {
             ca.width = ca.height = cb.width = cb.height = 0;
           }
           const nst = v => !v || !v.st ? '<span class="nst none">未確認</span>' : v.st === 'ok' ? '<span class="nst ok">確認済</span>' : '<span class="nst ask">要確認</span>';
-          const list = o.regions ? res.regions.map((g, i) => { const v = Notes.get(ids[i]); return `<tr><td class="num">${i + 1}</td><td>${regionPos(g, res)}</td><td>${Math.round(g.w / res.W * 100)}% × ${Math.round(g.h / res.H * 100)}%</td><td>${nst(v)}</td><td>${v && v.text ? esc(v.text).replace(/\n/g, '<br>') + (v.by || v.at ? `<div class="by">${esc(v.by)}${v.by ? '・' : ''}${v.at ? fmtDate(v.at) : ''}</div>` : '') : ''}</td></tr>`; }).join('') : '';
+          /* 枠ごとの手がかり（その枠に重なる行の文字。文字のある PDF どうしのときだけ）。
+             のべ8人から「ページ3の2箇所」では報告に使えないと要望された（FR-R4-10・FR-R5-04・FR-R5-05） */
+          const cv2 = { l: r.l, r: r.r, pgW: (pl[r.l] || pr[r.r] || {}).w || 0, pgH: (pl[r.l] || pr[r.r] || {}).h || 0 };
+          const clues = res.regions.map(g => clueText(regionClue(cv2, g, res)));
+          const anyClue = clues.some(Boolean);
+          const list = o.regions ? res.regions.map((g, i) => { const v = Notes.get(ids[i]); return `<tr><td class="num">${i + 1}</td><td>${regionPos(g, res)}</td><td>${Math.round(g.w / res.W * 100)}% × ${Math.round(g.h / res.H * 100)}%</td>${anyClue ? `<td class="clue">${esc(clues[i])}</td>` : ''}<td>${nst(v)}</td><td>${v && v.text ? esc(v.text).replace(/\n/g, '<br>') + (v.by || v.at ? `<div class="by">${esc(v.by)}${v.by ? '・' : ''}${v.at ? fmtDate(v.at) : ''}</div>` : '') : ''}</td></tr>`; }).join('') : '';
           r.nOk = ids.filter(id => (Notes.get(id) || {}).st === 'ok').length; r.nAsk = ids.filter(id => (Notes.get(id) || {}).st === 'ask').length;
           secs.push(`<h2 id="p${k}">${title}　${r.regs ? `<span class="tag diff">${r.regs} 箇所</span>` : '<span class="tag same">変更なし</span>'}</h2>` + parts.join('') +
-            (list ? `<table class="list"><thead><tr><th style="width:50px">番号</th><th style="width:22%">位置（枠の中心。ページの左上から）</th><th style="width:18%">大きさ</th><th style="width:70px">確認</th><th>コメント</th></tr></thead><tbody>${list}</tbody></table>` : ''));
+            (list ? `<table class="list"><thead><tr><th style="width:50px">番号</th><th style="width:${anyClue ? 16 : 22}%">位置（枠の中心。ページの左上から）</th><th style="width:${anyClue ? 12 : 18}%">大きさ</th>${anyClue ? '<th style="width:34%">その行の文字（変更前 → 変更後）</th>' : ''}<th style="width:70px">確認</th><th>コメント</th></tr></thead><tbody>${list}</tbody></table>` : ''));
         }
         delete r.res;
         await sleep(0);

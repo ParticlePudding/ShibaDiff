@@ -26,7 +26,7 @@ h1{font-size:18px;margin:0 0 8px}h2{font-size:15px;margin:22px 0 8px;padding-bot
 .meta{color:#444;font-size:12.5px;margin-bottom:12px;line-height:1.7}.meta b{color:#222}
 .sub{font-weight:400;color:#666;font-size:11px;word-break:break-all}
 table.files{border-collapse:collapse;margin:6px 0 12px;width:100%}table.files th{width:36px;background:#eee;padding:6px;text-align:center;vertical-align:top}table.files td{padding:6px 8px;border-bottom:1px solid #eee}
-table.list{border-collapse:collapse;width:100%;font-size:12.5px}table.list th{background:#eee;padding:5px 8px;text-align:left;font-weight:600}table.list td{padding:4px 8px;border-bottom:1px solid #eee;vertical-align:top}
+table.list{border-collapse:collapse;width:100%;font-size:12.5px}table.list th{background:#eee;padding:5px 8px;text-align:left;font-weight:600}table.list td{padding:4px 8px;border-bottom:1px solid #eee;vertical-align:top}table.list td.clue{font-family:"BIZ UDGothic","MS Gothic",monospace;font-size:11.5px;color:#333;word-break:break-all}
 .num{text-align:right;font-variant-numeric:tabular-nums}
 .tag{display:inline-block;border-radius:4px;padding:0 6px;font-size:11.5px;font-weight:700;color:#fff}
 .tag.diff{background:#b42318}.tag.add,.tag.right{background:#1a5fb4}.tag.del,.tag.left{background:#9a3412}.tag.same{background:#2f7d3a}.tag.note{background:#8a6d00}

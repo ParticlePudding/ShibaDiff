@@ -567,6 +567,8 @@ button:has(>.ic),summary:has(>.ic){display:inline-flex;align-items:center;justif
   .toolbar select,.ov-side select{font-size:14px}
   .nt-st button{min-height:40px;min-width:48px}
 }
+/* 重ね合わせの変更箇所に添える手がかり（枠に重なる行の文字） */
+.ov-clue{margin:1px 0 0;font-size:11px;line-height:1.35;color:#3d4350;background:#f6f8fa;border-left:2px solid #c7ced8;padding:1px 4px;word-break:break-all}
 /* 変更点の一覧の「ほか N 行を出す」 */
 .nt-pv .more{display:block;width:100%;text-align:left;margin:3px 0 0;padding:1px 4px;font-size:11.5px;color:#4a5260;background:#f3f5f8;border:1px solid #d7dde6;border-radius:3px;cursor:pointer;font-family:var(--ui)}
 .nt-pv .more:hover{background:#e9edf3}

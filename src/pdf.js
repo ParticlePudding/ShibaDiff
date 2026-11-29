@@ -63,14 +63,16 @@ const PDF = (() => {
   const SUP = { 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹', '+': '⁺', '-': '⁻', '−': '⁻', '(': '⁽', ')': '⁾', n: 'ⁿ', ' ': ' ' };
   const SUB = { 0: '₀', 1: '₁', 2: '₂', 3: '₃', 4: '₄', 5: '₅', 6: '₆', 7: '₇', 8: '₈', 9: '₉', '+': '₊', '-': '₋', '−': '₋', '(': '₍', ')': '₎', x: 'ₓ', ' ': ' ' };
   /* info.geo を渡すと、取り出した行1つごとに位置を記録する（out の添字とそろえる）。
-     各要素：{ p: ページ番号(0から), y: 行の基準の高さ（紙の下端からの pt）, h: 文字の高さ, ph: 紙の高さ }。
+     各要素：{ p: ページ番号(0から), y: 行の基準の高さ（紙の下端からの pt）, h: 文字の高さ,
+               x0・x1: 行の左端・右端（pt）, ph・pw: 紙の高さ・幅 }。
      「===== ページ N =====」の行は null。
      ヘッダー・フッターを比較から外す機能（上端・下端の幅で切る／繰り返しを見つける）で使う */
   async function text(doc, onProgress, info) {
     const out = [], geo = info && info.geo ? info.geo : null;
     for (let i = 1; i <= doc.numPages; i++) {
       const page = await doc.getPage(i);
-      const ph = (() => { try { return page.getViewport({ scale: 1 }).height; } catch (e) { return 842; } })();
+      const vp = (() => { try { return page.getViewport({ scale: 1 }); } catch (e) { return { width: 595, height: 842 }; } })();
+      const ph = vp.height, pw = vp.width;
       /* disableNormalization: pdf.js は既定で、取り出した文字に NFKC をかける（µ U+00B5 → μ U+03BC、合字 ﬁ → fi、
          ノーブレークスペース → 空白 など）。比較ツールでは、元のファイルにある文字をそのまま見せないと、
          「µ を μ に直した」という改訂が差分に出ない（薬事・計測の文書では見落としになる）。そこで正規化を切る */
@@ -78,10 +80,10 @@ const PDF = (() => {
       out.push(`===== ページ ${i} =====`); if (geo) geo.push(null);
       // 行の判定は、その行の基準（本文の大きさの文字の位置 baseY・高さ baseH）で行う。上付き・下付き（小さい文字が上下に少しずれる）は
       // 同じ行に入れる。前の文字との差だけで見ると、上付き文字のところで行が割れ、変わっていない文が別の行になって差分に出る
-      let line = '', baseY = null, baseH = 0, lastX = null;
+      let line = '', baseY = null, baseH = 0, lastX = null, minX = null, maxX = null;
       const flush = () => {
-        if (line.trim()) { out.push(line.replace(/\s+$/, '')); if (geo) geo.push({ p: i - 1, y: baseY, h: baseH, ph }); }
-        line = ''; baseY = null; baseH = 0; lastX = null;
+        if (line.trim()) { out.push(line.replace(/\s+$/, '')); if (geo) geo.push({ p: i - 1, y: baseY, h: baseH, x0: minX, x1: maxX, ph, pw }); }
+        line = ''; baseY = null; baseH = 0; lastX = null; minX = null; maxX = null;
       };
       for (const it of tc.items) {
         if (typeof it.str !== 'string') continue;
@@ -97,10 +99,12 @@ const PDF = (() => {
         }
         line += str;
         if (baseY === null || h >= baseH * 0.95) { baseY = y; baseH = h; }
+        if (minX === null || x < minX) minX = x;
         lastX = x + (it.width || 0);
+        if (maxX === null || lastX > maxX) maxX = lastX;
         if (it.hasEOL) flush();
       }
-      if (line.trim()) { out.push(line.replace(/\s+$/, '')); if (geo) geo.push({ p: i - 1, y: baseY, h: baseH, ph }); }
+      if (line.trim()) { out.push(line.replace(/\s+$/, '')); if (geo) geo.push({ p: i - 1, y: baseY, h: baseH, x0: minX, x1: maxX, ph, pw }); }
       page.cleanup();
       if (onProgress) onProgress(i, doc.numPages);
     }
