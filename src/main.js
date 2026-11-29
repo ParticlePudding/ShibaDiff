@@ -254,16 +254,29 @@ const App = (() => {
       }
       return out;
     }
-    // 'auto'：ページごとに端の行を集め、数字を伏せた形が繰り返されるものを外す
+    /* 'auto'：ページごとに「本文から離れている端の行」を集め、数字を伏せた形が繰り返されるものを外す。
+       上下○% の帯で切ると、ページの上の方に来た本文まで拾ってしまう（条番号だけが違う行は、
+       数字を伏せると毎ページ同じ形になるため、繰り返しの判定も通ってしまう）。
+       ヘッダー・フッターは本文との間に空きがあるので、**行間の空き**で見分ける：
+       上から順に、次の行との間隔が「ふつうの行間の1.6倍」より広ければヘッダー、下からも同じにフッター（各3行まで） */
     const pages = new Map();
     for (let i = 0; i < g.length; i++) { const q = g[i]; if (!q) continue; if (!pages.has(q.p)) pages.set(q.p, []); pages.get(q.p).push(i); }
     if (pages.size < 3) return out;                        // 2ページ以下では「繰り返し」を判断できない
     const skel = x => x.replace(/[0-9０-９]+/g, '#').replace(/\s+/g, ' ').trim();
     const edge = [];                                        // 端の行の添字（ページごと）
-    for (const [, idx] of pages) {
-      const ph = g[idx[0]].ph || 842, band = ph * 0.15;
-      const e = new Set([...idx.slice(0, 3), ...idx.slice(-3)]);
-      for (const i of idx) { const q = g[i]; if (q.y >= ph - band || q.y <= band) e.add(i); }
+    for (const [, idx0] of pages) {
+      const idx = idx0.slice().sort((a, b) => g[b].y - g[a].y);   // 紙の上から下へ
+      if (idx.length < 3) { edge.push(idx0.slice()); continue; }
+      const gaps = [];
+      for (let k = 1; k < idx.length; k++) gaps.push(g[idx[k - 1]].y - g[idx[k]].y);
+      const srt = gaps.slice().sort((a, b) => a - b), med = srt[srt.length >> 1] || 10;
+      const lh = g[idx[0]].h || 10, need = Math.max(med * 1.6, lh * 1.2);
+      const e = new Set();
+      for (let k = 0; k < Math.min(3, idx.length - 1); k++) { e.add(idx[k]); if (gaps[k] <= need) { e.delete(idx[k]); break; } }
+      for (let k = 0; k < Math.min(3, idx.length - 1); k++) {
+        const j = idx.length - 1 - k;
+        e.add(idx[j]); if (gaps[j - 1] <= need) { e.delete(idx[j]); break; }
+      }
       edge.push([...e].sort((a, b) => a - b));
     }
     const seenOn = new Map();                               // 形 → その形が出たページの数
