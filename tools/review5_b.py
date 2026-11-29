@@ -807,15 +807,15 @@ def r07(d):
         'どちらも Word なので［重ね合わせ］は使えない組（PDF か画像どうしのときだけ）。案内が出るかを見る組として用意した')
 
     # ---------------------------------------------------------------- ラック配置図（PNG 2枚。機器が1台増える）
-    R_A = [(42, 2, 'LAN-SW  OSK-ACC-11', '#2f6fbd'), (40, 2, 'LAN-SW  OSK-ACC-12', '#2f6fbd'), (37, 3, 'ROUTER  OSK-AGG-01', '#1b4f8f'),
-           (34, 3, 'ROUTER  OSK-AGG-02', '#1b4f8f'), (32, 2, 'FW  OSK-FW-01 (HA-A)', '#8f3b1b'), (30, 2, 'FW  OSK-FW-02 (HA-B)', '#8f3b1b'),
-           (26, 4, 'OLT  OSK-OLT-017', '#1f7a4d'), (22, 4, 'OLT  OSK-OLT-018', '#1f7a4d'), (18, 4, 'OLT  OSK-OLT-019', '#1f7a4d'),
-           (15, 3, 'MUX  OSK-MUX-03', '#5a4b8f'), (12, 3, 'MUX  OSK-MUX-04', '#5a4b8f'), (8, 2, 'PATCH  ODF 48C', '#6b6b6b'),
-           (6, 2, 'PATCH  ODF 48C', '#6b6b6b'), (3, 3, 'PDU  200V 30A x2', '#444444')]
-    R_B = [(42, 2, 'LAN-SW  OSK-ACC-21', '#2f6fbd'), (39, 3, 'SERVER  OAM-01', '#8f7a1b'), (36, 3, 'SERVER  OAM-02', '#8f7a1b'),
-           (33, 3, 'SERVER  NTP/TACACS', '#8f7a1b'), (29, 4, 'OLT  OSK-OLT-020', '#1f7a4d'), (25, 4, 'OLT  OSK-OLT-021', '#1f7a4d'),
-           (21, 4, 'DWDM  OSK-TRP-02', '#1b7a8f'), (17, 4, 'DWDM  OSK-TRP-03', '#1b7a8f'), (13, 2, 'BATT CHARGER', '#6b6b6b'),
-           (10, 3, 'PATCH  ODF 96C', '#6b6b6b'), (7, 3, 'PATCH  DSX-1', '#6b6b6b'), (3, 4, 'PDU  200V 30A x2', '#444444')]
+    R_A = [(41, 2, 'LAN-SW  OSK-ACC-11', '#2f6fbd'), (39, 2, 'LAN-SW  OSK-ACC-12', '#2f6fbd'), (36, 3, 'ROUTER  OSK-AGG-01', '#1b4f8f'),
+           (33, 3, 'ROUTER  OSK-AGG-02', '#1b4f8f'), (31, 2, 'FW  OSK-FW-01 (HA-A)', '#8f3b1b'), (29, 2, 'FW  OSK-FW-02 (HA-B)', '#8f3b1b'),
+           (23, 4, 'OLT  OSK-OLT-017', '#1f7a4d'), (19, 4, 'OLT  OSK-OLT-018', '#1f7a4d'), (15, 4, 'OLT  OSK-OLT-019', '#1f7a4d'),
+           (12, 3, 'MUX  OSK-MUX-03', '#5a4b8f'), (9, 3, 'MUX  OSK-MUX-04', '#5a4b8f'), (7, 2, 'PATCH  ODF 48C', '#6b6b6b'),
+           (5, 2, 'PATCH  ODF 48C', '#6b6b6b'), (1, 3, 'PDU  200V 30A x2', '#444444')]
+    R_B = [(41, 2, 'LAN-SW  OSK-ACC-21', '#2f6fbd'), (38, 3, 'SERVER  OAM-01', '#8f7a1b'), (35, 3, 'SERVER  OAM-02', '#8f7a1b'),
+           (32, 3, 'SERVER  NTP/TACACS', '#8f7a1b'), (28, 4, 'OLT  OSK-OLT-020', '#1f7a4d'), (24, 4, 'OLT  OSK-OLT-021', '#1f7a4d'),
+           (20, 4, 'DWDM  OSK-TRP-02', '#1b7a8f'), (16, 4, 'DWDM  OSK-TRP-03', '#1b7a8f'), (13, 2, 'BATT CHARGER', '#6b6b6b'),
+           (10, 3, 'PATCH  ODF 96C', '#6b6b6b'), (7, 3, 'PATCH  DSX-1', '#6b6b6b'), (1, 4, 'PDU  200V 30A x2', '#444444')]
 
     def rack(path, v):
         W, H = 1500, 1920; im = Image.new('RGB', (W, H), (248, 248, 250)); dr = ImageDraw.Draw(im)
@@ -824,7 +824,7 @@ def r07(d):
         for ri, (lab, items, x0) in enumerate((('RACK A-07', R_A, 120), ('RACK B-03', R_B, 800))):
             its = [list(x) for x in items]
             if v and ri == 0:
-                its.append([28, 2, 'OLT  OSK-OLT-022 (新設)', '#1f7a4d'])                     # 空き 28U-29U に 1 台増設
+                its.append([27, 2, 'OLT  OSK-OLT-022 (新設)', '#1f7a4d'])                     # 空き 27U-28U に 1 台増設
                 its[6][2] = 'OLT  OSK-OLT-017 (12/01 集約)'
             if v and ri == 1:
                 its[3][2] = 'SERVER  NTP/TACACS (更新)'
@@ -850,8 +850,8 @@ def r07(d):
     bb = df.getbbox(); assert bb and i0.size == i1.size
     key(d, f'■ ラック配置図（PNG・{i0.size[0]}×{i0.size[1]}・同じ大きさ）「{r0n}」→「{r1n}」。画像なので、重ね合わせで比べる組',
         '図番の Rev. の文字：「Rev.4（2026/10/30）」→「Rev.5（2026/11/24）」（左上）',
-        '機器の増設 1 台：RACK A-07 の 28U〜29U（Rev.4 では空き）に「OLT  OSK-OLT-022 (新設)」（2U・緑）が入る。ほかの機器の位置は動かない',
-        'ラベルの変更 2 か所：RACK A-07 の 26U「OLT  OSK-OLT-017」→「OLT  OSK-OLT-017 (12/01 集約)」、RACK B-03 の 33U「SERVER  NTP/TACACS」→「SERVER  NTP/TACACS (更新)」',
+        '機器の増設 1 台：RACK A-07 の 27U〜28U（Rev.4 では空き）に「OLT  OSK-OLT-022 (新設)」（2U・緑）が入る。ほかの機器の位置は動かない',
+        'ラベルの変更 2 か所：RACK A-07 の 23U〜26U「OLT  OSK-OLT-017」→「OLT  OSK-OLT-017 (12/01 集約)」、RACK B-03 の 32U〜34U「SERVER  NTP/TACACS」→「SERVER  NTP/TACACS (更新)」',
         f'違いのある範囲（画素）：左 {bb[0]}・上 {bb[1]}・右 {bb[2]}・下 {bb[3]}。それ以外は 1 画素も違わない（同じ手順で描いた画像なので、圧縮のにじみもない）',
         'テキスト比較のタブでは、画像なので文字が取り出せない。どう案内されるかも見る組')
 
@@ -1886,19 +1886,19 @@ def r10(d):
               [(370, base + 40), (378, base + 330), (430, base + 390), (482, base + 330), (474, base + 40)],
               curves=[((378, base + 330), (396, base + 392), (464, base + 392), (474, base + 330))],
               notches=[(430, base + 390, 0, -8), (378, base + 240, 7, 0)], grain=(424, base + 70, 424, base + 360))
-        piece(510, base - 14, '④ 上襟（表地・1枚）', [(510, base + 300), (510, base + 360), (650, base + 360), (650, base + 300)],
-              notches=[(580, base + 360, 0, -8)], grain=(520, base + 310, 640, base + 310))
-        piece(510, base + 250, '⑤ 襟腰（表地・1枚）', [(510, base + 270), (510, base + 300), (650, base + 300), (650, base + 270)],
+        piece(510, base + 308, '④ 上襟（表地・1枚）', [(510, base + 320), (510, base + 380), (650, base + 380), (650, base + 320)],
+              notches=[(580, base + 380, 0, -8)], grain=(520, base + 330, 640, base + 330))
+        piece(510, base + 258, '⑤ 襟腰（表地・1枚）', [(510, base + 270), (510, base + 300), (650, base + 300), (650, base + 270)],
               grain=(520, base + 276, 640, base + 276))
-        piece(510, base + 60, '⑥ 前見返し（表地・2枚）', [(510, base + 80), (510, base + 240), (556, base + 240), (548, base + 80)],
+        piece(510, base + 66, '⑥ 前見返し（表地・2枚）', [(510, base + 80), (510, base + 240), (556, base + 240), (548, base + 80)],
               grain=(522, base + 90, 522, base + 230))
-        piece(600, base + 60, '⑦ 箱ポケット（表地・2枚）', [(600, base + 80), (600, base + 120), (690, base + 120), (690, base + 80)],
-              grain=(610, base + 86, 680, base + 86))
+        piece(620, base + 186, '⑦ 箱ポケット（表地・2枚）', [(620, base + 200), (620, base + 240), (710, base + 240), (710, base + 200)],
+              grain=(630, base + 206, 700, base + 206))
         if v:
-            piece(600, base + 150, '⑧ ポケットフラップ（表地・2枚）', [(600, base + 170), (600, base + 212), (692, base + 212), (692, base + 170)],
-                  notches=[(646, base + 212, 0, -6)], grain=(610, base + 176, 682, base + 176))
-            piece(710, base + 150, '⑨ フラップ芯（芯地・2枚）', [(710, base + 170), (710, base + 208), (798, base + 208), (798, base + 170)],
-                  grain=(718, base + 176, 790, base + 176))
+            piece(620, base + 96, '⑧ ポケットフラップ（表地・2枚）', [(620, base + 110), (620, base + 152), (712, base + 152), (712, base + 110)],
+                  notches=[(666, base + 152, 0, -6)], grain=(630, base + 116, 702, base + 116))
+            piece(620, base + 6, '⑨ フラップ芯（芯地・2枚）', [(620, base + 20), (620, base + 58), (708, base + 58), (708, base + 20)],
+                  grain=(630, base + 26, 700, base + 26))
         cv.setFont('IPAG', 8)
         cv.drawString(26, 30, '注記：① 前身頃の脇線は、' + ('Rev.B で 0.8cm 出し（バスト・ウエスト・裾回りの修正に対応）' if v else 'Rev.A の寸法どおり'))
         cv.drawString(26, 20, '　　　ポケット位置の印（合い印）は、' + ('裾から 24.0cm' if v else '裾から 26.0cm') + '　／　裏地・芯地の型紙は別紙')
@@ -1978,23 +1978,23 @@ def r10(d):
         st = random.getstate(); random.seed(51010)
         for src, dst, v in ((f'{d}/_tmp_sew1.pdf', f'{d}/{sc0n}', False), (f'{d}/_tmp_sew2.pdf', f'{d}/{sc1n}', True)):
             im = rasterize(P(src), dpi=150)[0]
-            red_note(im, 980, 300, '2.2', size=30, circle=(905, 288, 980, 322))
-            red_note(im, 150, 905, 'OK', size=34)
+            red_note(im, 945, 892, '2.2', size=30, circle=(845, 886, 930, 926))      # 申し送り1（いせ量）への囲み
+            red_note(im, 980, 1026, 'OK', size=32)                                    # 申し送り3（検針）への書き込み
             if v:
-                red_note(im, 150, 940, '手まつりで了承', size=28)
-                red_note(im, 980, 360, '指示どおり', size=26)
-                red_note(im, 620, 1035, '11/24 再確認', size=26)
-                stamp(im, 1050, 1090, '検査', r=52)
+                red_note(im, 870, 994, '手まつりで了承', size=28)
+                red_note(im, 970, 1074, '指示どおり', size=26)
+                red_note(im, 600, 1238, '11/24 再確認', size=26)
+                stamp(im, 900, 1182, '検査', r=48)
             else:
-                red_note(im, 150, 940, '要確認', size=28)
-                red_note(im, 620, 1035, '11/14 確認', size=26)
-            stamp(im, 880, 1090, '王', r=46)
-            save_scan(dst, [scan_look(im, rot=0.5 if v else -0.4, offset=(-6, 5) if v else (7, -6), noise=2600, gray=True, dark=1.05)], dpi=150)
+                red_note(im, 970, 994, '要確認', size=28)
+                red_note(im, 600, 1238, '11/14 確認', size=26)
+            stamp(im, 520, 1182, '王', r=44)
+            save_scan(dst, [scan_look(im, rot=0.5 if v else -0.4, offset=(-6, 5) if v else (7, -6), noise=2600, gray=False, dark=1.05)], dpi=150)
             os.remove(P(src))
         random.setstate(st)
         n0, n1 = _pages(f'{d}/{sc0n}'), _pages(f'{d}/{sc1n}')
         assert n0 == n1 == 1
-        key(d, f'■ 縫製仕様確認票のスキャン（PDF・1ページ・画像だけ（文字は取り出せない）・150dpi・グレー・傾きとずれあり）「{sc0n}」→「{sc1n}」',
+        key(d, f'■ 縫製仕様確認票のスキャン（PDF・1ページ・画像だけ（文字は取り出せない）・150dpi・カラー・傾きとずれあり）「{sc0n}」→「{sc1n}」',
             '印刷されている部分の違い：確認日「2026年11月14日」→「2026年11月24日」の1か所だけ（ほかの表・申し送りの文は同じ）',
             '手書き（赤ペン）の違い：「要確認」→「手まつりで了承」、「11/14 確認」→「11/24 再確認」、2回目には「指示どおり」の書き込みが増える。'
             'どちらにも「2.2」の囲み書き（袖山のいせ量）と「OK」がある',
