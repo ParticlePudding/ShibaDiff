@@ -14,7 +14,7 @@ const Report = (() => {
     if (s.kind === 'text') parts.push((Enc.NAMES[s.enc] || s.enc) + '・' + (Enc.EOLNAME[s.eol] || ''));
     if (s.kind === 'pdf') parts.push(`${s.pageCount}ページ${s.noTextLayer ? '・文字情報なし（スキャン）' : ''}`);
     return `${esc(s.name)}<br><span class="sub">${parts.join('・')}${hash ? `<br>SHA-256: ${hash}` : ''}` +
-      `${s.dirty ? '<br><b style="color:#b42318">※ 未保存の編集を含む内容です（元のファイルとは異なります）</b>' : ''}</span>`;
+      '</span>';
   }
   async function bothInfo() {
     const [h0, h1] = await Promise.all([sha256(S[0] && S[0].bytes), sha256(S[1] && S[1].bytes)]);

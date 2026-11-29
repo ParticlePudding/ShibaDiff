@@ -230,7 +230,7 @@ const Diff = (() => {
       }
       close();
     }
-    return { rows, blocks };
+    return { rows, blocks: splitBig(rows, blocks) };
   }
 
   /* character-level diff between two strings -> {a:[[s,e]], b:[[s,e]]} in code point indices */
@@ -243,6 +243,11 @@ const Diff = (() => {
     return { tok, len };
   }
   const wordish = s => { let a = 0, n = 0; for (const c of s) { if (c > ' ') n++; if (/[A-Za-z0-9_]/.test(c)) a++; } return n > 0 && a / n > 0.6; };
+  /* 区切りのない英数字が長く続く行（Intel HEX・S レコード・Base64・ハッシュ値）は、「単語単位」にすると
+     行まるごとが1語になり、どの桁が変わったのか分からなくなる。いちばん長いひと続きが AUTO_RUN を超える行は、
+     「自動」でも文字単位で比べる（4回目のレビューで R09 が報告） */
+  const AUTO_RUN = 24;
+  const longRun = s => { let m = 0, c = 0; for (const ch of s) { if (/[A-Za-z0-9_]/.test(ch)) { if (++c > m) m = c; } else c = 0; } return m; };
   const DIG = /[0-9０-９]/;
   // 数字のまとまり（3桁区切りのカンマは、後ろがちょうど3桁のときだけ数字の一部とみなす。CSVの区切りと区別するため）
   // 符号は、直前が英数字でないときだけ数字の一部とみなす（2026-11-26 や ABC-123 のハイフンを負号と誤認しない）
@@ -279,8 +284,12 @@ const Diff = (() => {
     return out;
   }
   // 変わった範囲が数字にかかっていたら、数字全体（1,200 など）まで広げる
+  /* 変更の範囲を「数字全体」へ広げるのは、桁数がこれ以下のときだけ。
+     固定長テキスト（区切りのない数字の列）や 13 桁の JAN コードでは、広げると変わった桁が分からなくなる
+     （4回目のレビューで R04 が報告） */
+  const EXPAND_MAX = 12;
   function expandNumbers(arr, ranges, points, csv, numPts) {
-    const nums = numberSpans(arr, csv), out = [];
+    const nums = numberSpans(arr, csv).filter(n => n.en - n.st <= EXPAND_MAX), out = [];
     for (const [s0, e0] of ranges) {
       // 数字と数字の間に、数字でない文字（見えない文字など）が入った：両側の数字までを1つの変更として示す
       const mid = e0 > s0 && DIG.test(arr[s0 - 1] || '') && DIG.test(arr[e0] || ''), s = mid ? s0 - 1 : s0, e = mid ? e0 + 1 : e0;
@@ -312,7 +321,7 @@ const Diff = (() => {
     const backR = (ranges, f) => f ? ranges.map(([x, y]) => [f.idx[x], f.end[y - 1]]) : ranges;
     const backQ = (q, f, n) => !f ? q : q < f.idx.length ? f.idx[q] : f.end.length ? f.end[f.end.length - 1] : n;
     const backN = (np, f, n) => !f ? np : { head: new Set([...np.head].map(q => backQ(q, f, n))), tail: new Set([...np.tail].map(q => backQ(q, f, n))) };
-    const u = unit === 'auto' ? (wordish(s1 + s2) ? 'word' : 'char') : unit;
+    const u = unit === 'auto' ? (wordish(s1 + s2) && longRun(s1) <= AUTO_RUN && longRun(s2) <= AUTO_RUN ? 'word' : 'char') : unit;
     // 先頭・末尾の共通部分を先に除く（長い行でも違う部分だけを示せるように）
     let p = 0; while (p < A.length && p < B.length && A[p] === B[p]) p++;
     let s = 0; while (s < A.length - p && s < B.length - p && A[A.length - 1 - s] === B[B.length - 1 - s]) s++;
@@ -491,11 +500,34 @@ const Diff = (() => {
     });
     return res;
   }
+  /* 1つのまとまりが大きすぎると、［次の差分へ］でも変更点の一覧でもレポートでも中を動けない
+     （列が1つ増えた TSV で、4,160 行が「差分 1 箇所」になった。4回目のレビューで R04 が報告）。
+     BLK_MAX 行ごとに区切って、移動できる単位にする */
+  const BLK_MAX = 200;
+  function splitBig(rows, blocks) {
+    if (!blocks.some(b => b.r1 - b.r0 > BLK_MAX)) return blocks;
+    const out = [];
+    for (const b of blocks) {
+      const n = b.r1 - b.r0;
+      if (n <= BLK_MAX) { out.push(b); continue; }
+      const parts = Math.ceil(n / BLK_MAX), step = Math.ceil(n / parts);
+      let pa = b.a0, pb = b.b0;
+      for (let s = b.r0; s < b.r1; s += step) {
+        const e = Math.min(b.r1, s + step);
+        let a1 = pa, b1 = pb;
+        for (let i = s; i < e; i++) { const r = rows[i]; if (r.a >= 0) a1 = r.a + 1; if (r.b >= 0) b1 = r.b + 1; }
+        out.push({ r0: s, r1: e, a0: pa, a1, b0: pb, b1 });
+        pa = a1; pb = b1;
+      }
+    }
+    for (let k = 0; k < out.length; k++) for (let i = out[k].r0; i < out[k].r1; i++) rows[i].blk = k;
+    return out;
+  }
   function addR(arr, s, e) {
     if (e <= s) return;
     const last = arr[arr.length - 1];
     if (last && last[1] >= s) last[1] = Math.max(last[1], e); else arr.push([s, e]);
   }
 
-  return { myers, seq, buildRows, chars, numberDeltas };
+  return { myers, seq, buildRows, chars, numberDeltas, splitBig };
 })();

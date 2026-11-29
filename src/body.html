@@ -13,7 +13,7 @@
   <div id="hdrFiles">
     <button class="hf" data-side="0" title="左のファイル"><span class="badge">左</span><span class="nm">未選択</span></button>
     <button class="hf" data-side="1" title="右のファイル"><span class="badge">右</span><span class="nm">未選択</span></button>
-    <button id="btnSlots" class="hdr-btn" aria-expanded="true" aria-controls="slots" title="ファイル欄（文字コード・保存・閉じるなど）を開く／たたむ"><i data-i="chevron-down"></i></button>
+    <button id="btnSlots" class="hdr-btn" aria-expanded="true" aria-controls="slots" title="ファイル欄（文字コード・閉じるなど）を開く／たたむ"><i data-i="chevron-down"></i></button>
   </div>
   <div class="right">
     <button id="btnFull" title="全画面表示（ヘッダを隠す）。戻すときは Esc または右上のボタン"><i data-i="maximize"></i>全画面</button>
@@ -50,15 +50,6 @@
         <button id="tLast" title="最後の差分"><i data-i="arrow-down-to-line"></i></button>
       </div>
       <div class="sep"></div>
-      <div class="grp">
-        <button id="tToR" title="現在の差分を右へコピー (Alt+→)"><i data-i="arrow-right"></i>右へ</button>
-        <button id="tToL" title="現在の差分を左へコピー (Alt+←)"><i data-i="arrow-left"></i>左へ</button>
-        <button id="tAllToR" title="すべての差分を右へコピー"><i data-i="chevrons-right"></i>全て右へ</button>
-        <button id="tAllToL" title="すべての差分を左へコピー"><i data-i="chevrons-left"></i>全て左へ</button>
-        <button id="tUndo" title="元に戻す (Ctrl+Z)"><i data-i="undo-2"></i></button>
-        <button id="tRedo" title="やり直し (Ctrl+Y)"><i data-i="redo-2"></i></button>
-      </div>
-      <div class="sep"></div>
       <label title="差分のある行と前後3行だけを表示"><input type="checkbox" id="oFold">差分のみ表示</label>
       <details class="pop" id="oPop">
         <summary title="空白・大文字小文字・空行・全角半角の扱い"><i data-i="sliders-horizontal"></i>比較条件 <span id="oBadge" class="pop-badge" hidden></span></summary>
@@ -89,7 +80,7 @@
       <aside class="nt-panel" id="tvNotes" aria-label="変更点の一覧"></aside>
       <div class="empty-hint" id="textHint"><div class="big">⇆</div>
         比較したいファイルを2つドロップしてください<br>
-        <span style="font-size:12.5px">テキスト / ソースコード / PDF / Word / Excel / PowerPoint / 画像 に対応<br>上のファイル欄の「テキストを入力」から、直接貼り付けて比べることもできます</span></div>
+        <span style="font-size:12.5px">テキスト / ソースコード / PDF / Word / Excel / PowerPoint / 画像 に対応<br>比較専用のツールです（読み込んだファイルを書き換えることはありません）</span></div>
     </div>
     <div class="statusbar" id="textStatus" role="status" aria-live="polite"></div>
   </section>
@@ -104,6 +95,7 @@
         <button class="toolbtn" data-tool="rect" aria-pressed="false" title="四角枠"><i data-i="square"></i>枠</button>
         <button class="toolbtn" data-tool="note" aria-pressed="false" title="付箋（クリックした位置に貼る）"><i data-i="sticky-note"></i>付箋</button>
         <button class="toolbtn" data-tool="eraser" aria-pressed="false" title="消しゴム（クリックした注釈を削除）"><i data-i="eraser"></i>消去</button>
+        <span class="pv-hint" role="note">ペン・マーカー・枠・付箋・消去は、マウスまたは指で描きます（キーボードだけでは描けません）。変更箇所への「確認済」「ひとこと」は、キーボードだけでも記録できます</span>
       </div>
       <button id="pvChanges" class="toolbtn" aria-pressed="false" title="重ね合わせで見つけた変更箇所を、番号付きの枠で表示（枠の番号をクリックすると、確認の状態とひとことを付けられます）"><i data-i="scan-search"></i>変更箇所</button>
       <div class="grp swatches" id="swatches"></div>

@@ -8,7 +8,7 @@ const TV = (() => {
   const panes = [$('#paneL'), $('#paneR')];
   const st = {
     rows: [], blocks: [], view: [], rowToView: new Int32Array(0), cur: -1, hit: -1,
-    expanded: new Set(), undo: [], redo: [], maxCols: 0, charW: 7.8, dirty: true, identicalBytes: false,
+    expanded: new Set(), maxCols: 0, charW: 7.8, dirty: true, identicalBytes: false,
     unified: false, uv: [], vToU: new Int32Array(0)
   };
   /* view index -> display row index (differs in unified/一列 mode) */
@@ -56,7 +56,7 @@ const TV = (() => {
      33箇所中18箇所が番号だけの差になったと報告） */
   const PAGE_SEP = /^===== (ページ|スライド) [0-9]+ =====$/;
   function keysOf(side, lines) {
-    const s = S[side]; if (!s || s.dirty) return null;
+    const s = S[side]; if (!s) return null;
     if (s.cmpKeys && s.cmpKeys.length === lines.length) return s.cmpKeys;
     if (s.kind === 'pdf' || s.kind === 'pptx') return s._sepKeys && s._sepKeys.src === lines ? s._sepKeys.keys : (s._sepKeys = { src: lines, keys: lines.map(l => PAGE_SEP.test(l) ? l.replace(/ [0-9]+ / , ' ') : l) }).keys;
     return null;
@@ -135,7 +135,8 @@ const TV = (() => {
       while (i < rows.length && 'cdi'.includes(rows[i].t)) { const x = rows[i]; x.blk = blocks.length; if (x.a >= 0) pa = x.a + 1; if (x.b >= 0) pb = x.b + 1; i++; }
       blocks.push({ r0, r1: i, a0, a1: pa, b0, b1: pb });
     }
-    return { rows, blocks };
+    // 空行を無視する経路でも、大きすぎるまとまりは分ける（R04 B6）
+    return { rows, blocks: Diff.splitBig(rows, blocks) };
   }
 
   function buildView() {
@@ -243,6 +244,9 @@ const TV = (() => {
   function txt(str, zw = false) {
     const ws = Settings.get('showWs');
     if (!ws && !zw) return esc(str);
+    /* 1文字ずつ見るのは、長い行では重い（1行100万文字の折り返しで約31秒固まった。4回目のレビューで R20 が報告）。
+       見せたい文字が1つもない行は、まとめて組み立てる */
+    if (!ZW_RE.test(str) && (!zw || !LOOKALIKE_RE.test(str)) && !(ws ? /[\t \u3000]/ : /\s/).test(str)) return esc(str);
     let out = '';
     for (const c of String(str)) {
       if (ws && WS[c]) out += WS[c];
@@ -296,6 +300,7 @@ const TV = (() => {
   const mkHtml = (mk, name) => name ? `<span class="mk" role="img" aria-label="${name}">${mk}</span>` : `<span class="mk" aria-hidden="true">${mk}</span>`;
   /* 見た目で分からない違いを、記号と文字コードで見せる（変更点の一覧・レポートで使う。設定によらず必ず出す） */
   function oddHtml(str) {
+    if (!ZW_RE.test(str) && !LOOKALIKE_RE.test(str) && !/\s/.test(str)) return esc(str);
     let out = '';
     for (const c of String(str)) out += WS[c] || (ZW_RE.test(c) ? zwHtml(c) : LOOKALIKE_RE.test(c) ? lkHtml(c) : esc(c));
     return out;
@@ -464,13 +469,6 @@ const TV = (() => {
       const r = st.rows[ent];
       if (r && r.blk >= 0 && r.blk !== st.cur) { st.cur = r.blk; render(); status(); }
     });
-    el.addEventListener('dblclick', e => {
-      const row = e.target.closest('.row'); if (!row) return;
-      const ent = st.view[+row.dataset.v]; if (typeof ent !== 'number') return;
-      const side = +(row.dataset.s || 0);
-      const r = st.rows[ent], li = side ? r.b : r.a;
-      App.openEditor(side, li >= 0 ? li : null);
-    });
   }
   window.addEventListener('resize', () => { if (applyLayout()) return; if (App.tab === 'text') render(); });
 
@@ -553,53 +551,6 @@ const TV = (() => {
   function prev() {
     if (st.cur <= 0) { if (st.cur === 0) toast('最初の差分です'); return go(0); }
     go(st.cur - 1);
-  }
-
-  /* ---- merge / undo ---- */
-  function ensureSide(side) {
-    if (!S[side]) S[side] = App.newTextSide();
-    return S[side];
-  }
-  function snapshot() { return { L: S[0] ? S[0].lines : null, R: S[1] ? S[1].lines : null, nl: [S[0] ? S[0].finalNL : null, S[1] ? S[1].finalNL : null], cur: st.cur }; }
-  function pushUndo() { st.undo.push(snapshot()); if (st.undo.length > 200) st.undo.shift(); st.redo = []; }
-  function restore(s) {
-    if (S[0] && s.L) { S[0].lines = s.L; if (s.nl && s.nl[0] != null) S[0].finalNL = s.nl[0]; }
-    if (S[1] && s.R) { S[1].lines = s.R; if (s.nl && s.nl[1] != null) S[1].finalNL = s.nl[1]; }
-    st.cur = s.cur; App.afterEdit(0, true); App.afterEdit(1, true); compare(true);
-  }
-  function undo() { if (!st.undo.length) return toast('元に戻す操作はありません'); st.redo.push(snapshot()); restore(st.undo.pop()); }
-  function redo() { if (!st.redo.length) return toast('やり直す操作はありません'); st.undo.push(snapshot()); restore(st.redo.pop()); }
-  function resetHistory() { st.undo = []; st.redo = []; }
-
-  function canMerge() {
-    if (!S[0] && !S[1]) return false;
-    for (const s of S) if (s && s.noText) { toast('画像ファイルはテキストとして結合できません', true); return false; }
-    return true;
-  }
-  function applyCopy(dir, b) {
-    const src = dir === 0 ? 0 : 1, dst = 1 - src;
-    const A = L(src), B = ensureSide(dst).lines;
-    const [s0, s1, d0, d1] = src === 0 ? [b.a0, b.a1, b.b0, b.b1] : [b.b0, b.b1, b.a0, b.a1];
-    S[dst].lines = B.slice(0, d0).concat(A.slice(s0, s1), B.slice(d1));
-  }
-  function copyCur(dir) {
-    if (!canMerge()) return;
-    const b = st.blocks[st.cur]; if (!b) return toast('差分を選択してください');
-    pushUndo(); applyCopy(dir, b);
-    App.afterEdit(dir === 0 ? 1 : 0); compare(true);
-    if (st.blocks.length) go(Math.min(st.cur, st.blocks.length - 1));
-  }
-  async function copyAll(dir) {
-    if (!canMerge()) return;
-    if (!st.blocks.length) return toast('差分はありません');
-    const to = dir === 0 ? '右' : '左', from = dir === 0 ? '左' : '右';
-    const ok = await modal({ title: `すべての差分を${to}へコピー`, html: `${st.blocks.length} 箇所の差分すべてを、${from}の内容で${to}に上書きします。<br>${to}は${from}と同じ内容になり、比較結果は「同一」になります（${to}のファイルはまだ保存されません）。<br><span class="muted">元に戻す（Ctrl+Z）で戻せます。</span>`,
-      buttons: [{ label: 'キャンセル', value: false }, { label: `${to}へコピーする`, primary: true, value: true }] });
-    if (!ok) return;
-    pushUndo();
-    for (let i = st.blocks.length - 1; i >= 0; i--) applyCopy(dir, st.blocks[i]);
-    App.afterEdit(dir === 0 ? 1 : 0); compare(true);
-    toast(dir === 0 ? '左の内容を右へすべてコピーしました' : '右の内容を左へすべてコピーしました');
   }
 
   /* ---- search ---- */
@@ -792,9 +743,6 @@ const TV = (() => {
       if (!same && shifted()) msg += `<span>（数式の参照の番号だけがずれている ${fmtNum(shifted())} 行は、同じとして扱っています）</span>`;
       const nn = noNLSide();
       if (!same && nn >= 0) msg += `<span>（末尾の改行の有無が異なります：${nn ? '右' : '左'}は改行なしで終わる）</span>`;
-      // 差分をコピーした・編集した結果の「同一」は、元のファイルが同一という意味ではないことを示す
-      const ed = [0, 1].filter(i => S[i].dirty);
-      if (ed.length) msg += `<span style="color:#b45309">（${ed.map(i => i ? '右' : '左').join('・')}は編集後・未保存の内容です。元のファイルどうしの結果ではありません。元に戻す：Ctrl+Z）</span>`;
       }
     } else {
       let dl = 0, il = 0, cl = 0;
@@ -965,7 +913,7 @@ const TV = (() => {
     }
     if (shifted()) extra.push(`数式の参照の番号だけがずれている ${fmtNum(shifted())} 行は、変更に数えていません`);
     const lnW = o.notes ? 96 : 62;
-    const info = (s, h) => !o.files ? esc(s.name) : `${esc(s.name)}<br><span class="sub">${s.size ? fmtSize(s.size) + '・' : ''}更新 ${fmtDate(s.mtime)}${s.kind === 'text' ? '・' + (Enc.NAMES[s.enc] || s.enc) + '・' + (Enc.EOLNAME[s.eol] || '') : ''}${h ? `<br>SHA-256: ${h}` : ''}${s.dirty ? '<br><b style="color:#b42318">※ 未保存の編集を含む内容です（元のファイルとは異なります）</b>' : ''}</span>`;
+    const info = (s, h) => !o.files ? esc(s.name) : `${esc(s.name)}<br><span class="sub">${s.size ? fmtSize(s.size) + '・' : ''}更新 ${fmtDate(s.mtime)}${s.kind === 'text' ? '・' + (Enc.NAMES[s.enc] || s.enc) + '・' + (Enc.EOLNAME[s.eol] || '') : ''}${h ? `<br>SHA-256: ${h}` : ''}</span>`;
     const css = `*{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 body{font-family:"BIZ UDPGothic","Meiryo",sans-serif;margin:20px;color:#222}h1{font-size:18px;margin:0 0 8px}
 table{border-collapse:collapse;width:100%;table-layout:fixed;font-family:"BIZ UDGothic","MS Gothic",monospace;font-size:12.5px}
@@ -1042,9 +990,6 @@ ${uni ? `<table class="files"><tr><th>左</th><td>${info(S[0], h0)}</td></tr><tr
   $('#tFirst').onclick = () => go(0);
   $('#tLast').onclick = () => go(st.blocks.length - 1);
   $('#tPrev').onclick = prev; $('#tNext').onclick = next;
-  $('#tToR').onclick = () => copyCur(0); $('#tToL').onclick = () => copyCur(1);
-  $('#tAllToR').onclick = () => copyAll(0); $('#tAllToL').onclick = () => copyAll(1);
-  $('#tUndo').onclick = undo; $('#tRedo').onclick = redo;
   $('#tFind').onclick = find;
   $('#searchBox').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); find(); } else if (e.key === 'Escape') { st.hit = -1; render(); e.target.blur(); } });
   $('#searchBox').addEventListener('input', () => { st.hit = -1; });
@@ -1069,5 +1014,5 @@ ${uni ? `<table class="files"><tr><th>左</th><td>${info(S[0], h0)}</td></tr><tr
     if (['unit', 'showWs', 'numDelta', 'wrap', 'fontSize'].includes(k)) { st.wrapDirty = true; if (App.tab === 'text') render(); }
   });
 
-  return { compare, activate, invalidate, next, prev, go, copyCur, copyAll, undo, redo, find, resetHistory, pushUndo, status, render, st, noteRows, renderNotes };
+  return { compare, activate, invalidate, next, prev, go, find, status, render, st, noteRows, renderNotes };
 })();

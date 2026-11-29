@@ -72,7 +72,10 @@ const Enc = (() => {
     if (enc === 'binary') return hexdump(bytes);
     if (enc === 'utf-8-bom') {
       const b = (bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF) ? bytes.subarray(3) : bytes;
-      return new TextDecoder('utf-8').decode(b);
+      /* ignoreBOM: 先頭の BOM は上で1つだけ外す。TextDecoder の既定にまかせると、
+         BOM が2つあるファイルの2つめも黙って落ち、BOM が1つのファイルと「内容は同一」になってしまう
+         （4回目のレビューで R20 が報告）。残った BOM は見えない文字として差分に出す */
+      return new TextDecoder('utf-8', { ignoreBOM: true }).decode(b);
     }
     // TextDecoder strips a BOM automatically for utf-8/utf-16
     return new TextDecoder(enc).decode(bytes);
@@ -103,22 +106,12 @@ const Enc = (() => {
     return (tables[enc] = m);
   }
 
-  /* returns {bytes, unmapped} */
+  /* 文字列をバイト列にする（{bytes, unmapped} を返す）。
+     ShibaDiff は比較専用のツールなので、これを使うのはパッチ（git 形式の差分）の出力だけ。
+     パッチが扱う文字コード（UTF-8・Shift_JIS・EUC-JP・ISO-2022-JP）だけに対応する
+     ＊v1.5.14 まではファイルの保存にも使っていたが、編集・保存の機能はなくした */
   function encode(str, enc) {
-    if (enc === 'utf-8' || enc === 'binary') return { bytes: new TextEncoder().encode(str), unmapped: 0 };
-    if (enc === 'utf-8-bom') {
-      const b = new TextEncoder().encode(str), o = new Uint8Array(b.length + 3);
-      o.set([0xEF, 0xBB, 0xBF]); o.set(b, 3); return { bytes: o, unmapped: 0 };
-    }
-    if (enc === 'utf-16le' || enc === 'utf-16be') {
-      const o = new Uint8Array(2 + str.length * 2), le = enc === 'utf-16le';
-      o[0] = le ? 0xFF : 0xFE; o[1] = le ? 0xFE : 0xFF;
-      for (let i = 0; i < str.length; i++) {
-        const c = str.charCodeAt(i);
-        o[2 + i * 2] = le ? c & 0xFF : c >> 8; o[3 + i * 2] = le ? c >> 8 : c & 0xFF;
-      }
-      return { bytes: o, unmapped: 0 };
-    }
+    if (enc === 'utf-8' || enc === 'utf-8-bom' || enc === 'binary') return { bytes: new TextEncoder().encode(str), unmapped: 0 };
     const t = table(enc), out = []; let unmapped = 0;
     if (enc === 'iso-2022-jp') {
       let mode = 0; // 0 ascii, 1 jis0208, 2 半角カナ（JIS X 0201 片仮名。ESC ( I）

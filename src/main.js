@@ -19,12 +19,9 @@ const App = (() => {
     return null;
   }
 
-  // 変更の有無の判定に使う内容（末尾の改行の有無も含める）
-  const textSig = s => s.lines.join('\n') + (s.finalNL !== false && s.lines.length ? '\n' : '');
   function setText(s, text) {
     const sp = Enc.splitLines(text);
     s.lines = sp.lines; s.eol = sp.eol; s.mixed = sp.mixed; s.finalNL = sp.finalNL;
-    s.orig = textSig(s);
   }
 
   async function prepare(s) {
@@ -48,7 +45,7 @@ const App = (() => {
       s.kind = 'image'; s.noText = true; s.mime = sn;
       s.frames = animFrames(b, sn);
       if (s.frames > 1) toast(`「${s.name}」は動く画像（${s.frames} コマ）です。比べるのは1コマ目だけです（2コマ目以降の違いは分かりません）`, true, 9000);
-      s.lines = []; s.orig = ''; s.eol = '\r\n';
+      s.lines = []; s.eol = '\r\n';
       s.getPages = async () => (s._pages || (s._pages = await Pages.fromImage(b, sn)));
       await s.getPages();
       /* 劣化のない形式（PNG・BMP・GIF・WebP）は、画面の取り込み・版下・書き出した図とみなし、ずれを許さずに比べる。
@@ -136,15 +133,7 @@ const App = (() => {
     if (t.length) toast(`${t.join('と')}には変更履歴が残っています。変更をすべて承諾した状態の文字で比較します（削除された文字は比較に出ません）`, false, 8000);
   }
 
-  /* 保存していない変更がある側を置き換える前に確認する（置き換えると元に戻す履歴も消えるため） */
-  async function confirmDiscard(sides, verb) {
-    const d = sides.filter(i => S[i] && S[i].dirty);
-    if (!d.length) return true;
-    const names = d.map(i => `${i ? '右' : '左'}の「${esc(S[i].name)}」`).join('と');
-    return !!await modal({ title: '保存していない変更', html: `${names}には保存していない変更があります。${verb}と変更は失われます。続けてもよろしいですか？`, buttons: [{ label: 'キャンセル', value: false }, { label: '続ける', primary: true, value: true }] });
-  }
   async function loadFile(side, file) {
-    if (!await confirmDiscard([side], '別のファイルを読み込む')) return;
     if (!await confirmForget([side], '別のファイルを読み込む', false)) return;
     toast(''); // 前のファイルについての通知を残さない（新しいファイルの案内と取り違えるため）
     try {
@@ -164,7 +153,6 @@ const App = (() => {
   }
   // rel：フォルダ比較の一覧から開いたときの、フォルダからの相対パス（ファイル欄の説明と、パッチの見出しに使う）
   async function loadPair(files, rel) {
-    if (!await confirmDiscard([0, 1], '別のファイルを読み込む')) return false;
     if (!await confirmForget([0, 1], '別のファイルを読み込む', false)) return false;
     toast(''); // 前のファイルについての通知を残さない
     let failed = false; // 読み込めなかったものがあれば、その通知を残す（変更履歴の通知で上書きしない）
@@ -191,7 +179,6 @@ const App = (() => {
   }
 
   function changed(sides) {
-    TV.resetHistory();
     sides.forEach(updateSlot);
     TV.invalidate();
     PageMatch.invalidate();
@@ -212,19 +199,6 @@ const App = (() => {
     toast(`${S.some(s => s && s.kind === 'pdf' && visualOnly(s)) ? '文字情報のない画像（スキャン）' : '画像ファイル'}が含まれるため、「重ね合わせ比較」に切り替えました`, false, 4500);
   }
 
-  function newTextSide() {
-    return { name: '(新規テキスト)', size: 0, mtime: Date.now(), bytes: null, key: 'new|' + Date.now() + Math.random(), kind: 'text', enc: 'utf-8', eol: '\r\n', finalNL: true, lines: [], orig: '', getPages() { return Promise.resolve(this._pages || (this._pages = Pages.fromText(this.lines, this.name))); } };
-  }
-
-  /* called after the model lines of a side changed */
-  function afterEdit(side, quiet) {
-    const s = S[side]; if (!s) return;
-    s.dirty = textSig(s) !== s.orig;
-    s._pages = s.kind === 'pdf' || s.kind === 'image' ? s._pages : null;
-    updateSlot(side);
-    if (s.kind !== 'pdf' && s.kind !== 'image') { PV.invalidate(side); OV.invalidate(); }
-    void quiet;
-  }
 
   /* ---------- ヘッダのファイル名：左右の違う部分が見えるように縮める ---------- */
   // 1) 左右の名前の共通の先頭が長ければ「…」にして、違う部分から出す（例：…v3.pptx ／ …v4_提出版.pptx）
@@ -270,15 +244,26 @@ const App = (() => {
     // 1) 左右とも全体を入れて、それぞれに割り当てられた幅を測る 2) その幅に収めた名前を入れる（片側ずつだと、もう片側の幅が変わるため）
     const items = [0, 1].map(side => {
       const hf = $(`#hdrFiles .hf[data-side="${side}"]`), nm = $('.nm', hf), s = S[side];
-      const dirty = s && hf.dataset.dirty === '1' ? '<span class="dirty" title="未保存の変更があります">● </span>' : '';
-      if (s) nm.innerHTML = dirty + esc(s.name); else nm.textContent = 'ファイルを選択';
-      return { side, nm, s, dirty };
+      if (s) nm.innerHTML = esc(s.name); else nm.textContent = 'ファイルを選択';
+      return { side, nm, s };
     });
-    for (const it of items) { if (it.s) { it.over = it.nm.scrollWidth > it.nm.clientWidth + 1; it.w = it.nm.clientWidth - (it.dirty ? textWidth('● ', it.nm) : 0); } }
-    for (const it of items) if (it.s && it.over) it.nm.innerHTML = it.dirty + esc(fitName(it.s.name, S[1 - it.side] && S[1 - it.side].name, it.nm, it.w - 2));
+    for (const it of items) { if (it.s) { it.over = it.nm.scrollWidth > it.nm.clientWidth + 1; it.w = it.nm.clientWidth; } }
+    for (const it of items) if (it.s && it.over) it.nm.innerHTML = esc(fitName(it.s.name, S[1 - it.side] && S[1 - it.side].name, it.nm, it.w - 2));
+  }
+  /* ファイル欄の名前も、入らないときは「違う部分」から出す。
+     末尾を「…」で切るだけだと、長い名前で左右の区別がつかなかった
+     （720×450 で左右とも同じ表示に。4回目のレビューで R18 が報告） */
+  function fitSlotNames() {
+    const items = [0, 1].map(side => {
+      const fn = $('.fname', slots[side]), s = S[side];
+      if (s) fn.innerHTML = esc(s.name);
+      return { side, fn, s };
+    });
+    for (const it of items) if (it.s) { it.over = it.fn.scrollWidth > it.fn.clientWidth + 1; it.w = it.fn.clientWidth; }
+    for (const it of items) if (it.s && it.over) it.fn.innerHTML = esc(fitName(it.s.name, S[1 - it.side] && S[1 - it.side].name, it.fn, it.w - 2));
   }
   let hdrT = 0;
-  window.addEventListener('resize', () => { clearTimeout(hdrT); hdrT = setTimeout(fitHdrNames, 120); });
+  window.addEventListener('resize', () => { clearTimeout(hdrT); hdrT = setTimeout(() => { fitHdrNames(); fitSlotNames(); }, 120); });
 
   /* ---------- file slot UI ---------- */
   const KIND = { pdf: 'PDF', docx: 'Word', xlsx: 'Excel', pptx: 'PowerPoint', image: '画像', binary: 'バイナリ', text: 'テキスト' };
@@ -287,14 +272,14 @@ const App = (() => {
     // ヘッダのファイル名（1行表示）
     const hf = $(`#hdrFiles .hf[data-side="${side}"]`);
     hf.classList.toggle('empty', !s);
-    hf.dataset.dirty = s && s.dirty ? '1' : '';
     hf.title = s ? `${side ? '右' : '左'}：${s.rel || s.name}（クリックでファイル欄を開く／たたむ）` : `${side ? '右' : '左'}のファイルを選択`;
     autoSlots(); fitHdrNames();
+    requestAnimationFrame(fitSlotNames);
     el.classList.toggle('loaded', !!s);
-    $('.fname', el).innerHTML = s ? `${s.dirty ? '<span class="dirty" title="未保存の変更があります">● </span>' : ''}${esc(s.name)}` : 'ファイルをドロップ、またはクリックして選択';
+    $('.fname', el).innerHTML = s ? esc(s.name) : 'ファイルをドロップ、またはクリックして選択';
     $('.fname', el).title = s ? s.rel || s.name : '';
     const info = $('.slot-info', el);
-    if (!s) { info.innerHTML = `<span class="meta"></span><button data-act="edit" title="テキストを直接入力・貼り付け"><i data-i="type"></i>テキストを入力</button>`; return; }
+    if (!s) { info.innerHTML = '<span class="meta"></span>'; return; }
     let meta = `${KIND[s.kind] || s.kind}`;
     if (s.rel) meta = `<span title="フォルダの中の場所：${esc(s.rel)}">${esc(s.rel.slice(0, s.rel.lastIndexOf('/') + 1))}</span>・` + meta;
     if (s.size) meta += `・${fmtSize(s.size)}`;
@@ -305,11 +290,9 @@ const App = (() => {
     if (s.tracked) meta += '・変更履歴あり';
     if (!s.lines.length || (s.lines.length === 1 && s.finalNL === false)) meta += '・改行なし';
     if (s.kind === 'text' || s.kind === 'binary') {
-      html += `<select data-act="enc" title="文字コード（変更すると読み直します）">${Enc.LIST.map(e => `<option value="${e}"${e === s.enc ? ' selected' : ''}>${Enc.NAMES[e]}</option>`).join('')}</select>`;
-      html += `<select data-act="eol" title="保存時の改行コード">${['\r\n', '\n', '\r'].map(e => `<option value="${encodeURIComponent(e)}"${e === s.eol ? ' selected' : ''}>${Enc.EOLNAME[e]}</option>`).join('')}</select>`;
+      html += `<select data-act="enc" title="文字コード（変更すると、この文字コードとして読み直します）">${Enc.LIST.map(e => `<option value="${e}"${e === s.enc ? ' selected' : ''}>${Enc.NAMES[e]}</option>`).join('')}</select>`;
     }
     html += `<span class="meta" title="${esc(meta)}">${esc(meta)}</span><span class="grow"></span>`;
-    if (!s.noText) html += `<button data-act="edit" title="テキストを編集（行をダブルクリックでも開きます）"><i data-i="pencil"></i>編集</button><button data-act="save" title="${s.kind === 'text' ? '保存' : 'テキストとして保存'}"><i data-i="save"></i>保存</button>`;
     html += `<button data-act="close" title="閉じる"><i data-i="x"></i></button>`;
     info.innerHTML = html;
   }
@@ -328,26 +311,21 @@ const App = (() => {
       const act = e.target.dataset.act, s = S[side]; if (!s) return;
       if (act === 'enc') {
         const enc = e.target.value;
-        if (s.dirty) { s.enc = enc; toast(`保存時の文字コードを ${Enc.NAMES[enc]} にしました`); return; }
         if (!s.bytes) { s.enc = enc; return; }
         s.enc = enc; s.kind = enc === 'binary' ? 'binary' : 'text';
         const eol = s.eol; setText(s, Enc.decode(s.bytes, enc)); if (s.bytes.length === 0) s.eol = eol;
         s._pages = null; changed([side]);
-        // ここでの切り替えは「この文字コードとして読み直す」こと（別の文字コードへの変換ではない）。合わない文字コードを選ぶと文字化けし、
-        // そのまま保存すると元に戻せないので、読めない文字（U+FFFD）があれば知らせる
+        // ここでの切り替えは「この文字コードとして読み直す」こと。合わない文字コードを選ぶと文字化けして
+        // 比較の結果が当てにならないので、読めない文字（U+FFFD）があれば知らせる
         const bad = enc === 'binary' ? 0 : s.lines.reduce((n, l) => n + (l.split('\uFFFD').length - 1), 0);
-        if (bad) toast(`${Enc.NAMES[enc]} として読み直しましたが、読めない文字が ${fmtNum(bad)} 個あります（文字化けしています）。このまま保存すると元に戻せません。文字コードを選び直してください`, true, 9000);
+        if (bad) toast(`${Enc.NAMES[enc]} として読み直しましたが、読めない文字が ${fmtNum(bad)} 個あります（文字化けしています）。この文字コードでは正しく比較できません。選び直してください`, true, 9000);
         else if (enc !== 'binary') toast(`${Enc.NAMES[enc]} として読み直しました`);
-      } else if (act === 'eol') {
-        s.eol = decodeURIComponent(e.target.value); s.dirty = true; updateSlot(side); TV.status();
       }
     });
     el.addEventListener('click', e => {
       const b = e.target.closest('button[data-act]'); if (!b) return;
       const act = b.dataset.act;
-      if (act === 'edit') openEditor(side, null);
-      else if (act === 'save') saveSide(side);
-      else if (act === 'close') closeSide(side);
+      if (act === 'close') closeSide(side);
     });
   });
 
@@ -370,97 +348,8 @@ const App = (() => {
   }
   async function closeSide(side) {
     const s = S[side]; if (!s) return;
-    if (s.dirty) {
-      const ok = await modal({ title: '閉じる', html: `「${esc(s.name)}」には保存していない変更があります。閉じてもよろしいですか？`, buttons: [{ label: 'キャンセル', value: false }, { label: '閉じる', primary: true, value: true }] });
-      if (!ok) return;
-    }
     if (!await confirmForget([side], '閉じる')) return;
     toast(''); disposeSide(s); S[side] = null; changed([side]);
-  }
-
-  async function openEditor(side, line) {
-    const s = S[side];
-    if (s && s.noText) return toast('画像ファイルは編集できません');
-    // 末尾の改行も編集欄に出す（出さないと、適用しただけで末尾の改行が消える）
-    const txt = s ? s.lines.join('\n') + (s.finalNL !== false && s.lines.length ? '\n' : '') : '';
-    const res = await modal({
-      title: `${side ? '右' : '左'}のテキストを${s ? '編集' : '入力'}${s ? ' — ' + s.name : ''}`, wide: true,
-      html: `<textarea id="edTa" spellcheck="false" wrap="off" aria-label="${side ? '右' : '左'}のテキスト" aria-describedby="edHint"></textarea><div class="muted" id="edHint" style="margin-top:6px">${s && s.kind !== 'text' ? '※ 抽出したテキストを編集します（元の文書は変更されません）。' : ''}「適用」（<kbd>Ctrl</kbd>+<kbd>Enter</kbd>）で比較をやり直します。Tabキーでタブを入力できます（ボタンへ移るときは <kbd>Shift</kbd>+<kbd>Tab</kbd>）。</div>`,
-      buttons: [{ label: 'キャンセル', value: null }, { label: '適用', primary: true, value: m => $('#edTa', m).value }],
-      // 入力した内容があるときは、Esc で捨てる前に確かめる
-      guard: m => $('#edTa', m).value === txt || modal({ title: '入力の破棄', html: '入力した内容を捨てて閉じますか？', buttons: [{ label: '入力に戻る', value: false }, { label: '捨てて閉じる', primary: true, value: true }] }),
-      onOpen: (m, close) => {
-        const ta = $('#edTa', m); ta.value = txt; ta.focus();
-        ta.addEventListener('keydown', e => {
-          if (e.key === 'Tab' && !e.shiftKey && !e.ctrlKey) { e.preventDefault(); ta.setRangeText('\t', ta.selectionStart, ta.selectionEnd, 'end'); }
-          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) { e.preventDefault(); close(ta.value); }
-        });
-        if (line != null) {
-          let pos = 0; for (let i = 0; i < line && pos >= 0; i++) pos = txt.indexOf('\n', pos) + 1;
-          ta.setSelectionRange(pos, pos);
-          const lh = parseFloat(getComputedStyle(ta).lineHeight) || 18; ta.scrollTop = Math.max(0, line * lh - ta.clientHeight / 3);
-        } else ta.setSelectionRange(0, 0);
-      }
-    });
-    if (res == null || res === txt) return;
-    TV.pushUndo();
-    if (!S[side]) { S[side] = newTextSide(); }
-    const ls = res === '' ? [] : res.split(/\r\n|\r|\n/);
-    const endsNL = ls.length > 1 && ls[ls.length - 1] === '';
-    if (endsNL) ls.pop();
-    S[side].finalNL = endsNL || !ls.length;
-    S[side].lines = ls;
-    afterEdit(side);
-    TV.compare(true);
-  }
-
-  async function saveSide(side) {
-    const s = S[side]; if (!s) return;
-    if (s.kind === 'binary') return toast('バイナリファイルは保存できません', true);
-    const isText = s.kind === 'text';
-    let enc = isText ? s.enc : 'utf-8';
-    const body = s.lines.join(s.eol || '\r\n') + (s.finalNL && s.lines.length ? (s.eol || '\r\n') : '');
-    if (!isText) {
-      const ok = await modal({ title: '保存の確認', html: `「${esc(s.name)}」の文書そのものではなく、<b>取り出した文字だけ</b>をテキストファイル（UTF-8）として保存します。`, buttons: [{ label: 'キャンセル', value: false }, { label: 'テキストとして保存', primary: true, value: true }] });
-      if (!ok) return;
-    }
-    // 元が英数字だけのファイルに日本語が入った → 文字コードを決めてもらう
-    if (isText && s.asciiOnly && s.enc === 'utf-8' && /[^\x00-\x7F]/.test(body)) {
-      const v = await modal({ title: '保存する文字コード', html: '元のファイルは英数字だけだったため、文字コードが決まっていません。<br>日本語を含めて保存する文字コードを選んでください。<br><span class="muted">Windows の設定ファイル（.ini / .bat など）は Shift_JIS が一般的です。</span>', buttons: [{ label: 'キャンセル', value: null }, { label: 'UTF-8', value: 'utf-8' }, { label: 'Shift_JIS', value: 'shift_jis' }] });
-      if (!v) return;
-      enc = v; s.enc = v;
-    }
-    if (isText && s.mixed && !s.mixedOk) {
-      const ok = await modal({ title: '改行コードの確認', html: `このファイルは改行コードが混在していました（CRLF と LF など）。<br>保存すると、すべての行が <b>${Enc.EOLNAME[s.eol] || 'CRLF'}</b> に統一されます。<br><span class="muted">改行コードはファイル欄のプルダウンで変更できます。</span>`, buttons: [{ label: 'キャンセル', value: false }, { label: '統一して保存', primary: true, value: true }] });
-      if (!ok) return;
-      s.mixedOk = true;
-    }
-    // 文字化けしたまま（読めなかった文字が「�」になったまま）保存しようとしている
-    const garbled = isText ? body.split('\uFFFD').length - 1 : 0;
-    if (garbled) {
-      const ok = await modal({ title: '文字化けの確認', html: `読めなかった文字（�）が ${fmtNum(garbled)} 個あります。合わない文字コードで読み込んでいる可能性があります。<br>このまま保存すると、文字化けしたままのファイルになり、元に戻せません。<br><span class="muted">ファイル欄の文字コードを選び直すと、読み直せます。</span>`, buttons: [{ label: '文字化けしたまま保存', value: true }, { label: 'キャンセル', primary: true, value: false }] });
-      if (!ok) return;
-    }
-    let { bytes, unmapped } = Enc.encode(body, enc);
-    if (unmapped) {
-      const v = await modal({ title: '文字コードの確認', html: `${Enc.NAMES[enc]} で表せない文字が ${unmapped} 個あります（「?」に置き換わります）。<br>UTF-8 で保存しますか？`, buttons: [{ label: 'キャンセル', value: null }, { label: 'そのまま保存', value: 'keep' }, { label: 'UTF-8で保存', primary: true, value: 'utf8' }] });
-      if (!v) return;
-      if (v === 'utf8') { enc = 'utf-8'; bytes = Enc.encode(body, enc).bytes; }
-    }
-    const hadBom = s.bytes && s.bytes.length >= 2 && ((s.bytes[0] === 0xFF && s.bytes[1] === 0xFE) || (s.bytes[0] === 0xFE && s.bytes[1] === 0xFF));
-    if (/^utf-16/.test(enc) && s.bytes && !hadBom) bytes = bytes.subarray(2); // 元にBOMがなければ付けない
-    const name = isText ? (s.name === '(新規テキスト)' ? '新規テキスト.txt' : s.name) : baseName(s.name) + '_抽出テキスト.txt';
-    const blob = new Blob([bytes], { type: 'application/octet-stream' });
-    let saved = false;
-    if (window.showSaveFilePicker) {
-      try {
-        const h = await window.showSaveFilePicker({ suggestedName: name });
-        const w = await h.createWritable(); await w.write(blob); await w.close(); saved = true;
-      } catch (e) { if (e && e.name === 'AbortError') return; }
-    }
-    if (!saved) download(name, blob);
-    if (isText) { s.asciiOnly = s.asciiOnly && !/[^\x00-\x7F]/.test(body); s.orig = textSig(s); s.dirty = false; s.enc = enc; s.bytes = bytes; s.size = bytes.length; updateSlot(side); }
-    toast(`保存しました（${Enc.NAMES[enc]}・${Enc.EOLNAME[s.eol] || 'CRLF'}）`);
   }
 
   /* ---------- tabs ---------- */
@@ -573,16 +462,12 @@ const App = (() => {
     // 変更点のコメントは左右の組（左のキー||右のキー）に付く。入れ替えると別の組になり、付けたコメントは表示されなくなるので知らせる
     // （消えてはいない。もう一度入れ替えると戻る）
     const had = S[0] && S[1] ? Object.keys(Notes.all()).length : 0;
-    S = [S[1], S[0]]; TV.resetHistory(); updateSlot(0); updateSlot(1);
+    S = [S[1], S[0]]; updateSlot(0); updateSlot(1);
     $('#busyLive').textContent = `左右を入れ替えました（左 ${S[0] ? S[0].name : 'なし'} ／ 右 ${S[1] ? S[1].name : 'なし'}）`;
     TV.invalidate(); PageMatch.invalidate(); PV.invalidate(0); PV.invalidate(1); OV.invalidate();
     if (had) toast(`左右を入れ替えました。変更点のコメント ${had} 件は、入れ替える前の左右の組に付いているため表示されません（もう一度入れ替えると戻ります）`, false, 7000);
   };
   $('#btnClear').onclick = async () => {
-    if (S.some(s => s && s.dirty)) {
-      const ok = await modal({ title: 'すべて閉じる', html: '保存していない変更があります。閉じてもよろしいですか？', buttons: [{ label: 'キャンセル', value: false }, { label: '閉じる', primary: true, value: true }] });
-      if (!ok) return;
-    }
     if (!await confirmForget([0, 1], 'すべて閉じる')) return;
     toast(''); S.forEach(disposeSide); S = [null, null]; changed([0, 1]);
   };
@@ -628,11 +513,7 @@ const App = (() => {
     if (app.tab === 'text') {
       if (e.altKey && e.key === 'ArrowDown') { e.preventDefault(); TV.next(); }
       else if (e.altKey && e.key === 'ArrowUp') { e.preventDefault(); TV.prev(); }
-      else if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); TV.copyCur(0); }
-      else if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); TV.copyCur(1); }
       else if (e.key === 'F5') { e.preventDefault(); TV.compare(true); toast('再比較しました'); }
-      else if (!inField && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); TV.undo(); }
-      else if (!inField && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); TV.redo(); }
       else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); $('#searchBox').focus(); $('#searchBox').select(); }
       else if (e.key === 'F3') { e.preventDefault(); TV.find(); }
       else if (!inField && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'n' || e.key === 'j')) TV.next();
@@ -644,7 +525,7 @@ const App = (() => {
     }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') { e.preventDefault(); $('input[type=file]', slots[!S[0] ? 0 : !S[1] ? 1 : 0]).click(); }
   });
-  // 保存していない編集、ファイルにもブラウザにも保存していない注釈・コメントがあるときは、ページを離れる前に確かめる
+  // ファイルにもブラウザにも保存していない注釈・コメントがあるときは、ページを離れる前に確かめる
   // ブラウザの印刷（Ctrl+P）は、［ページ・注釈］の「印刷 / PDF」で用意した内容だけを刷る。用意していないときは白紙になるので、
   // どうすれば印刷できるかを紙面に出す
   window.addEventListener('beforeprint', () => {
@@ -652,7 +533,7 @@ const App = (() => {
     area.innerHTML = '<div class="print-note"><b>ShibaDiff</b><br>この画面は、ブラウザの印刷（Ctrl+P）ではそのまま印刷できません。<br>・テキスト比較：［レポート］で HTML を出力し、それをブラウザで開いて印刷してください<br>・ページ・注釈：［印刷 / PDF］を押してください（注釈入りで印刷できます）<br>・重ね合わせ・フォルダ比較：［レポート］で HTML を出力してください</div>';
     window.addEventListener('afterprint', () => { const n = $('.print-note', area); if (n) n.remove(); }, { once: true });
   });
-  window.addEventListener('beforeunload', e => { if (S.some(s => s && s.dirty) || (Unsaved.on && (PV.annCount() || Notes.count()))) { e.preventDefault(); e.returnValue = ''; } });
+  window.addEventListener('beforeunload', e => { if (Unsaved.on && (PV.annCount() || Notes.count())) { e.preventDefault(); e.returnValue = ''; } });
 
   /* ---------- help ---------- */
   $('#btnHelp').onclick = () => modal({
@@ -660,23 +541,22 @@ const App = (() => {
     html: `
 <h4 style="margin-top:0">ファイルの読み込み</h4>
 画面の左半分にドロップすると左、右半分にドロップすると右に入ります（ドラッグ中に、入る側を強調して示します。2つまとめてドロップすると左右に入ります）。上のファイル名をクリックしても選択できます。<br>
-左右とも読み込むと、文字コード・保存・閉じるなどのファイル欄は自動でたたまれます（ヘッダ右のボタンで開く）。「全画面」でヘッダも隠せます（<kbd>Esc</kbd> で戻る）。<br>
+左右とも読み込むと、文字コード・閉じるなどのファイル欄は自動でたたまれます（ヘッダ右のボタンで開く）。「全画面」でヘッダも隠せます（<kbd>Esc</kbd> で戻る）。<br>
 対応形式: テキスト・ソースコード・CSV など（Shift_JIS / EUC-JP / JIS / UTF-8 / UTF-16 を自動判定）、PDF、Word(.docx)、Excel(.xlsx)、PowerPoint(.pptx)、画像（PNG / JPEG / GIF / BMP / WebP）。<br>
 <span class="muted">DocuWorks文書(.xdw)・旧Office形式(.doc/.xls/.ppt)・TIFFは中身を読めないため、PDFや新しい形式に変換してから読み込んでください。</span><br>
 Word はヘッダー・フッター・脚注・コメントも、Excel は数式（コピーした数式を含む）と非表示のシートも比較します。Word に変更履歴が残っているときは通知し、変更をすべて承諾した状態の文字で比較します。
-<h4>テキスト比較（WinMerge相当）</h4>
+<h4>テキスト比較</h4>
+<span class="muted">ShibaDiff は比較専用のツールです。読み込んだファイルを書き換えたり保存したりすることはありません（差分の記録には「パッチ」を使います）。</span>
 <table>
 <tr><td><kbd>Alt</kbd>+<kbd>↓</kbd> / <kbd>Alt</kbd>+<kbd>↑</kbd></td><td>次 / 前の差分へ（<kbd>N</kbd> / <kbd>P</kbd> でも可）</td></tr>
-<tr><td><kbd>Alt</kbd>+<kbd>→</kbd> / <kbd>Alt</kbd>+<kbd>←</kbd></td><td>選択中の差分を右へ / 左へコピー</td></tr>
-<tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd></td><td>元に戻す / やり直し</td></tr>
 <tr><td><kbd>Ctrl</kbd>+<kbd>F</kbd>、<kbd>F3</kbd></td><td>検索、次を検索</td></tr>
 <tr><td><kbd>F5</kbd></td><td>再比較</td></tr>
 <tr><td><kbd>Ctrl</kbd>+<kbd>O</kbd></td><td>ファイルを開く（左右のファイル欄は Tab で選んで Enter でも開けます）</td></tr>
-<tr><td>行をダブルクリック</td><td>その行の位置で編集画面を開く</td></tr>
 </table>
 左端の細い帯は全体の差分位置です（クリック・ドラッグで移動）。<b style="color:#b3261e">赤</b>＝削除・変更前（行頭に −、文字に取り消し線）、<b style="color:#0550ae">青</b>＝追加・変更後（行頭に ＋、文字に下線）。紫の枠が選択中の差分です。縦線の印は、反対側で文字が追加・削除された位置です。数字が変わったときは差と増減率を表示します。<br>
 行の折り返し・空白の記号表示・差分の単位（文字／単語）・文字の大きさは「設定」で変えられます。<br>
-「保存」は元の文字コード・改行コードで保存します（欄のプルダウンで変更可）。PDF・Officeファイルは抽出テキストとして保存します。
+ファイル欄の文字コードのプルダウンは、「その文字コードとして読み直す」ものです（文字化けしているときに選び直してください）。<br>
+「パッチ」は git 形式の差分を書き出します（左右が同じ文字コードのテキストどうしなら、git apply / patch -p1 で元のファイルに当てられます）。
 <h4>変更点へのコメント（確認済・要確認・ひとこと）</h4>
 見つけた変更点ごとに、確認の状態（未確認・確認済・要確認）と、ひとこと（理由・指示・確認結果）を付けられます。
 テキスト比較ではツールバーの「変更点」で一覧を開き、差分を選んで書きます。重ね合わせでは右のパネルの一覧か、画像の枠のクリックで選びます。ページ表示・注釈では「変更箇所」で重ね合わせの枠を表示し、枠の番号をクリックして書きます。<br>
@@ -698,7 +578,7 @@ PDF・画像のページを重ねて、変わった部分を色分けします�
 <span class="muted">すべての処理はこのブラウザの中だけで行われ、ファイルが外部に送信されることはありません（ネットワーク接続なしで動作します）。</span>`
   });
 
-  Object.assign(app, { resetDrag: () => { dragDepth = 0; }, setMode, showSlots, setFull, loadFile, loadPair, newTextSide, afterEdit, openEditor, setTab, updateSlot, visualOnly, paperScan });
+  Object.assign(app, { resetDrag: () => { dragDepth = 0; }, setMode, showSlots, setFull, loadFile, loadPair, setTab, updateSlot, visualOnly, paperScan });
   return app;
 })();
 

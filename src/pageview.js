@@ -591,7 +591,13 @@ const PV = (() => {
     const f = e.target.files[0]; e.target.value = ''; if (!f) return;
     try {
       const data = JSON.parse(await f.text());
-      if (!data || !Array.isArray(data.files)) throw new Error('ShibaDiff の注釈ファイルの形式ではありません');
+      /* 注釈（files）とコメント（notes）は、どちらか片方だけの注釈ファイルもある。
+         片方しかないだけで丸ごと拒否し、しかも理由を「形式ではありません」と出していた
+         （4回目のレビューで R20 が報告）。読めるものを読み、何を読めなかったかを知らせる */
+      if (!data || typeof data !== 'object') throw new Error('注釈ファイルの中身が JSON の object ではありません');
+      if (!Array.isArray(data.files)) data.files = data.files && typeof data.files === 'object' ? Object.values(data.files) : [];
+      const hasNotes = !!(data.notes && typeof data.notes === 'object' && Object.keys(data.notes).length);
+      if (!data.files.length && !hasNotes) throw new Error('注釈（files）も変更点のコメント（notes）も入っていません');
       let applied = 0, dropped = 0; const wasUnsaved = Unsaved.on;
       const answered = [null, null]; // 文書が違う側に「読み込みますか」と聞いた答え（聞いていなければ null）
       for (const fe of data.files || []) {

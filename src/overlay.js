@@ -258,7 +258,12 @@ const OV = (() => {
       if (cnt < regMin) continue;
       regions.push({ x: x0 * CELL - 6, y: y0 * CELL - 6, w: (x1 - x0 + 1) * CELL + 12, h: (y1 - y0 + 1) * CELL + 12 });
     }
-    regions.sort((p, q) => (Math.abs(p.y - q.y) < 30 ? p.x - q.x : p.y - q.y));
+    /* 上から下、同じ高さの帯の中では左から右に並べる。
+       「y の差が 30 未満なら x で比べる」という比べ方は、3つ以上を並べたときに順序が決まらず
+       （a<b・b<c なのに a>c になりうる）、9・10・13 が 12 の後に来ることがあった（R13 が報告）。
+       高さを帯に切ってから比べると、どの組でも同じ答えになる */
+    const BANDY = Math.max(30, Math.round(30 * o.resF));
+    regions.sort((p, q) => (Math.floor(p.y / BANDY) - Math.floor(q.y / BANDY)) || (p.x - q.x) || (p.y - q.y));
     return { img, mask, W, H, changed, ink, regions, aw: cl.width, ah: cl.height, cw: cr.width, ch: cr.height, scan };
   }
 
@@ -465,6 +470,7 @@ const OV = (() => {
     if (res.W && res.cw && res.ch && ((res.aw > res.ah * 1.15 && res.ch > res.cw * 1.15) || (res.ah > res.aw * 1.15 && res.cw > res.ch * 1.15))) notes.unshift('左右でページの向き（縦・横）が違います。90°回った文書は、重ね合わせでは合わせられません（向きをそろえた文書で比べてください）');
     // ページの大きさが違うと、同じ幅に縮めて重ねるので中身の倍率がずれ、全面が差になる（トンボ付き↔仕上がりなど）
     else if (res.sizeNote) notes.unshift(res.sizeNote);
+    if (res.shrinkNote) notes.push(res.shrinkNote);
     autoMsg += notes.map(t => `<br><span class="muted" style="color:#8a5a00">※ ${t}</span>`).join('');
     return (res.regions.length
       ? `<b style="color:#b42318">${res.regions.length} 箇所</b>の変更を検出<br><span class="muted">変化量: ${pctText(pct)}（文字・図の部分に対する割合）</span>`
@@ -507,6 +513,13 @@ const OV = (() => {
       res = await diffImage(cl, cr, thrVal(), $('#ovFaint').checked, { dx, dy, ang, resF, tolF });
       if (stale()) return null;
       res.sizeNote = sizeNote(pgL, pgR);
+      /* 7,000万画素の画像を 2400×1680（約1/17）に縮めて比べていたのに、その案内がなかった（R19 が報告）。
+         縮めると細い線・小さな文字の違いは消えるので、どれだけ縮めたかと、精細にする手だてを出す */
+      const srcW = Math.max(pgL ? pgL.w : 0, pgR ? pgR.w : 0), dstW = res.W;
+      if (srcW > dstW * 1.3 && [0, 1].every(i => S[i] && S[i].kind === 'image')) {
+        res.shrinkNote = `元の画像より小さく描いて比べています（${fmtNum(srcW)}px 幅 → ${fmtNum(dstW)}px 幅。面積で約 1/${Math.round((srcW / dstW) ** 2)}）。`
+          + '細い線や小さな文字の違いは消えることがあります。「設定」の「重ね合わせの細かさ」を「精細」にすると、より細かく比べられます';
+      }
     }
     return { l, r, cl, cr, dx, dy, ang, res, autoMsg, scale, resF, both: !!(pl && pr) };
   }
@@ -540,6 +553,8 @@ const OV = (() => {
       canvases.forEach(cv => cv.addEventListener('click', e => pickRegion(v, cv, e)));
       drawSide(v);
       v.stats = d.res ? resultHtml(d.res, d.autoMsg) : '並べて表示中';
+      // 色を変えた所を見たいときは、色付けを外せることを書いておく（最初からオンで、元の色が分からなかった。R16 が報告）
+      if (st.mode === 'side' && $('#ovSideHl').checked) v.stats += '<br><span class="muted">元の色を見るときは「変更箇所を色で表示」のチェックを外してください（枠だけになります）</span>';
       return v;
     }
     const out = mkCanvas(W2, H2, d.scale), c = out.getContext('2d');
@@ -578,16 +593,18 @@ const OV = (() => {
       const move = e => { const rc = out.getBoundingClientRect(); $('#ovSwipe').value = Math.max(0, Math.min(100, (e.clientX - rc.left) / rc.width * 100)); drawSwipes(); };
       // 手のひらツールのときは、境界の線の近く（±16px）をつかんだときだけ境界を動かし、それ以外は表示位置を動かす
       const nearEdge = e => { const rc = out.getBoundingClientRect(); return Math.abs(e.clientX - (rc.left + rc.width * +$('#ovSwipe').value / 100)) <= 16; };
-      let drag = false;
+      let drag = false, dragId = -1;
       out.addEventListener('pointerdown', e => {
         if (e.button !== 0 || (st.hand && !nearEdge(e))) return;
-        e.preventDefault(); e.stopPropagation(); drag = true; out.setPointerCapture(e.pointerId); move(e);
+        e.preventDefault(); e.stopPropagation(); drag = true; dragId = e.pointerId; out.setPointerCapture(e.pointerId); move(e);
       });
       out.addEventListener('pointermove', e => {
-        if (drag && (e.buttons & 1)) move(e);
+        /* 指のときは e.buttons が 0 で届くことがあり、押した所で止まっていた（4回目のレビューで R18 が報告）。
+           つかんでいるかどうかは drag と捕まえた pointerId で見る（マウスは pointerup で必ず外れる） */
+        if (drag && e.pointerId === dragId) move(e);
         else out.classList.toggle('edge', st.hand && nearEdge(e));
       });
-      const end = () => { drag = false; };
+      const end = () => { drag = false; dragId = -1; };
       out.addEventListener('pointerup', end); out.addEventListener('pointercancel', end);
       out.classList.add('swipe');
       v.stats = '画像上をドラッグして境界を動かせます<br><span class="muted">手のひらツールのときは、境界の線（つまみ）をドラッグします</span>';
@@ -866,7 +883,13 @@ const OV = (() => {
     if (i >= 0) selectRegion(v, i, false);
   }
   /* ---- 変更箇所の一覧とコメント（右のパネル） ---- */
-  function regionPos(g, res) { return `横 ${Math.round((g.x + g.w / 2) / res.W * 100)}%・縦 ${Math.round((g.y + g.h / 2) / res.H * 100)}%`; }
+  /* 変更箇所の位置。中心だけを丸めて出していたため、大きさの違う別の箇所が同じ表示になっていた
+     （5番と7番がどちらも「横91%・縦70%」。4回目のレビューで R17 が報告）。
+     どこからどこまでかを出すと、重なる箇所も見分けられる */
+  function regionPos(g, res) {
+    const r = (a, b, t) => { const p = Math.round(a / t * 100), q = Math.round((a + b) / t * 100); return p === q ? `${p}%` : `${p}〜${q}%`; };
+    return `横 ${r(g.x, g.w, res.W)}・縦 ${r(g.y, g.h, res.H)}`;
+  }
   function renderOvNotes() {
     const box = $('#ovNotes'); if (!box) return;
     const v = st.cur;
@@ -950,6 +973,8 @@ const OV = (() => {
     const pairs = await pagePairs(pl, pr), rows = [];
     for (let k = 0; k < pairs.length && st.scanning; k++) {
       res.innerHTML = `<span class="muted">調べています… ${k + 1} / ${pairs.length}</span>`;
+      // 進み具合は横の欄のいちばん下に出るので、1枚目のときに見える所まで送る（1280×720 で隠れていた。R14 が報告）
+      if (!k) res.scrollIntoView({ block: 'nearest' });
       const r = await analyzePair(pl, pr, pairs[k], () => !st.scanning);
       if (!r || !st.scanning) break;
       delete r.res; rows.push(r);
