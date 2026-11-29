@@ -488,11 +488,27 @@ const Diff = (() => {
   /* 表の行（タブ区切り。Excel・TSV）で、左右のセルの数が同じときは、**セルごとに**数字を組にする。
      行全体で「出てきた順」に組にすると、旧の税込と新の税抜がたまたま同じ値だったときに列が1つずれて組まれ、
      別の列どうしを引き算した札が出る（4回目のレビューで R16 が報告。R15 の XML の属性の並べ替えも同じ）。
+     CSV・TSV の行も、同じようにカンマ（引用符の外）とタブで区切って、項目ごとに組にする。
+     v1.5.16 までは「タブのある行」だけが対象で、CSV は行全体で出てきた順に組んでいた。
+     そのため、備考に日付（「数量変更（11/26）」）が入ると左右で数字の個数が変わり、
+     「個数が違えば札を出さない」規則に当たって、その行の札が1つ残らず消えていた
+     （5回目のレビューで R10 が、発注 CSV で数字の札が1つも出ないと報告）。
+     項目ごとなら、日付の入った備考の項目だけが外れ、数量・単価の札は残る。
      返り値：[[左の数, 右の数], …]。組にできないときは null */
+  function csvCellSpans(arr) {
+    const out = []; let st = 0, q = false;
+    for (let i = 0; i < arr.length; i++) {
+      const c = arr[i];
+      if (c === '"') { if (q && arr[i + 1] === '"') { i++; continue; } q = !q; continue; }
+      if (!q && (c === ',' || c === '\t')) { out.push([st, i]); st = i + 1; }
+    }
+    out.push([st, arr.length]);
+    return out;
+  }
   function pairByCell(A, B, csv) {
-    if (!A.includes('\t') || !B.includes('\t')) return null;
-    const sa = cellSpans(A), sb = cellSpans(B);
-    if (sa.length !== sb.length) return null;
+    const cells = x => csv ? csvCellSpans(x) : (x.includes('\t') ? cellSpans(x) : null);
+    const sa = cells(A), sb = cells(B);
+    if (!sa || !sb || sa.length < 2 || sa.length !== sb.length) return null;
     const out = [];
     for (let i = 0; i < sa.length; i++) {
       const [a0, a1] = sa[i], [b0, b1] = sb[i];
@@ -517,8 +533,15 @@ const Diff = (() => {
     const t = arr.slice(0, i < 0 ? arr.length : i).join('');
     return CODE_RE.test(t) ? t : null;
   };
+  /* 片方が「数字だけの行」、もう片方が文章の行。「行のずれを合わせない」で同じ行番号どうしを
+     並べると起こる（字幕ファイルの通し番号「100」と、本文「海の 0.1 度の変化が…」が並び、
+     「Δ+99.9 / +99900.0%」と出ていた。5回目のレビューの R08 の確認中に見つけた）。
+     別のものを突き合わせているので、差を出しても意味がない */
+  const NUMONLY_RE = /^[-+−]?[0-9０-９][0-9０-９,，.．]*$/;
+  const numOnly = arr => NUMONLY_RE.test(arr.join('').trim());
   function numberDeltas(cd) {
     { const ca = headCode(cd.A), cb = headCode(cd.B); if (ca && cb && ca !== cb) return []; }
+    if (numOnly(cd.A) !== numOnly(cd.B)) return [];
     let pairs = pairByCell(cd.A, cd.B, cd.csv);
     if (!pairs) {
       const na = numbersIn(cd.A, cd.a, cd.csv), nb = numbersIn(cd.B, cd.b, cd.csv);

@@ -526,7 +526,15 @@ const OV = (() => {
         + `${jpegOnly ? '。画面から書き出した図なら、「ずれの許容」を 0 にすると小さな違いも拾えます' : ''}</span>`;
       st.alignMsg.set(key, autoMsg);
     }
-    if (!autoMsg && cl && cr && !scanMode() && visualPair()) autoMsg = '<br><span class="muted">ぴったり重なる画像として、ずれを許さずに比べています（位置がずれているときは「自動位置合わせ」を押してください）</span>';
+    /* 「ずれの許容」を 0 から 3px に上げても「ずれを許さずに比べています」と出たままだった
+       （5回目のレビューで R02 が報告）。いまの許容を文言に反映する */
+    if (!autoMsg && cl && cr && !scanMode() && visualPair()) {
+      const tol = +$('#ovTolPx').value;
+      autoMsg = '<br><span class="muted">ぴったり重なる画像として、'
+        + (tol > 0 ? `${tol}px までのずれを許して比べています（細かな違いも拾うには「ずれの許容」を 0 にしてください）`
+          : 'ずれを許さずに比べています（位置がずれているときは「自動位置合わせ」を押してください）')
+        + '</span>';
+    }
     const [dx, dy, ang] = off;
     let res = null;
     if (cl && cr && (st.mode === 'diff' || (st.mode === 'side' && ($('#ovSideHl').checked || $('#ovBoxes').checked)))) {
