@@ -227,7 +227,6 @@ const App = (() => {
                  たまたま端に来た本文は残す
      - Excel・CSV・テキスト：ヘッダー・フッターという概念がないので対象外
      結果は Uint8Array（1＝外す）。設定の組み合わせごとに覚える */
-  const PAGE_SEP_RE = /^===== (ページ|スライド) [0-9]+ =====$/;
   const HF_SEC_RE = /^===== (ヘッダー|フッター) =====$/;
   const SEC_RE = /^===== .+ =====$/;
   const hfKey = () => `${Settings.get('hfSkip')}|${Settings.get('hfTop')}|${Settings.get('hfBottom')}`;
@@ -273,12 +272,21 @@ const App = (() => {
       for (let k = 1; k < idx.length; k++) gaps.push(g[idx[k - 1]].y - g[idx[k]].y);
       const srt = gaps.slice().sort((a, b) => a - b), med = srt[srt.length >> 1] || 10;
       const lh = g[idx[0]].h || 10, need = Math.max(med * 1.6, lh * 1.2);
-      const e = new Set();
-      for (let k = 0; k < Math.min(3, idx.length - 1); k++) { e.add(idx[k]); if (gaps[k] <= need) { e.delete(idx[k]); break; } }
-      for (let k = 0; k < Math.min(3, idx.length - 1); k++) {
-        const j = idx.length - 1 - k;
-        e.add(idx[j]); if (gaps[j - 1] <= need) { e.delete(idx[j]); break; }
-      }
+      /* 上から順に行をためていき、「次の行との間が広い」ところで区切る。その手前までがヘッダー。
+         3行見ても広い空きが出てこなければ、そのページにヘッダーはない（ためた分は捨てる）。
+         ――以前は「空きが狭ければ即やめる」と書いていたため、題名と文書番号のように
+            2行続くヘッダー（この機能がまさに頼まれた形）では1行も見つからなかった */
+      const e = new Set(), lim = Math.min(3, idx.length - 1);
+      const run = pick => {
+        const cand = [];
+        for (let k = 0; k < lim; k++) {
+          const [i, gap] = pick(k);
+          cand.push(i);
+          if (gap > need) { for (const x of cand) e.add(x); return; }   // ここで本文と離れている
+        }
+      };
+      run(k => [idx[k], gaps[k]]);                                      // ヘッダー（上から）
+      run(k => { const j = idx.length - 1 - k; return [idx[j], gaps[j - 1]]; });   // フッター（下から）
       edge.push([...e].sort((a, b) => a - b));
     }
     const seenOn = new Map();                               // 形 → その形が出たページの数
@@ -299,10 +307,8 @@ const App = (() => {
     const s = S[side]; if (!s || !s.lines.length) return null;
     if (s.kind !== 'docx' && !s.geo) return null;
     if (s._hfW && s._hfW.n === s.lines.length) return s._hfW.v;
-    const keep = Settings.get('hfSkip');
     let v = null;
     try { cur_hf_override = 'auto'; v = hfCompute(s); } finally { cur_hf_override = null; }
-    void keep;
     s._hfW = { n: s.lines.length, v };
     return v;
   }
@@ -341,13 +347,24 @@ const App = (() => {
      ゼネコン・アパレル・税理士）から「ページ3の2箇所」だけでは報告に使えないので
      「どの行のどの欄か」「近くの文字」を添えてほしいと要望された。
      文字のある PDF だけで使える（画像・スキャンには文字がないので null を返す） */
+  /* ページごとの行の索引。枠1つごとに全ページ分（10万行規模）を走査すると、
+     100ページの重ね合わせレポートで止まったように見える */
+  function geoByPage(s) {
+    if (s._geoPg && s._geoPg.n === s.geo.length) return s._geoPg.m;
+    const m = new Map();
+    for (let i = 0; i < s.geo.length; i++) {
+      const q = s.geo[i]; if (!q || q.y == null || q.x0 == null) continue;
+      let v = m.get(q.p); if (!v) m.set(q.p, v = []); v.push(i);
+    }
+    s._geoPg = { n: s.geo.length, m };
+    return m;
+  }
   function pdfLineAt(side, page, box) {
     const s = S[side];
     if (!s || !s.geo || s.kind !== 'pdf' || s.noTextLayer) return null;
     let best = null, bestOv = -1;
-    for (let i = 0; i < s.geo.length; i++) {
+    for (const i of geoByPage(s).get(page) || []) {
       const q = s.geo[i];
-      if (!q || q.p !== page || q.y == null || q.x0 == null) continue;
       const h = q.h || 10;
       // 行の高さの範囲（ベースラインの上に文字の高さ、下に少し）が、枠の縦の範囲にかかるか
       if (q.y + h < box.y0 || q.y - h * 0.3 > box.y1) continue;
@@ -772,7 +789,7 @@ PDF・画像のページを重ねて、変わった部分を色分けします�
 <span class="muted">すべての処理はこのブラウザの中だけで行われ、ファイルが外部に送信されることはありません（ネットワーク接続なしで動作します）。</span>`
   });
 
-  Object.assign(app, { resetDrag: () => { dragDepth = 0; }, setMode, showSlots, setFull, loadFile, loadPair, setTab, updateSlot, visualOnly, paperScan, hfLines, hfBand, hfWould, pdfLineAt, PAGE_SEP_RE });
+  Object.assign(app, { resetDrag: () => { dragDepth = 0; }, setMode, showSlots, setFull, loadFile, loadPair, setTab, updateSlot, visualOnly, paperScan, hfLines, hfBand, hfWould, pdfLineAt });
   return app;
 })();
 

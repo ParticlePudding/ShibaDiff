@@ -63,11 +63,14 @@ const TV = (() => {
     if (s.kind === 'pdf' || s.kind === 'pptx') return s._sepKeys && s._sepKeys.src === lines ? s._sepKeys.keys : (s._sepKeys = { src: lines, keys: lines.map(l => PAGE_SEP.test(l) ? l.replace(/ [0-9]+ / , ' ') : l) }).keys;
     return null;
   }
-  // その行がヘッダー・フッターとして外されているか（表示の印と件数に使う）
-  const hfAt = (side, i) => { const v = App.hfLines(side); return !!(v && i >= 0 && v[i]); };
+  /* その行がヘッダー・フッターとして外されているか（表示の印と件数に使う）。
+     「行のずれを合わせない」のときは compare() が行を外さないので、ここでも外していないものとして扱う
+     （外したと画面やレポートに書いてしまうと、受け取った人が読み違える） */
+  const hfVec = side => (opts().pos ? null : App.hfLines(side));
+  const hfAt = (side, i) => { const v = hfVec(side); return !!(v && i >= 0 && v[i]); };
   function hfCount() {
     let n = 0;
-    for (const side of [0, 1]) { const v = App.hfLines(side); if (v) for (let i = 0; i < v.length; i++) if (v[i]) n++; }
+    for (const side of [0, 1]) { const v = hfVec(side); if (v) for (let i = 0; i < v.length; i++) if (v[i]) n++; }
     return n;
   }
   /* 差分の行のうち、ヘッダー・フッターに当たる行の数（外していないときの案内に使う） */
@@ -111,7 +114,7 @@ const TV = (() => {
     // PDF の「===== ページ 3 =====」は、このツールが入れた区切りなので、ページが増減して番号がずれても違いにしない
     let KA = keysOf(0, A), KB = keysOf(1, B);
     // 比較しない列を選んでいるときは、比較用の行からその列を抜く（表示はそのまま）
-    if (st.skipCols.size) { KA = dropCols(KA || A); KB = dropCols(KB || B); }
+    if (st.skipCols.size) { KA = dropCols(KA || A, 0); KB = dropCols(KB || B, 1); }
     for (let i = 0; i < A.length; i++) ia[i] = idOf(KA ? KA[i] : A[i]);
     for (let i = 0; i < B.length; i++) ib[i] = idOf(KB ? KB[i] : B[i]);
     st.keyed = [KA, KB];
@@ -128,8 +131,9 @@ const TV = (() => {
     const hfSkel = x => x.replace(/[0-9０-９]+/g, '#').replace(/\s+/g, ' ').trim();
     const eqSkipped = (hfA || hfB) ? ((a, b) => {
       const ha = hfA && hfA[a], hb = hfB && hfB[b];
-      if (!ha && !hb) return true;                       // 空行どうし
-      return hfSkel(A[a]) === hfSkel(B[b]);
+      // 片方だけがヘッダー（もう片方は「空行を無視」で外した空行）のときは、比べる中身がないので「同じ」扱い
+      if (!ha || !hb) return true;
+      return hfSkel(norm(A[a])) === hfSkel(norm(B[b]));   // 大小文字・全角半角の条件も効かせる
     }) : null;
     if (o.pos) ({ rows, blocks } = byLineNumber(A, B, ia, ib));
     else if (!skip) ({ rows, blocks } = Diff.buildRows(Diff.seq(ia, ib), A, B, { same: (i, j) => ia[i] === ib[j] }));
@@ -405,8 +409,11 @@ const TV = (() => {
     if (li >= 0) tx = (r.t === 'c' ? inlineHtml(r, side) : txt(L(side)[li])) + eolMark(side, li);
     const mk = li >= 0 && MK[r.t] ? MK[r.t][side] : '';
     const hfMk = hf ? '<span class="hfmk" role="img" aria-label="ヘッダー・フッターのため比較から外しています" title="ヘッダー・フッターのため比較から外しています（［比較条件］で戻せます）">H/F</span>' : '';
-    // 移動したかたまりの行には「⇄」の印を付ける（消えた・増えたのではなく動いたことが分かるように）
-    const mvMk = (r.blk >= 0 && moveOf(r.blk) && (r.t === 'd' || r.t === 'i'))
+    /* 移動したかたまりの行には「⇄」の印を付ける（消えた・増えたのではなく動いたことが分かるように）。
+       1つのまとまりの中に「動いた並び」と「本当に増えた並び」が同居することがあるので、
+       動いた並びの行だけに付ける（増えた行に「移動」と付けると、新しい文を見落とす） */
+    const mv = r.blk >= 0 ? moveOf(r.blk) : null;
+    const mvMk = (mv && e >= mv.a0 && e < mv.a1 && (r.t === 'd' || r.t === 'i'))
       ? `<span class="mvmk" role="img" aria-label="${esc(moveLabel(r.blk))}" title="${esc(moveLabel(r.blk))}">⇄</span>` : '';
     return `<div class="${cls}" data-v="${v}" data-s="${side}"><span class="ln">${li >= 0 ? li + 1 : ''}</span><span class="tx">${mkHtml(mk, mk ? (r.t === 'c' ? (side ? '変更後' : '変更前') : side ? '右のみ' : '左のみ') : '')}${mvMk}${hfMk}${tx}</span></div>`;
   }
@@ -706,11 +713,15 @@ const TV = (() => {
   function noteClasses() {
     st.noteCls = st.noteIds.map(id => { const v = Notes.get(id); return !v ? '' : v.st === 'ok' ? ' nt-ok' : v.st === 'ask' ? ' nt-ask' : ' nt-c'; });
   }
-  function blockKind(b) {
+  /* まとまりの種類。bi はそのまとまりの番号（呼び出し側はいつも持っているので受け取る。
+     以前は st.blocks.indexOf(b) で探していたが、まとまりが数千あると一覧とレポートが二乗で遅くなる） */
+  function blockKind(b, bi) {
     let d = 0, i = 0, c = 0; for (let k = b.r0; k < b.r1; k++) { const t = st.rows[k].t; if (t === 'd') d++; else if (t === 'i') i++; else if (t === 'c') c++; }
     const base = c || (d && i) ? '変更' : d ? '左のみ' : i ? '右のみ' : '空白・空行';
-    const bi = st.blocks.indexOf(b);
-    return moveOf(bi) ? '移動' : base;
+    const mv = bi == null ? null : moveOf(bi);
+    if (!mv) return base;
+    // まとまり全体が動いたのか、一部だけなのかを区別する（一部なら残りは本当の増減なので隠さない）
+    return (mv.a0 <= b.r0 && mv.a1 >= b.r1) ? '移動' : `${base}（一部が移動）`;
   }
   const lineRange = (a0, a1) => a1 <= a0 ? '—' : a1 - a0 === 1 ? `${a0 + 1}行目` : `${a0 + 1}–${a1}行目`;
   /* ---------- 移動したかたまりを見つける（FR-R3-03・FR-R4-01） ----------
@@ -775,28 +786,33 @@ const TV = (() => {
       const cand = (byKey.get(key(d)) || []).filter(x => !used.has(x) && !moves.has(x.bi));
       if (cand.length) pair(d, cand[0]);
     }
-    // 2) 動かしたうえで少し書き換えたもの（行の集まりの似ている度合いで）
-    const setOf = r => { const m = new Map(); for (const l of r.lines) { const k = l.replace(/\s+/g, ''); if (!k) continue; m.set(k, (m.get(k) || 0) + 1); } return m; };
-    const dice = (x, y) => {
-      let c = 0, nx = 0, ny = 0;
-      for (const v of x.values()) nx += v;
-      for (const v of y.values()) ny += v;
-      if (!nx || !ny) return 0;
-      for (const [k, v] of x) { const w = y.get(k); if (w) c += Math.min(v, w); }
-      return 2 * c / (nx + ny);
-    };
-    const insLeft = ins.filter(x => !used.has(x) && !moves.has(x.bi));
+    /* 2) 動かしたうえで少し書き換えたもの（行の集まりの似ている度合い＝Dice 係数で）。
+       削除の並び × 追加の並びを総当たりにすると、3万行の改訂で並びが千×千になり、
+       百万回の照合が1つの処理の中で走って画面が固まる（5f90466 で直した固まりと同じ型）。
+       そこで「行の中身 → その行を含む追加の並び」の索引を作り、共通の行がある相手だけを見る。
+       共通する行の数がそのまま Dice 係数の分子になるので、似ている度合いもこの索引から出せる */
+    const total = m => { let n = 0; for (const v of m.values()) n += v; return n; };
+    const insLeft = ins.filter(x => !used.has(x) && !moves.has(x.bi) && x.lines.length > 1);
     if (insLeft.length) {
       const dsets = new Map();
-      for (const d of del) { if (moves.has(d.bi)) continue; dsets.set(d, setOf(d)); }
-      const isets = new Map();
-      for (const i of insLeft) isets.set(i, setOf(i));
+      for (const d of del) { if (moves.has(d.bi) || d.lines.length < 2) continue; dsets.set(d, bag(d.lines)); }
+      const isets = new Map(), itot = new Map();
+      for (const i of insLeft) { const m = bag(i.lines); isets.set(i, m); itot.set(i, total(m)); }
+      const FAN_MAX = 60;                     // ありふれた行（「以上」「（別紙）」など）は候補の手がかりにしない
+      const byLine = new Map();
+      for (const [i, m] of isets) for (const k of m.keys()) { let v = byLine.get(k); if (!v) byLine.set(k, v = []); v.push(i); }
       for (const [d, ds] of dsets) {
-        if (moves.has(d.bi) || d.lines.length < 2) continue;   // 1行だけの書き換えは「移動」と言い切れない
+        if (moves.has(d.bi)) continue;
+        const dt = total(ds); if (!dt) continue;
+        const shared = new Map();
+        for (const [k, v] of ds) {
+          const list = byLine.get(k); if (!list || list.length > FAN_MAX) continue;
+          for (const i of list) shared.set(i, (shared.get(i) || 0) + Math.min(v, isets.get(i).get(k) || 0));
+        }
         let best = null, bestS = 0.8;
-        for (const [i, is] of isets) {
-          if (used.has(i) || moves.has(i.bi) || i.lines.length < 2) continue;
-          const sim = dice(ds, is);
+        for (const [i, c] of shared) {
+          if (used.has(i) || moves.has(i.bi)) continue;
+          const sim = 2 * c / (dt + itot.get(i));
           if (sim > bestS) { bestS = sim; best = i; }
         }
         if (best) pair(d, best);
@@ -812,7 +828,7 @@ const TV = (() => {
     const where = m.dir === 'out' ? `右 ${lineRange(o.b0, o.b1)}へ` : `左 ${lineRange(o.a0, o.a1)}から`;
     return `移動（${where}${m.exact ? '' : '・中身も変更'}）`;
   }
-  function blockLabel(i) { const b = st.blocks[i]; return `#${i + 1} ${blockKind(b)} 左 ${lineRange(b.a0, b.a1)}・右 ${lineRange(b.b0, b.b1)}`; }
+  function blockLabel(i) { const b = st.blocks[i]; return `#${i + 1} ${blockKind(b, i)} 左 ${lineRange(b.a0, b.a1)}・右 ${lineRange(b.b0, b.b1)}`; }
 
   /* ---------- 表（Excel・CSV・TSV）の列の手がかり ----------
      「28列・横5453px に対し表示幅704px、見出し行は横スクロールに追従しない →
@@ -914,8 +930,9 @@ const TV = (() => {
     markOpts();
   }
   // 比較用の行から、選んだ列を取り除く（表示には影響しない）
-  function dropCols(arr) {
-    const tb = tableSide(0) || tableSide(1); if (!tb || !st.skipCols.size) return arr;
+  // 区切り文字は側ごとに見る（Excel とそれを書き出した CSV を比べる組では、左右で区切りが違う）
+  function dropCols(arr, side) {
+    const tb = tableSide(side); if (!tb || !st.skipCols.size) return arr;
     const joiner = tb.sep;
     return arr.map(l => {
       if (!l || /^===== /.test(l)) return l;
@@ -928,10 +945,11 @@ const TV = (() => {
   }
   /* 変わった列の手がかり。返り値：'3列目「小麦」 B12: ○ → ●' のような文の配列 */
   function colClue(r) {
-    const tb = tableSide(0) || tableSide(1); if (!tb || r.a < 0 || r.b < 0) return [];
+    const ta = tableSide(0), tbs = tableSide(1); if ((!ta && !tbs) || r.a < 0 || r.b < 0) return [];
     const A = L(0), B = L(1);
     const la = A[r.a], lb = B[r.b]; if (la === undefined || lb === undefined) return [];
-    const ca = splitRow(la, tb.sep), cb = splitRow(lb, tb.sep);
+    // 区切りは側ごとに見る（片側が Excel、もう片側が CSV の組でも列をそろえられる）
+    const ca = splitRow(la, (ta || tbs).sep), cb = splitRow(lb, (tbs || ta).sep);
     if (ca.length !== cb.length || ca.length < 2) return [];   // 列の数が違う行は、どの列とも言えない
     const hdr = headerFor(0, r.a) || headerFor(1, r.b);
     const pa = S[0] && S[0].cellPos ? S[0].cellPos[r.a] : null;
@@ -981,7 +999,7 @@ const TV = (() => {
       return h;
     };
     return `<div class="nt-item${i === st.cur ? ' cur' : ''}${st.noteCls[i] || ''}" data-b="${i}" tabindex="-1">` +
-      `<div class="nt-h"><b>#${i + 1}</b> <span class="nt-k">${blockKind(b)}</span> <span class="muted">左 ${lineRange(b.a0, b.a1)}・右 ${lineRange(b.b0, b.b1)}</span></div>` +
+      `<div class="nt-h"><b>#${i + 1}</b> <span class="nt-k">${blockKind(b, i)}</span> <span class="muted">左 ${lineRange(b.a0, b.a1)}・右 ${lineRange(b.b0, b.b1)}</span></div>` +
       // 左右が見た目で同じになるとき（空白だけ・見えない文字だけの違い）は、記号と文字コードを出す
       // （そうしないと「変更」と書いてあるのに変更前・変更後が同じに見え、ツールの誤りを疑われる）
       `<div class="nt-pv">${open ? allRows() : (() => { const hid = a !== null && bb !== null && looksSame(ex(a), ex(bb)), f = s => hid ? oddHtml(s) : esc(s);
@@ -1073,7 +1091,7 @@ const TV = (() => {
     const A = L(0), B = L(1), o = Notes.all();
     const rows = st.blocks.map((b, i) => {
       const v = o[st.noteIds[i]] || {};
-      return { no: i + 1, blkIdx: i, kind: blockKind(b) + (moveLabel(i) ? `（${moveLabel(i).replace(/^移動/, '').replace(/^（|）$/g, '')}）`.replace('（）', '') : ''), left: lineRange(b.a0, b.a1), right: lineRange(b.b0, b.b1), before: A.slice(b.a0, b.a1).join('\n'), after: B.slice(b.b0, b.b1).join('\n'), st: v.st || '', text: v.text || '', by: v.by || '', at: v.at || 0 };
+      return { no: i + 1, blkIdx: i, kind: blockKind(b, i) + (moveLabel(i) ? `（${moveLabel(i).replace(/^移動/, '').replace(/^（|）$/g, '')}）`.replace('（）', '') : ''), left: lineRange(b.a0, b.a1), right: lineRange(b.b0, b.b1), before: A.slice(b.a0, b.a1).join('\n'), after: B.slice(b.b0, b.b1).join('\n'), st: v.st || '', text: v.text || '', by: v.by || '', at: v.at || 0 };
     });
     // 末尾の改行の有無の違いも、変更点の1つとして一覧の最後に載せる（差分の件数には数えない）
     const nn = noNLSide();
@@ -1120,13 +1138,20 @@ const TV = (() => {
     else if (vis.length) msg = `<b style="color:#b45309">⚠ ${vis.map(i => (i ? '右' : '左')).join('と')}は文字情報のない画像（スキャン）のため、テキストでは比較できません</b><button id="goOverlay" style="padding:1px 8px">重ね合わせ比較で確認</button>`;
     else if (!n) {
       const o = opts();
-      const ignored = o.ws !== 'none' || o.ignoreCase || o.blank || o.zen;
+      /* 比較から外した行（ヘッダー・フッター）や列があるなら、「テキスト内容は同一」とは言えない。
+         外したところに違いがあっても、このツールは見ていない。版名だけが違う2つの文書で
+         「✓ テキスト内容は同一です」と出てしまっていた */
+      const hfn = hfCount(), ncol = st.skipCols.size;
+      const ignored = o.ws !== 'none' || o.ignoreCase || o.blank || o.zen || !!hfn || !!ncol;
       const diffAt = firstByteDiff(S[0].bytes, S[1].bytes), same = diffAt < 0;
       if (!same && (S[0].kind === 'binary' || S[1].kind === 'binary')) {
         // バイナリの表示は先頭だけなので、表示上の差がなくても中身が違えば「同一」とは言わない
         msg = `<b style="color:#b45309">⚠ バイナリの内容が異なります</b><span>最初の違い：オフセット 0x${diffAt.toString(16).toUpperCase()}（${fmtNum(diffAt)}）。表示は先頭 ${fmtSize(Enc.DUMP_MAX)} のみです</span>`;
       } else {
       msg = `<b style="color:#21752f">✓ ${same ? '完全に同一です' : (ignored ? '比較条件の範囲で同一です' : 'テキスト内容は同一です')}</b>`;
+      // 何を外したせいで「条件の範囲で」なのかを書く（外したことに気づかないと、見落としになる）
+      if (hfn) msg += `<span title="ページの端にあって毎ページ繰り返される行です。［比較条件］の「ヘッダー・フッター」で戻せます">（ヘッダー・フッターの ${fmtNum(hfn)} 行は、比較から外しています）</span>`;
+      if (ncol) msg += `<span title="［比較条件］の「比較しない列」で選んだ列です">（${ncol} 列を比較から外しています）</span>`;
       if (!same && !ignored && S[0].kind === S[1].kind && S[0].kind === 'text' && (S[0].enc !== S[1].enc || S[0].eol !== S[1].eol || !!S[0].mixed !== !!S[1].mixed)) msg += `<span>（文字コードまたは改行コードが異なります${S[0].mixed || S[1].mixed ? `。${[0, 1].filter(i => S[i].mixed).map(i => i ? '右' : '左').join('・')}は改行コードが混在しています` : ''}）</span>`;
       if (!same && shifted()) msg += `<span>（数式の参照の番号だけがずれている ${fmtNum(shifted())} 行は、同じとして扱っています）</span>`;
       const nn = noNLSide();
@@ -1292,19 +1317,20 @@ const TV = (() => {
       const r = st.rows[e];
       if (uni) {
         // 一列：一致は1行、変更は変更前（−）と変更後（＋）の2行
-        const line = (side, li, mk, cls) => `<tr><td class="ln">${side === 0 ? bno(e) : ''}${side === 0 || mk === '' ? li + 1 : ''}</td><td class="ln">${side === 1 || mk === '' ? (mk === '' ? r.b : li) + 1 : ''}</td><td class="mk">${mk}</td><td class="${cls}">${r.t === 'c' ? inlineHtml(r, side) : esc((side ? B : A)[li])}</td></tr>`;
+        const line = (side, li, mk, cls) => `<tr><td class="ln">${side === 0 ? bno(e) : ''}${side === 0 || mk === '' ? li + 1 : ''}</td><td class="ln">${side === 1 || mk === '' ? (mk === '' ? r.b : li) + 1 : ''}</td><td class="mk">${mk}</td><td class="${cls}${hfAt(side, li) ? ' hfr' : ''}">${hfAt(side, li) ? '<span class="hfm">H/F</span>' : ''}${r.t === 'c' ? inlineHtml(r, side) : esc((side ? B : A)[li])}</td></tr>`;
         if (r.t === 'e') body += line(0, r.a, '', '');
         else { if (r.a >= 0) body += line(0, r.a, '−', `t-${r.t === 'w' ? 'w' : r.t === 'c' ? 'c' : 'd'} s0`); if (r.b >= 0) body += line(1, r.b, '＋', `t-${r.t === 'w' ? 'w' : r.t === 'c' ? 'c' : 'i'} s1`); }
         continue;
       }
+      // ヘッダー・フッターとして比較から外した行は、薄く表示して H/F の印を付ける（画面と同じ扱い。付けると書いていたのに付いていなかった）
       const cell = (side, li) => li < 0 ? `<td class="ln">${side ? '' : bno(e)}</td><td class="pad"></td>` :
-        `<td class="ln">${side ? '' : bno(e)}${r.t !== 'e' ? `<b>${MARK[r.t]}</b>` : ''}${li + 1}</td><td class="t-${r.t} s${side}">${r.t === 'c' ? inlineHtml(r, side) : esc((side ? B : A)[li])}</td>`;
+        `<td class="ln">${side ? '' : bno(e)}${r.t !== 'e' ? `<b>${MARK[r.t]}</b>` : ''}${li + 1}</td><td class="t-${r.t} s${side}${hfAt(side, li) ? ' hfr' : ''}">${hfAt(side, li) ? '<span class="hfm">H/F</span>' : ''}${r.t === 'c' ? inlineHtml(r, side) : esc((side ? B : A)[li])}</td>`;
       body += `<tr>${cell(0, r.a)}${cell(1, r.b)}</tr>`;
     }
     let cl = 0, dl = 0, il = 0; for (const r of st.rows) { if (r.t === 'c') cl++; else if (r.t === 'd') dl++; else if (r.t === 'i') il++; }
     const co = opts();
     const HFCOND = { auto: 'ヘッダー・フッターを自動で見つけて比較から外す', mm: `ヘッダー・フッターを上端 ${Settings.get('hfTop')}mm・下端 ${Settings.get('hfBottom')}mm で比較から外す` };
-    const cond = [co.ws === 'change' ? '空白の量を無視' : co.ws === 'all' ? '空白を無視' : '', co.ignoreCase ? '大小文字無視' : '', co.blank ? '空行無視' : '', co.zen ? '全角半角無視' : '', co.pos ? '行のずれを合わせない（同じ行番号どうし）' : '', HFCOND[co.hf] || '', st.skipCols.size ? `比較しない列 ${[...st.skipCols].sort((x, y) => x - y).map(i => `${i + 1}列目`).join('・')}` : '', co.fold ? '差分のみ表示' : ''].filter(Boolean).join('、') || 'なし（完全一致で比較）';
+    const cond = [co.ws === 'change' ? '空白の量を無視' : co.ws === 'all' ? '空白を無視' : '', co.ignoreCase ? '大小文字無視' : '', co.blank ? '空行無視' : '', co.zen ? '全角半角無視' : '', co.pos ? '行のずれを合わせない（同じ行番号どうし）' : '', (co.pos ? '' : HFCOND[co.hf]) || '', st.skipCols.size ? `比較しない列 ${[...st.skipCols].sort((x, y) => x - y).map(i => `${i + 1}列目`).join('・')}` : '', co.fold ? '差分のみ表示' : ''].filter(Boolean).join('、') || 'なし（完全一致で比較）';
     const [h0, h1] = o.files ? await Promise.all([Report.sha256(S[0].bytes), Report.sha256(S[1].bytes)]) : ['', ''];
     // 画面の状態表示に出していることのうち、受け取った人が知らないと読み違えるもの
     const extra = [];
@@ -1330,6 +1356,7 @@ th .sub{font-weight:400;color:#666;font-size:11px;word-break:break-all}
 .ipt{display:inline-block;width:0;height:1em;border-left:2px solid #0550ae;margin:0 1px;vertical-align:-.15em}.s1 .ipt{border-left-color:#b3261e}
 .dnum{font-family:sans-serif;font-size:10.5px;color:#0b4a8f;background:#eaf4ff;border:1px solid #7fbcf5;border-radius:8px;padding:0 4px;margin:0 3px}
 .colclue{margin-top:3px;font-size:11px;color:#2f4858;font-family:"BIZ UDPGothic","Meiryo",sans-serif}
+td.hfr{opacity:.62}.hfm{font-family:sans-serif;font-size:9.5px;color:#6b5b3c;background:#f3eee1;border:1px solid #ddd2b4;border-radius:2px;padding:0 2px;margin-right:4px;vertical-align:.1em}
 .wsc,.weol{color:#9aa5b1}
 td.mk{text-align:center;color:#444;font-weight:700}
 h2{font-family:"BIZ UDPGothic","Meiryo",sans-serif;font-size:15px;margin:18px 0 6px;padding-bottom:3px;border-bottom:2px solid #d0d7de}
@@ -1433,7 +1460,9 @@ ${uni ? `<table class="files"><tr><th>左</th><td>${info(S[0], h0)}</td></tr><tr
     Settings.set('hfTop', Math.max(0, Math.min(100, +$('#oHfTop').value || 0)));
     Settings.set('hfBottom', Math.max(0, Math.min(100, +$('#oHfBottom').value || 0)));
   });
-  Settings.on(k => { if (k === 'hfSkip' || k === 'hfTop' || k === 'hfBottom') { syncHf(); invalidate(); if (App.tab === 'text') compare(true); } });
+  /* ヘッダー・フッターの設定は、行の対応付けだけに効く。invalidate() は「比較しない列」も捨ててしまい、
+     さらに compare() を二度呼ぶので使わない（選んだ列が黙って元に戻り、元帳の比較が赤一色に戻っていた） */
+  Settings.on(k => { if (k === 'hfSkip' || k === 'hfTop' || k === 'hfBottom') { syncHf(); st.hfHint = undefined; st.dirty = true; if (App.tab === 'text') compare(true); } });
   queueMicrotask(() => { syncHf(); syncCols(); });
   // 前回の比較条件を戻してから数を出す（逆の順だと、起動した直後は条件が効いているのにバッジが出ず、差分を見落とす）
   loadOpts(); markOpts();

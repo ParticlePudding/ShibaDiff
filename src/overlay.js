@@ -274,8 +274,10 @@ const OV = (() => {
     const cellMin = Math.max(2, Math.round(3 * o.resF)), regMin = Math.max(4, Math.round(8 * o.resF)) * (photo ? 4 : 1);
     /* 枠として採用するのに必要な「明るさの差」の下限：しきい値の2倍（既定のしきい値 60 では 120）。
        感度のつまみに従わせる：感度を上げれば下限も下がり、利用者が頼んだとおり薄い差も拾う。
-       上は 200 で止める（本物の変更は 246 以上出るので、感度を下げても拾えなくならない） */
-    const PEAK_MIN = Math.min(200, thr * 2);
+       上は 128 で止める。――以前は 200 で止めていたが、感度を下げる（しきい値を上げる）と
+       この下限も上がってしまい、「灰色の地の上で文字を書き換えた」ような差（明るさの差が
+       190 ほど）まで落ちていた。感度を下げたときの雑音は、しきい値そのものが落としている */
+    const PEAK_MIN = Math.min(128, thr * 2);
     for (let i = 0; i < grid.length; i++) if (grid[i] >= cellMin) mark[i] = 1;
     const seen = new Uint8Array(gw * gh), regions = [];
     for (let i = 0; i < mark.length; i++) {

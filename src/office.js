@@ -259,19 +259,36 @@ const Office = (() => {
     // 数の置き場所（0 と # と , と .）を取り出し、前後の文字は飾りとして残す
     const m = /[#0?][#0?,]*(?:\.[#0?]*)?%*/.exec(body);
     // 数の置き場所がない節（「"－"」のような、ゼロのときに決まった文字を出す書式）は、その文字をそのまま出す
-    if (!m) { const only = lit(body).trim(); return /^[#0?]/.test(body) ? null : (only || null); }
-    const num = m[0], pre = body.slice(0, m.index), post = body.slice(m.index + num.length);
-    const pctNum = (num.match(/%/g) || []).length, pct = pctNum + (post.match(/%/g) || []).length;
-    const core = num.replace(/%/g, '');
+    if (!m) { const only = lit(body).trim(); return only || null; }
+    const num = m[0], pre = body.slice(0, m.index);
+    let post = body.slice(m.index + num.length);
+    /* 「%」は 100 倍の指定だが、引用符の中（0"%"）や \ の次（0\%）の % は飾りの文字なので倍率にしない。
+       パーセントポイントをそのまま入れた表（50 を「50%」と出す書式）が、100倍の 5000% になっていた */
+    const bare = x => x.replace(/"[^"]*"/g, '').replace(/\\./g, '');
+    const pctNum = (num.match(/%/g) || []).length, pct = pctNum + (bare(post).match(/%/g) || []).length;
+    let core = num.replace(/%/g, '');
+    /* 数の置き場所の末尾のカンマは「千で割る」指定（#,##0,"千円" は千円単位）。
+       桁区切りと同じ文字なので、付けたまま桁区切りとして扱うと 1000 倍で出てしまう */
+    let scale = 0;
+    const tail = /,+$/.exec(core); if (tail) { scale += tail[0].length; core = core.slice(0, -tail[0].length); }
+    const pm = /^,+/.exec(post); if (pm) { scale += pm[0].length; post = post.slice(pm[0].length); }
     const dot = core.indexOf('.');
-    const dec = dot < 0 ? 0 : (core.slice(dot + 1).match(/[0#?]/g) || []).length;
+    const frac = dot < 0 ? '' : core.slice(dot + 1);
+    // 「0」は必ず出す桁、「#」「?」は値がなければ省く桁（0.## の 1.5 は「1.5」。1.50 ではない）
+    const need = (frac.match(/0/g) || []).length, opt = (frac.match(/[#?]/g) || []).length;
     const group = /,/.test(dot < 0 ? core : core.slice(0, dot));
-    let v = Math.abs(n) * Math.pow(100, pct);
-    let t = v.toFixed(Math.min(20, dec));
+    let v = Math.abs(n) * Math.pow(100, pct) / Math.pow(1000, scale);
+    let t = v.toFixed(Math.min(20, need + opt));
+    if (opt) {
+      let [i3, f3 = ''] = t.split('.');
+      while (f3.length > need && f3.endsWith('0')) f3 = f3.slice(0, -1);
+      t = i3 + (f3 ? '.' + f3 : '');
+    }
     if (group) { const [i2, f2] = t.split('.'); t = i2.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (f2 ? '.' + f2 : ''); }
-    // 負の数：書式に負の節があればその飾りを使い、なければ「-」を付ける
+    /* 負の数：書式に負の節があればその飾りを使い、なければ「-」を付ける。
+       付ける位置は飾りの前（「"¥"#,##0」の -8000 は「-¥8,000」。「¥-8,000」とは書かない） */
     const sign = n < 0 && secs.length < 2 ? '-' : '';
-    return lit(pre) + sign + t + '%'.repeat(pctNum) + lit(post);
+    return sign + lit(pre) + t + '%'.repeat(pctNum) + lit(post);
   }
 
   /* ---- Excel ---- */
@@ -439,11 +456,15 @@ const Office = (() => {
           else {
             const si = +(c.getAttribute('s') || 0), dk = dateStyle[si];
             val = v ? (dk ? serialToDate(v.textContent, dk) : v.textContent) : '';
-            /* 表示形式どおりに出す。比較は生の値で行うので、kraw に生の値を取っておく
-               （丸めで差が隠れないように。「0.0%」書式の 0.074074… と 0.074075 は同じ見た目になる） */
+            /* 表示形式どおりに出す。比較の鍵（kraw）には**生の値と表示の文字の両方**を入れる。
+               ・生の値だけにすると、丸めで差が隠れない代わりに、書式だけを変えたセル
+                 （0.0% → 0.00%、桁区切りを付けた）が画面では違う文字なのに差分に出ず、
+                 「数式の番号ずれ」として数から外れて消えていた
+               ・表示の文字だけにすると、「0.0%」書式の 0.074074… と 0.074075 が同じ見た目に
+                 なるので、丸めで差が隠れる */
             if (v && !dk && numFmt[si]) {
               const f2 = fmtCell(parseFloat(v.textContent), numFmt[si]);
-              if (f2 !== null && f2 !== val) { kraw = val; val = f2; fmted = true; }
+              if (f2 !== null && f2 !== val) { kraw = val + ' ⟨' + f2 + '⟩'; val = f2; fmted = true; }
             }
           }
           // 数式は「値 ‹=数式›」の形で比較対象に含める（数式だけの変更も見落とさないように）
