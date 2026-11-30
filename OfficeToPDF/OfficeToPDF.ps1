@@ -27,6 +27,10 @@ if (-not $Files -or $Files.Count -eq 0) {
   Write-Host '出力先:' -ForegroundColor Yellow
   Write-Host '  元のファイルと同じフォルダに「元ファイル名.pdf」で保存します。'
   Write-Host '  同名のPDFがすでにある場合は上書きせず、(2), (3)... の連番を付けます。'
+  Write-Host ''
+  Write-Host 'できないこと:' -ForegroundColor Yellow
+  Write-Host '  パスワード付き（暗号化された）ファイルは変換できません。スキップします。'
+  Write-Host '  すでに起動している Word / Excel / PowerPoint は、終了させません。'
   exit 0
 }
 
@@ -44,6 +48,23 @@ function Get-UniquePdfPath([string]$srcPath) {
     $n++
   }
   return $out
+}
+
+# パスワード付き（暗号化）かどうか。
+# docx/xlsx/pptx などの新しい形式は中身がZIP（先頭が PK）だが、暗号化されていると別の入れ物になる。
+# 開く前にここで弾かないと、画面を出さずに開いているためパスワードの入力待ちで止まったように見える。
+function Test-Encrypted([string]$path, [string]$ext) {
+  $opc = @('.docx', '.docm', '.xlsx', '.xlsm', '.xlsb', '.pptx', '.pptm')
+  if ($opc -notcontains $ext) { return $false }
+  try {
+    $fs = [IO.File]::OpenRead($path)
+    try {
+      $b = New-Object byte[] 4
+      $n = $fs.Read($b, 0, 4)
+    } finally { $fs.Dispose() }
+    if ($n -lt 4) { return $false }
+    return -not ($b[0] -eq 0x50 -and $b[1] -eq 0x4B)   # 'PK' でなければ暗号化とみなす
+  } catch { return $false }
 }
 
 function Release-Com($obj) {
@@ -72,6 +93,10 @@ foreach ($raw in $Files) {
   }
   $full = (Resolve-Path -LiteralPath $raw).ProviderPath
   $ext  = [IO.Path]::GetExtension($full).ToLowerInvariant()
+  if (Test-Encrypted $full $ext) {
+    Write-Host "[スキップ] パスワード付きのため変換できません: $([IO.Path]::GetFileName($full))" -ForegroundColor DarkYellow
+    $skipped++; continue
+  }
   if ($wordExts -contains $ext)      { $wordList.Add($full) }
   elseif ($excelExts -contains $ext) { $excelList.Add($full) }
   elseif ($pptExts -contains $ext)   { $pptList.Add($full) }
@@ -84,10 +109,19 @@ foreach ($raw in $Files) {
 # ---- Word ----
 if ($wordList.Count -gt 0) {
   $app = $null
+  # すでに Word が開いているか。開いていれば、そこに繋がるので終了させてはいけない
+  # （利用者が編集中の文書ごと閉じてしまう）
+  $wasRunning = [bool](Get-Process -Name winword -ErrorAction SilentlyContinue)
+  $oldAlerts = $null; $oldSec = $null
   try {
-    Write-Host 'Microsoft Word を起動しています…' -ForegroundColor Gray
+    Write-Host $(if ($wasRunning) { '起動中の Microsoft Word を使います…' } else { 'Microsoft Word を起動しています…' }) -ForegroundColor Gray
     $app = New-Object -ComObject Word.Application
-    $app.Visible = $false
+    if ($wasRunning) {
+      try { $oldAlerts = $app.DisplayAlerts } catch {}
+      try { $oldSec = $app.AutomationSecurity } catch {}
+    } else {
+      $app.Visible = $false
+    }
     $app.DisplayAlerts = 0          # wdAlertsNone
     $app.AutomationSecurity = 3     # msoAutomationSecurityForceDisable (マクロ無効)
     foreach ($f in $wordList) {
@@ -95,7 +129,8 @@ if ($wordList.Count -gt 0) {
       try {
         $out = Get-UniquePdfPath $f
         Write-Host "変換中 (Word) : $([IO.Path]::GetFileName($f))"
-        $doc = $app.Documents.Open($f, $false, $true, $false) # ReadOnly=$true
+        # ReadOnly=$true。パスワードにダミーを渡し、保護された文書で入力待ちにならないようにする
+        $doc = $app.Documents.Open($f, $false, $true, $false, '-', '-', $false)
         $doc.ExportAsFixedFormat($out, 17)                    # 17 = wdExportFormatPDF
         Write-Host "  -> 出力: $([IO.Path]::GetFileName($out))" -ForegroundColor Green
         $ok++
@@ -110,17 +145,34 @@ if ($wordList.Count -gt 0) {
     Write-Host "[エラー] Microsoft Word を起動できませんでした: $($_.Exception.Message)" -ForegroundColor Red
     $ng += $wordList.Count
   } finally {
-    if ($null -ne $app) { try { $app.Quit($false) } catch {}; Release-Com $app }
+    if ($null -ne $app) {
+      if ($wasRunning) {
+        # 利用者の Word はそのまま残し、変えた設定だけ戻す
+        try { if ($null -ne $oldAlerts) { $app.DisplayAlerts = $oldAlerts } } catch {}
+        try { if ($null -ne $oldSec) { $app.AutomationSecurity = $oldSec } } catch {}
+      } else {
+        try { $app.Quit($false) } catch {}
+      }
+      Release-Com $app
+    }
   }
 }
 
 # ---- Excel ----
 if ($excelList.Count -gt 0) {
   $app = $null
+  $wasRunning = [bool](Get-Process -Name excel -ErrorAction SilentlyContinue)
+  $oldAlerts = $null; $oldSec = $null; $oldLinks = $null
   try {
-    Write-Host 'Microsoft Excel を起動しています…' -ForegroundColor Gray
+    Write-Host $(if ($wasRunning) { '起動中の Microsoft Excel を使います…' } else { 'Microsoft Excel を起動しています…' }) -ForegroundColor Gray
     $app = New-Object -ComObject Excel.Application
-    $app.Visible = $false
+    if ($wasRunning) {
+      try { $oldAlerts = $app.DisplayAlerts } catch {}
+      try { $oldSec = $app.AutomationSecurity } catch {}
+      try { $oldLinks = $app.AskToUpdateLinks } catch {}
+    } else {
+      $app.Visible = $false
+    }
     $app.DisplayAlerts = $false
     $app.AskToUpdateLinks = $false
     $app.AutomationSecurity = 3     # msoAutomationSecurityForceDisable (マクロ無効)
@@ -129,7 +181,8 @@ if ($excelList.Count -gt 0) {
       try {
         $out = Get-UniquePdfPath $f
         Write-Host "変換中 (Excel): $([IO.Path]::GetFileName($f))"
-        $wb = $app.Workbooks.Open($f, 0, $true)               # UpdateLinks=0, ReadOnly=$true
+        # UpdateLinks=0, ReadOnly=$true。パスワードにダミーを渡し、入力待ちにならないようにする
+        $wb = $app.Workbooks.Open($f, 0, $true, [Type]::Missing, '-', '-', $true)
         $wb.ExportAsFixedFormat(0, $out)                      # 0 = xlTypePDF
         Write-Host "  -> 出力: $([IO.Path]::GetFileName($out))" -ForegroundColor Green
         $ok++
@@ -144,16 +197,33 @@ if ($excelList.Count -gt 0) {
     Write-Host "[エラー] Microsoft Excel を起動できませんでした: $($_.Exception.Message)" -ForegroundColor Red
     $ng += $excelList.Count
   } finally {
-    if ($null -ne $app) { try { $app.Quit() } catch {}; Release-Com $app }
+    if ($null -ne $app) {
+      if ($wasRunning) {
+        try { if ($null -ne $oldAlerts) { $app.DisplayAlerts = $oldAlerts } } catch {}
+        try { if ($null -ne $oldSec) { $app.AutomationSecurity = $oldSec } } catch {}
+        try { if ($null -ne $oldLinks) { $app.AskToUpdateLinks = $oldLinks } } catch {}
+      } else {
+        try { $app.Quit() } catch {}
+      }
+      Release-Com $app
+    }
   }
 }
 
 # ---- PowerPoint ----
 if ($pptList.Count -gt 0) {
   $app = $null
+  # PowerPoint は1つしか起動しない作りなので、開いていれば必ずその画面に繋がる。
+  # ここで Quit を呼ぶと、利用者が開いている資料ごと閉じてしまう
+  $wasRunning = [bool](Get-Process -Name powerpnt -ErrorAction SilentlyContinue)
+  $oldAlerts = $null; $oldSec = $null
   try {
-    Write-Host 'Microsoft PowerPoint を起動しています…' -ForegroundColor Gray
+    Write-Host $(if ($wasRunning) { '起動中の Microsoft PowerPoint を使います…' } else { 'Microsoft PowerPoint を起動しています…' }) -ForegroundColor Gray
     $app = New-Object -ComObject PowerPoint.Application
+    if ($wasRunning) {
+      try { $oldAlerts = $app.DisplayAlerts } catch {}
+      try { $oldSec = $app.AutomationSecurity } catch {}
+    }
     $app.DisplayAlerts = 1          # ppAlertsNone
     $app.AutomationSecurity = 3     # msoAutomationSecurityForceDisable (マクロ無効)
     foreach ($f in $pptList) {
@@ -176,7 +246,15 @@ if ($pptList.Count -gt 0) {
     Write-Host "[エラー] Microsoft PowerPoint を起動できませんでした: $($_.Exception.Message)" -ForegroundColor Red
     $ng += $pptList.Count
   } finally {
-    if ($null -ne $app) { try { $app.Quit() } catch {}; Release-Com $app }
+    if ($null -ne $app) {
+      if ($wasRunning) {
+        try { if ($null -ne $oldAlerts) { $app.DisplayAlerts = $oldAlerts } } catch {}
+        try { if ($null -ne $oldSec) { $app.AutomationSecurity = $oldSec } } catch {}
+      } else {
+        try { $app.Quit() } catch {}
+      }
+      Release-Com $app
+    }
   }
 }
 
