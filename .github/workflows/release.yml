@@ -1,0 +1,80 @@
+# タグ（v1.6.0 のような形）を付けると、ShibaDiff.html をビルドして
+# リリースページを作り、Assets に登録します。
+# 画面から「Run workflow」で版を入力して走らせることもできます（タグもそのとき作られます）。
+# リポジトリ一式の zip（Source code）は、GitHub がリリースに自動で付けます。
+name: release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '付ける版（例: v1.6.1）。このタグを作ってリリースします'
+        required: true
+        type: string
+
+permissions:
+  contents: write        # リリースとタグを作るために必要
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: ソースを取り出す
+        uses: actions/checkout@v4
+
+      - name: 版を決め、package.json と合っているか確かめる
+        id: ver
+        run: |
+          tag="${{ inputs.tag || github.ref_name }}"
+          case "$tag" in
+            v[0-9]*) ;;
+            *) echo "::error::タグは v で始めてください（例: v1.6.1）。いまは $tag"; exit 1 ;;
+          esac
+          pkg="v$(node -p "require('./package.json').version")"
+          if [ "$tag" != "$pkg" ]; then
+            echo "::error::タグ $tag と package.json の版 $pkg が違います。package.json を直してから付け直してください"
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Node を用意する
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+
+      - name: 同梱するライブラリ（pdf.js・Lucide）を取得する
+        run: npm ci
+
+      # 配るのは、テストを通してコミットしてある ShibaDiff.html そのもの
+      # （GitHub Pages が配信するものと同じになるように）。
+      # ここでは「それが src/ から作り直せる」ことだけを確かめる。
+      # 作成日はビルドのたびに変わるので、そこだけは見ない。
+      - name: コミットしてある ShibaDiff.html が src/ から作り直せるか確かめる
+        run: |
+          python3 build.py /tmp/rebuilt.html
+          norm() { sed -E 's/build: "[0-9]{4}-[0-9]{2}-[0-9]{2}"/build: "-"/' "$1"; }
+          if ! diff -q <(norm ShibaDiff.html) <(norm /tmp/rebuilt.html) > /dev/null; then
+            echo "::error::コミットしてある ShibaDiff.html が src/ の内容と合っていません。python3 build.py を実行してコミットし直してから、タグを付け直してください"
+            diff <(norm ShibaDiff.html) <(norm /tmp/rebuilt.html) | head -40
+            exit 1
+          fi
+          echo "作成日を除いて一致しました（$(stat -c %s ShibaDiff.html) バイト）"
+
+      - name: リリースを作って ShibaDiff.html を添える
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.ver.outputs.tag }}
+        run: |
+          notes="docs/releases/$TAG.md"
+          if [ -f "$notes" ]; then
+            gh release create "$TAG" ShibaDiff.html \
+              --target "$GITHUB_SHA" --title "ShibaDiff $TAG" --notes-file "$notes" --latest
+          else
+            echo "::warning::$notes がないので、コミットの一覧から自動で説明を作ります"
+            gh release create "$TAG" ShibaDiff.html \
+              --target "$GITHUB_SHA" --title "ShibaDiff $TAG" --generate-notes --latest
+          fi
