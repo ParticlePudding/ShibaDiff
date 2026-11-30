@@ -18,6 +18,12 @@ WinMerge のテキスト比較と DocuWorks Viewer のページ表示・注釈�
 
 対応形式：テキスト（Shift_JIS / EUC-JP / JIS / UTF-8 / UTF-16）、PDF、Word (.docx)、Excel (.xlsx)、PowerPoint (.pptx)、PNG / JPEG / GIF / BMP / WebP
 
+## 補助ツール：Office → PDF 変換（Windows）
+
+Word・Excel・PowerPoint を PDF にしてから比べたいときに使います。`OfficeToPDF/OfficeToPDF.bat` にファイルをドラッグ＆ドロップすると、元のファイルと同じ場所に PDF を作ります（同名の PDF があれば上書きせず連番を付けます）。複数まとめて変換できます。
+
+Windows と Microsoft Office が必要です。PowerShell から Office を読み取り専用で開き、マクロは無効にして変換します。
+
 ## ドキュメント
 - [要件定義書](docs/01_要件定義書.md)
 - [基本設計書](docs/02_基本設計書.md)
