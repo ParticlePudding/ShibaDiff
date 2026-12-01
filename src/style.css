@@ -195,11 +195,28 @@ svg .selbox{fill:none;stroke:#1f6feb;stroke-dasharray:4 3;stroke-width:1}
 .ov-view .pair:has(.pcol){display:grid;grid-template-columns:1fr 1fr;width:100%;min-width:0}
 .ov-view .pcol{overflow-x:auto;overflow-y:hidden;min-width:0;scrollbar-width:thin}
 .ov-view .pair canvas{margin:0}
-.ov-side .nt-ed{position:relative;z-index:2;background:var(--panel)}
-.ov-side h4{clear:both}
-.ov-side{flex:none;width:250px;border-left:1px solid var(--line);background:var(--panel);overflow:auto;padding:10px;font-size:12.5px}
-.ov-side h4{margin:12px 0 6px;font-size:12.5px;color:#334}
-.ov-side h4:first-child{margin-top:0}
+/* 左右のパネル（結果／表示の設定）。既定は結果が左、設定が右。見出しのボタンで反対側へ移す・たたむ（dock.js） */
+.dk-col{flex:none;width:250px;display:flex;flex-direction:column;min-height:0;background:var(--panel)}
+.dk-col[data-side=left]{border-right:1px solid var(--line)}
+.dk-col[data-side=right]{border-left:1px solid var(--line)}
+.ov-dock{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;font-size:12.5px}
+.dk-col.stack .ov-dock{flex:1 1 0;min-height:120px}
+.dk-col.stack .ov-dock+.ov-dock{border-top:2px solid var(--line2)}
+.dk-head{flex:none;display:flex;align-items:center;gap:6px;padding:4px 4px 4px 10px;border-bottom:1px solid var(--line);background:#eef1f5;color:#223;font-weight:600}
+.dk-title{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dk-head button{padding:2px 5px;border-color:transparent;background:none}
+.dk-head button:hover{background:#fff;border-color:var(--line2)}
+.ov-dock[data-side=left] .dk-fold .ic:last-child,.ov-dock[data-side=right] .dk-fold .ic:first-child{display:none}
+.dk-body{flex:1;min-height:0;overflow:auto;padding:10px}
+.ov-dock .nt-ed{position:relative;z-index:2;background:var(--panel)}
+.ov-dock h4{clear:both;margin:12px 0 6px;font-size:12.5px;color:#334}
+.dk-body>h4:first-child{margin-top:0}
+/* たたんだパネルの札（端の細い帯に縦書きで並べる） */
+.dk-rail{flex:none;width:28px;display:flex;flex-direction:column;align-items:stretch;gap:4px;padding:6px 2px;background:#eef1f5}
+.dk-rail[data-side=left]{border-right:1px solid var(--line)}
+.dk-rail[data-side=right]{border-left:1px solid var(--line)}
+.dk-tab{writing-mode:vertical-rl;padding:8px 2px;gap:6px;font-size:12px;white-space:nowrap;letter-spacing:.08em}
+.dk-tab .ic{width:14px;height:14px}
 .legend{display:flex;flex-direction:column;gap:4px}
 .legend span{display:flex;align-items:center;gap:6px}
 .legend i{width:14px;height:14px;border-radius:3px;display:inline-block}
@@ -388,9 +405,15 @@ svg .selbox{fill:none;stroke:#1f6feb;stroke-dasharray:4 3;stroke-width:1}
   .pv-scroll{padding:8px 0 24px}
 
   .ov-wrap{flex-direction:column}
-  .ov-view{padding:8px}
-  .ov-side{width:auto;max-height:36%;border-left:none;border-top:1px solid var(--line);padding:8px 10px}
-  .ov-side h4{margin:10px 0 4px}
+  .ov-view{padding:8px;order:1;min-height:45%}
+  /* 狭い画面では、パネルは左右どちらに置いていても表示領域の下に並べ、たたんだ札は横に並べる。
+     2つ開いていても、表示領域には高さの 45% を残す（パネルの側が縮んで中でスクロールする） */
+  .dk-col{order:2;width:auto;max-height:36%;min-height:0;flex:0 1 auto;border:none!important;border-top:1px solid var(--line)!important}
+  .dk-move{display:none!important}
+  .dk-rail{order:3;width:auto;flex-direction:row;padding:3px 6px;border:none!important;border-top:1px solid var(--line)!important}
+  .dk-tab{writing-mode:horizontal-tb;padding:4px 10px}
+  .dk-body{padding:8px 10px}
+  .ov-dock h4{margin:10px 0 4px}
 
   .fd-pick{flex-direction:column;padding:6px;gap:6px}
   .fd-slot{padding:8px 10px}
@@ -423,7 +446,7 @@ details.pop .pop-body{position:absolute;top:calc(100% + 4px);left:0;z-index:30;b
 .ov-view canvas.swipe{cursor:ew-resize}
 .ov-view:focus{outline:none}
 .ov-view:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-.ov-side [data-modes][hidden]{display:none!important}
+#tab-overlay [data-modes][hidden]{display:none!important}
 .ov-colors{display:flex;align-items:center;gap:6px}
 .ov-colors input[type=color]{width:34px;height:22px;padding:0;border:1px solid var(--line2);border-radius:4px;background:#fff}
 .toolbtn.on,#ovHand.on{background:var(--accent-weak);border-color:var(--accent);color:#123}
@@ -560,11 +583,11 @@ button:has(>.ic),summary:has(>.ic){display:inline-flex;align-items:center;justif
   /* ツールバーの実際のクラスは .toolbar（4回目は .bar と書いていて、この指定がまったく効いていなかった。
      5回目のレビューで R18 が「ツールバーのボタンは高さ 26px のまま」と実測して報告） */
   header button,#hdrFiles .hf,.toolbar button,.toolbar select,.toolbar label,.slot .x,.pop button,.pop label,
-  .ov-side button,.ov-side select,.ov-side label,.nt-panel button{min-height:40px}
+  .ov-dock button,.ov-dock select,.ov-dock label,.nt-panel button,.dk-tab{min-height:40px}
   header button,.toolbar button{min-width:40px;padding-left:10px;padding-right:10px}
   .toolbar .toolbtn,.toolbar .grp button{min-height:40px}
   .slot .x{min-width:40px;font-size:18px}
-  .toolbar select,.ov-side select{font-size:14px}
+  .toolbar select,.ov-dock select{font-size:14px}
   .nt-st button{min-height:40px;min-width:48px}
 }
 /* 移動したかたまりの印と、相手へ移るボタン */
@@ -647,7 +670,7 @@ html,body{overscroll-behavior-x:contain}
 .wzw::after,.cpc::after{font-size:.6em;vertical-align:.55em;margin:0 2px 0 1px;line-height:1}
 
 /* 押せない操作（重ね合わせの対象外の組）。理由は画面の本文とツールバーの説明に出す */
-.ov-ctl .off,.ov-side .off{opacity:.45}
+.ov-ctl .off,.ov-dock .off{opacity:.45}
 .toolbtn.off{opacity:.5}
 button:disabled,select:disabled,input:disabled{cursor:not-allowed}
 

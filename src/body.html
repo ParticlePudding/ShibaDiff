@@ -183,53 +183,66 @@
       <button id="ovReport" title="全ページの差分画像と変更箇所の一覧を、HTMLレポートに出力"><i data-i="clipboard-list"></i>レポート</button>
     </div>
     <div class="ov-wrap">
+      <div class="dk-rail" data-side="left" role="toolbar" aria-label="たたんだパネル（左）" hidden></div>
+      <div class="dk-col" data-side="left">
+        <aside class="ov-dock" id="ovResPanel" data-dock="res" aria-labelledby="ovResPanelT">
+          <div class="dk-head"><i data-i="list-checks"></i><span class="dk-title" id="ovResPanelT">結果</span><button type="button" class="dk-move" title="反対側へ移す" aria-label="結果のパネルを反対側へ移す"><i data-i="arrow-left-right"></i></button><button type="button" class="dk-fold" title="たたむ" aria-label="結果のパネルをたたむ"><i data-i="chevrons-left"></i><i data-i="chevrons-right"></i></button></div>
+          <div class="dk-body">
+            <div id="ovStats" class="muted" role="status">—</div>
+            <div data-modes="diff side" style="display:flex;gap:4px;margin-top:6px"><button id="ovRegPrev"><i data-i="chevron-left"></i>前の変更</button><button id="ovRegNext">次の変更<i data-i="chevron-right"></i></button></div>
+            <div id="ovNotes" class="ov-notes" data-modes="diff side" aria-label="このページの変更箇所とコメント"></div>
+            <h4 data-modes="diff side">凡例</h4>
+            <div class="legend" data-modes="diff side">
+              <span><i style="background:#e5322d"></i>左にだけある（削除・変更前）</span>
+              <span><i style="background:#1a73e8"></i>右にだけある（追加・変更後）</span>
+              <span><i style="background:#9c36b5"></i>色が変わった（形は同じ）</span>
+              <span data-modes="diff"><i style="background:#bfc5cc"></i>共通部分</span>
+            </div>
+            <h4>全ページ一括チェック</h4>
+            <button id="ovScan"><i data-i="scan-search"></i><span class="lbl">全ページの差分を調べる</span></button>
+            <div id="ovScanRes" style="margin-top:6px"></div>
+          </div>
+        </aside>
+      </div>
       <aside class="pgmap" id="ovMap" hidden></aside>
       <div class="ov-view" id="ovView" tabindex="0" aria-label="重ね合わせの表示領域"><div class="pv-empty" style="color:#f2f4f6">左右にPDFまたは画像を読み込むと、ページを重ねて変更箇所を検出します</div></div>
-      <div class="ov-side">
-        <h4>結果</h4>
-        <div id="ovStats" class="muted" role="status">—</div>
-        <div data-modes="diff side" style="display:flex;gap:4px;margin-top:6px"><button id="ovRegPrev"><i data-i="chevron-left"></i>前の変更</button><button id="ovRegNext">次の変更<i data-i="chevron-right"></i></button></div>
-        <div id="ovNotes" class="ov-notes" data-modes="diff side" aria-label="このページの変更箇所とコメント"></div>
-        <h4 id="ovCtlTitle">表示の調整</h4>
-        <div class="ov-ctl">
-          <div data-modes="overlay">右の濃さ <input type="range" id="ovOpacity" min="0" max="100" value="50" aria-label="右の濃さ"></div>
-          <div data-modes="swipe">境界位置 <input type="range" id="ovSwipe" min="0" max="100" value="50" aria-label="境界位置"></div>
-          <label data-modes="overlay swipe"><input type="checkbox" id="ovTint">色を付けて見分ける</label>
-          <div data-modes="overlay swipe" class="ov-colors">左 <input type="color" id="ovColL" value="#e5322d" aria-label="左の色"> 右 <input type="color" id="ovColR" value="#1a73e8" aria-label="右の色"></div>
-          <div data-modes="blink">切り替えの間隔 <b id="ovBlinkVal">0.65</b> 秒 <input type="range" id="ovBlinkMs" min="200" max="2000" step="50" value="650" aria-label="点滅の間隔（ミリ秒）"></div>
-          <label data-modes="blink"><input type="checkbox" id="ovBlinkManual">手動で切り替える（画像のクリック・Space）</label>
-          <button data-modes="blink" id="ovBlinkToggle" type="button"><i data-i="repeat"></i>左右を切り替え</button>
-          <label data-modes="side"><input type="checkbox" id="ovSideHl" checked>変更箇所を色で表示</label>
-          <div data-modes="diff side" class="thr-row" title="右へ動かすほど、うすい・小さな違いまで検出します">差分の感度<span class="rng"><span class="rng-end">低</span><input type="range" id="ovThr" min="5" max="160" value="105" aria-label="差分の感度（右ほど敏感）"><span class="rng-end">高</span></span></div>
-          <label data-modes="diff side"><input type="checkbox" id="ovBoxes" checked>変更箇所を枠で囲む</label>
-          <label data-modes="diff side" title="明るさが同じくらいの別の色への変更（水色→青など）も見つけます。文字情報のないスキャンPDFでは、地色のムラを拾わないよう最初はオフです"><input type="checkbox" id="ovColor" checked>色の違いも検出（紫）</label>
-          <label data-modes="diff"><input type="checkbox" id="ovFaint" checked>共通部分を薄く表示</label>
-          <div data-modes="diff side" title="スキャンなどの細かなずれを差分として扱わない幅">ずれの許容 <b id="ovTolVal">0</b> px <input type="range" id="ovTolPx" min="0" max="5" step="1" value="0" aria-label="ずれの許容（ピクセル）"></div>
-          <div title="大きな図面（A1・A0 など）で描く細かさ。軽量は速く、精細は細い線まで比べられます">解像度 <select id="ovRes" aria-label="重ね合わせの解像度"><option value="low">軽量（〜1600px）</option><option value="std">標準（〜2400px）</option><option value="high">精細（〜4000px）</option></select></div>
-          <div title="ページの端（版名・ページ番号の帯）を比較から外します。テキスト比較の「比較条件」と同じ設定です">検査範囲 <select id="ovHf" aria-label="ヘッダー・フッターを比較から外すか"><option value="off">ページ全体</option><option value="auto">自動で端を外す</option><option value="mm">上下の幅で外す</option></select></div>
-        </div>
-        <h4>位置合わせ（右をずらす・回す）</h4>
-        <div class="ov-ctl">
-          <div>X <input type="number" id="ovDx" value="0" step="1" aria-label="位置合わせ：横のずれ（px）"> Y <input type="number" id="ovDy" value="0" step="1" aria-label="位置合わせ：縦のずれ（px）"> px</div>
-          <div>回転 <input type="number" id="ovRot" value="0" step="0.05" aria-label="位置合わせ：回転（度）"> °</div>
-          <div style="display:flex;gap:4px"><button id="ovAuto"><i data-i="crosshair"></i>自動位置合わせ</button><button id="ovReset"><i data-i="rotate-ccw"></i>リセット</button></div>
-        </div>
-        <h4 data-modes="diff side">凡例</h4>
-        <div class="legend" data-modes="diff side">
-          <span><i style="background:#e5322d"></i>左にだけある（削除・変更前）</span>
-          <span><i style="background:#1a73e8"></i>右にだけある（追加・変更後）</span>
-          <span><i style="background:#9c36b5"></i>色が変わった（形は同じ）</span>
-          <span data-modes="diff"><i style="background:#bfc5cc"></i>共通部分</span>
-        </div>
-        <h4>ページの対応</h4>
-        <div class="ov-ctl">
-          <label title="ページの挿入・削除を見つけて、似ているページどうしを組にする"><input type="checkbox" id="ovMatch" checked>挿入・削除されたページを自動で対応付ける</label>
-          <div id="ovMatchInfo" class="muted"></div>
-        </div>
-        <h4>全ページ一括チェック</h4>
-        <button id="ovScan"><i data-i="scan-search"></i><span class="lbl">全ページの差分を調べる</span></button>
-        <div id="ovScanRes" style="margin-top:6px"></div>
+      <div class="dk-col" data-side="right">
+        <aside class="ov-dock" id="ovSetPanel" data-dock="set" aria-labelledby="ovSetPanelT">
+          <div class="dk-head"><i data-i="sliders-horizontal"></i><span class="dk-title" id="ovSetPanelT">表示の設定</span><button type="button" class="dk-move" title="反対側へ移す" aria-label="表示の設定のパネルを反対側へ移す"><i data-i="arrow-left-right"></i></button><button type="button" class="dk-fold" title="たたむ" aria-label="表示の設定のパネルをたたむ"><i data-i="chevrons-left"></i><i data-i="chevrons-right"></i></button></div>
+          <div class="dk-body">
+            <h4 id="ovCtlTitle">表示の調整</h4>
+            <div class="ov-ctl">
+              <div data-modes="overlay">右の濃さ <input type="range" id="ovOpacity" min="0" max="100" value="50" aria-label="右の濃さ"></div>
+              <div data-modes="swipe">境界位置 <input type="range" id="ovSwipe" min="0" max="100" value="50" aria-label="境界位置"></div>
+              <label data-modes="overlay swipe"><input type="checkbox" id="ovTint">色を付けて見分ける</label>
+              <div data-modes="overlay swipe" class="ov-colors">左 <input type="color" id="ovColL" value="#e5322d" aria-label="左の色"> 右 <input type="color" id="ovColR" value="#1a73e8" aria-label="右の色"></div>
+              <div data-modes="blink">切り替えの間隔 <b id="ovBlinkVal">0.65</b> 秒 <input type="range" id="ovBlinkMs" min="200" max="2000" step="50" value="650" aria-label="点滅の間隔（ミリ秒）"></div>
+              <label data-modes="blink"><input type="checkbox" id="ovBlinkManual">手動で切り替える（画像のクリック・Space）</label>
+              <button data-modes="blink" id="ovBlinkToggle" type="button"><i data-i="repeat"></i>左右を切り替え</button>
+              <label data-modes="side"><input type="checkbox" id="ovSideHl" checked>変更箇所を色で表示</label>
+              <div data-modes="diff side" class="thr-row" title="右へ動かすほど、うすい・小さな違いまで検出します">差分の感度<span class="rng"><span class="rng-end">低</span><input type="range" id="ovThr" min="5" max="160" value="105" aria-label="差分の感度（右ほど敏感）"><span class="rng-end">高</span></span></div>
+              <label data-modes="diff side"><input type="checkbox" id="ovBoxes" checked>変更箇所を枠で囲む</label>
+              <label data-modes="diff side" title="明るさが同じくらいの別の色への変更（水色→青など）も見つけます。文字情報のないスキャンPDFでは、地色のムラを拾わないよう最初はオフです"><input type="checkbox" id="ovColor" checked>色の違いも検出（紫）</label>
+              <label data-modes="diff"><input type="checkbox" id="ovFaint" checked>共通部分を薄く表示</label>
+              <div data-modes="diff side" title="スキャンなどの細かなずれを差分として扱わない幅">ずれの許容 <b id="ovTolVal">0</b> px <input type="range" id="ovTolPx" min="0" max="5" step="1" value="0" aria-label="ずれの許容（ピクセル）"></div>
+              <div title="大きな図面（A1・A0 など）で描く細かさ。軽量は速く、精細は細い線まで比べられます">解像度 <select id="ovRes" aria-label="重ね合わせの解像度"><option value="low">軽量（〜1600px）</option><option value="std">標準（〜2400px）</option><option value="high">精細（〜4000px）</option></select></div>
+              <div title="ページの端（版名・ページ番号の帯）を比較から外します。テキスト比較の「比較条件」と同じ設定です">検査範囲 <select id="ovHf" aria-label="ヘッダー・フッターを比較から外すか"><option value="off">ページ全体</option><option value="auto">自動で端を外す</option><option value="mm">上下の幅で外す</option></select></div>
+            </div>
+            <h4>位置合わせ（右をずらす・回す）</h4>
+            <div class="ov-ctl">
+              <div>X <input type="number" id="ovDx" value="0" step="1" aria-label="位置合わせ：横のずれ（px）"> Y <input type="number" id="ovDy" value="0" step="1" aria-label="位置合わせ：縦のずれ（px）"> px</div>
+              <div>回転 <input type="number" id="ovRot" value="0" step="0.05" aria-label="位置合わせ：回転（度）"> °</div>
+              <div style="display:flex;gap:4px"><button id="ovAuto"><i data-i="crosshair"></i>自動位置合わせ</button><button id="ovReset"><i data-i="rotate-ccw"></i>リセット</button></div>
+            </div>
+            <h4>ページの対応</h4>
+            <div class="ov-ctl">
+              <label title="ページの挿入・削除を見つけて、似ているページどうしを組にする"><input type="checkbox" id="ovMatch" checked>挿入・削除されたページを自動で対応付ける</label>
+              <div id="ovMatchInfo" class="muted"></div>
+            </div>
+          </div>
+        </aside>
       </div>
+      <div class="dk-rail" data-side="right" role="toolbar" aria-label="たたんだパネル（右）" hidden></div>
     </div>
   </section>
 

@@ -16,6 +16,9 @@ const Settings = (() => {
     subs.forEach(f => { try { f(k, v); } catch (e) { console.error(e); } });
   }
   const on = f => subs.push(f);
+  // 保存データをすべて削除したときに、設定以外の画面の状態（パネルの配置など）も初期に戻すための通知
+  const resets = [];
+  const onReset = f => resets.push(f);
   function applyFont() { document.documentElement.dataset.fs = cur.fontSize; }
   applyFont();
 
@@ -95,7 +98,7 @@ ${txt('author', 'コメントの記入者名', '例：山田（空欄なら記�
       return { kind: '変更点のコメント', name: `${l} ／ ${r}`, detail: `${n} 件`, bytes: raw.length };
     }
     if (k.startsWith('doccmp:rot:')) { const [name] = k.slice(11).split('|'); return { kind: 'ページの回転', name, detail: raw + '°', bytes: raw.length }; }
-    const names = { 'doccmp:settings': '設定', 'doccmp:textopts': 'テキスト比較の比較条件', 'doccmp:tvLayout': '左右表示／一列表示', 'doccmp:pv:color': '注釈の色（旧形式）', 'doccmp:pv:toolColor': '注釈の道具ごとの色', 'doccmp:pv:width': '注釈の線の太さ', 'doccmp:pv:zoom': 'ページ表示の倍率', 'doccmp:pv:stamp': '日付印（旧形式・使っていません）', 'doccmp:pvChanges': 'ページ表示で変更箇所を表示するか', 'doccmp:tvNotes': 'テキスト比較の変更点一覧を開くか' };
+    const names = { 'doccmp:settings': '設定', 'doccmp:textopts': 'テキスト比較の比較条件', 'doccmp:tvLayout': '左右表示／一列表示', 'doccmp:pv:color': '注釈の色（旧形式）', 'doccmp:pv:toolColor': '注釈の道具ごとの色', 'doccmp:pv:width': '注釈の線の太さ', 'doccmp:pv:zoom': 'ページ表示の倍率', 'doccmp:pv:stamp': '日付印（旧形式・使っていません）', 'doccmp:pvChanges': 'ページ表示で変更箇所を表示するか', 'doccmp:tvNotes': 'テキスト比較の変更点一覧を開くか', 'doccmp:ovDock': '重ね合わせのパネルの配置（左右・たたむ）' };
     const rep = { text: 'テキスト比較', overlay: '重ね合わせ比較', page: 'ページ表示・注釈', folder: 'フォルダ比較' };
     const m = /^doccmp:report:(\w+)$/.exec(k);
     if (m) return { kind: '設定', name: `レポートの出力設定（${rep[m[1]] || m[1]}）`, detail: '', bytes: raw.length };
@@ -109,6 +112,7 @@ ${txt('author', 'コメントの記入者名', '例：山田（空欄なら記�
       cur[k] = v; subs.forEach(f => { try { f(k, v); } catch (e) { console.error(e); } });
     }
     applyFont();
+    resets.forEach(f => { try { f(); } catch (e) { console.error(e); } });
   }
   function openLicenses() {
     const t = ($('#licenses') || {}).textContent || '';
@@ -143,5 +147,5 @@ ${txt('author', 'コメントの記入者名', '例：山田（空欄なら記�
       }
     });
   }
-  return { get, set, on, open, openData };
+  return { get, set, on, onReset, open, openData };
 })();

@@ -92,7 +92,7 @@ async def main():
         # ---- 重ね合わせの表示 ----
         await t.load(C + '13_画像_PNG/図面_RevA.png', C + '13_画像_PNG/図面_RevB.png')
         await t.wait_for("/箇所/.test(document.querySelector('#ovStats').textContent)", 60)
-        vis = lambda: t.js("[...document.querySelectorAll('.ov-side [data-modes]')].filter(e=>!e.hidden).map(e=>e.querySelector('input,button')?.id||e.id).filter(Boolean)")
+        vis = lambda: t.js("[...document.querySelectorAll('#tab-overlay [data-modes]')].filter(e=>!e.hidden).map(e=>e.querySelector('input,button')?.id||e.id).filter(Boolean)")
         ck('差分ハイライトのパネル：感度・枠・許容（濃さ・点滅は出さない）', (lambda v: 'ovThr' in v and 'ovTolPx' in v and 'ovOpacity' not in v and 'ovBlinkMs' not in v)(await vis()))
         await t.click('#ovModes button[data-mode=blink]'); await t.page.wait_for_timeout(500)
         v = await vis(); ck('点滅のパネル：間隔・手動だけ（感度は出さない）', 'ovBlinkMs' in v and 'ovThr' not in v, v)

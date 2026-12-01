@@ -714,7 +714,7 @@ const OV = (() => {
     return v;
   }
   const drawSwipes = () => liveViews().forEach(v => v.drawSwipe && v.drawSwipe());
-  // 今のページ（右パネルの結果・位置合わせ・前後の変更の対象）を切り替える
+  // 今のページ（パネルの結果・位置合わせ・前後の変更の対象）を切り替える
   function setCurrent(v) {
     st.cur = v;
     st.l = v.l; st.r = v.r; st.dx = v.dx; st.dy = v.dy; st.ang = v.ang; st.scale = v.scale; st.resF = v.resF;
@@ -987,7 +987,7 @@ const OV = (() => {
     selectRegion(v, (to + n) % n, true);
   }
 
-  // 変更箇所を選ぶ（枠を太くし、右のパネルの入力欄をその箇所にする）。scroll なら表示位置も合わせる
+  // 変更箇所を選ぶ（枠を太くし、「結果」パネルの入力欄をその箇所にする）。scroll なら表示位置も合わせる
   function selectRegion(v, i, scroll) {
     v.regIdx = i; if (v === st.cur) st.regIdx = i;
     sayRegion(v);
@@ -1006,7 +1006,7 @@ const OV = (() => {
     const i = v.regions.findIndex(g => x >= g.x - m && x <= g.x + g.w + m && y >= g.y - 24 * k - m && y <= g.y + g.h + m);
     if (i >= 0) selectRegion(v, i, false);
   }
-  /* ---- 変更箇所の一覧とコメント（右のパネル） ---- */
+  /* ---- 変更箇所の一覧とコメント（「結果」パネル） ---- */
   /* 変更箇所の位置。中心だけを丸めて出していたため、大きさの違う別の箇所が同じ表示になっていた
      （5番と7番がどちらも「横91%・縦70%」。4回目のレビューで R17 が報告）。
      どこからどこまでかを出すと、重なる箇所も見分けられる */
@@ -1258,15 +1258,18 @@ const OV = (() => {
   }
   $('#ovReport').onclick = exportReport;
 
-  // 右側のパネルには、そのモードで使う項目だけを出す
-  function showPanelFor(m) { $$('.ov-side [data-modes]').forEach(el => { el.hidden = !el.dataset.modes.split(' ').includes(m); }); }
+  /* 左右のパネル：既定は「結果」が左、「表示の設定」が右（Office に倣う）。見出しのボタンで反対側へ移す・たたむ */
+  const dock = Dock.create($('#tab-overlay .ov-wrap'), 'ovDock', { res: { side: 'left', open: true }, set: { side: 'right', open: true } });
+  Settings.onReset(() => dock.reset());
+  // パネルには、そのモードで使う項目だけを出す
+  function showPanelFor(m) { $$('#tab-overlay [data-modes]').forEach(el => { el.hidden = !el.dataset.modes.split(' ').includes(m); }); }
   function setMode(m) {
     st.mode = m;
     $$('#ovModes button').forEach(b => setOn(b, b.dataset.mode === m));
     showPanelFor(m);
     update();
   }
-  /* 対象外の組（PDF・画像どうしでない）では、右のパネルの操作を押せなくする。
+  /* 対象外の組（PDF・画像どうしでない）では、パネルの操作を押せなくする。
      v1.5.16 までは「比べられません」と言いながら感度・許容・位置合わせ・一括チェックがそのまま効き、
      「ページ数が同じため、同じページ番号どうしを組にしています」とも出て食い違っていた（5回目のレビューで6人が報告） */
   const PANEL_CTL = '#ovThr,#ovTolPx,#ovRes,#ovHf,#ovBoxes,#ovColor,#ovFaint,#ovSideHl,#ovOpacity,#ovSwipe,#ovTint,'
