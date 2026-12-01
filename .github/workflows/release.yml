@@ -17,6 +17,7 @@ on:
 
 permissions:
   contents: write        # リリースとタグを作るために必要
+  actions: write         # リリースのあと、GitHub Pages の公開（pages.yml）を起動するために必要
 
 jobs:
   release:
@@ -78,3 +79,10 @@ jobs:
             gh release create "$TAG" ShibaDiff.html \
               --target "$GITHUB_SHA" --title "ShibaDiff $TAG" --generate-notes --latest
           fi
+
+      # 版つきの URL（…/ShibaDiff/v1.6.0/ShibaDiff.html）に、いま作ったリリースを載せる。
+      # GITHUB_TOKEN で作ったリリースでは他のワークフローが動かないため、pages.yml を main で起動する
+      - name: GitHub Pages を公開し直す（版つきの URL を増やす）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --ref "${{ github.event.repository.default_branch }}" -R "$GITHUB_REPOSITORY"

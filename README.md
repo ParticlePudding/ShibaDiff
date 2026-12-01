@@ -55,4 +55,9 @@ ShibaDiff は [MIT License](LICENSE) で公開しています。
 - [Lucide](https://lucide.dev) 1.81.0 のアイコン（ISC License。Feather 由来の一部は MIT License。使っているアイコンだけを SVG として埋め込み）
 
 ## 業務で使うときの注意
-GitHub Pages 版は main ブランチの最新がそのまま反映されます。業務では、版を固定するために `ShibaDiff.html` をダウンロードして使うことをおすすめします。
+GitHub Pages のトップ（https://particlepudding.github.io/ShibaDiff/ ）は main ブランチの最新がそのまま反映されます。業務では版を固定して使うことをおすすめします。方法は2つあります。
+
+- `ShibaDiff.html` をダウンロードして使う（ネットワークのない環境でも使えます）
+- 版つきの URL を使う（例：https://particlepudding.github.io/ShibaDiff/v1.6.0/ShibaDiff.html 。スマートフォン・タブレットで見るときはこちら。公開している版の一覧は [versions.html](https://particlepudding.github.io/ShibaDiff/versions.html)）
+
+版つきの URL は、リリースを作るたびに自動で増えます（`.github/workflows/pages.yml`。各リリースに添えた `ShibaDiff.html` を集めて公開します）。

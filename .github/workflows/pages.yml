@@ -1,0 +1,81 @@
+# GitHub Pages を組み立てて公開します。
+#   https://particlepudding.github.io/ShibaDiff/                    … main の最新（これまでどおり）
+#   https://particlepudding.github.io/ShibaDiff/v1.6.0/ShibaDiff.html … 版を固定した URL（リリースごと）
+#   https://particlepudding.github.io/ShibaDiff/versions.html         … 公開している版の一覧
+# 版ごとのファイルはリポジトリには置かず、各リリースの Assets に登録した ShibaDiff.html を
+# 公開のたびに集めます（リポジトリが版の数だけ大きくならないように）。
+#
+# 動くとき：main に push したとき、リリースを作ったとき（release.yml が main でこのワークフローを起動する）、画面の「Run workflow」。
+# （github-pages 環境は既定で main からの公開しか受け付けないので、タグの実行の中からは公開しない）
+# 前提：リポジトリの Settings → Pages → Build and deployment の Source を「GitHub Actions」にしておくこと。
+name: pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# 公開は1つずつ。後から来たものを待たせ、途中の公開は止めない
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: main を取り出す
+        uses: actions/checkout@v4
+
+      - name: サイトを組み立てる
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p _site
+          cp ShibaDiff.html index.html _site/
+          cp -r assets _site/
+          # 版ごとの ShibaDiff.html（下書きは除く。新しい順）
+          # 1行に「タグ 添付ファイルの番号」（ShibaDiff.html がないリリースは番号が空）
+          list=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.draft | not) | "\(.tag_name) \([.assets[] | select(.name == "ShibaDiff.html") | .id][0] // "")"')
+          rows=""
+          while read -r tag asset; do
+            case "$tag" in v[0-9]*) ;; *) continue ;; esac
+            if [ -n "$asset" ] && mkdir -p "_site/$tag" && gh api -H "Accept: application/octet-stream" \
+                 "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > "_site/$tag/ShibaDiff.html"; then
+              sed "s|assets/|../assets/|g; s|<title>ShibaDiff</title>|<title>ShibaDiff $tag</title>|" index.html > "_site/$tag/index.html"
+              rows="$rows<li><a href=\"$tag/ShibaDiff.html\">$tag</a>（<a href=\"https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag\">リリースノート</a>）</li>"
+              echo "$tag を載せました"
+            else
+              echo "::warning::$tag のリリースに ShibaDiff.html がないので、載せません"
+              rm -rf "_site/$tag"
+            fi
+          done <<< "$list"
+          cat > _site/versions.html <<EOF
+          <!DOCTYPE html>
+          <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+          <title>ShibaDiff の版の一覧</title><link rel="icon" type="image/png" href="assets/icon-64.png">
+          <style>body{font-family:system-ui,sans-serif;max-width:40em;margin:2em auto;padding:0 16px;line-height:1.7}</style></head>
+          <body><h1>ShibaDiff の版の一覧</h1>
+          <p><a href="ShibaDiff.html">最新（main）</a>は、更新されるたびに中身が変わります。業務で使うときは、下の版つきの URL をブックマークするか、ShibaDiff.html をダウンロードして使ってください。</p>
+          <ul>${rows:-<li>まだありません</li>}</ul></body></html>
+          EOF
+          ls -R _site | head -40
+
+      - uses: actions/upload-pages-artifact@v3
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
