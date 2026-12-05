@@ -75,7 +75,11 @@ const App = (() => {
          JPEG は、写真と紙の取り込みで使われる形式なので、ずれを 2px まで許す側にする。
          （中身から見分けることも試したが、スキャンと書き出した図を安定して分けられなかった。
            JPEG で書き出した図を厳しく比べたいときは、ずれの許容を 0 にする。その案内を重ね合わせの結果に出す） */
-      s.paperScan = /jpeg/.test(sn);
+      /* WebP には劣化のない形式（VP8L）と、JPEG と同じく劣化のある形式（VP8）がある。劣化のある WebP は
+         JPEG と同じ側に入れる（v1.6.0 までは WebP をすべて劣化なしとみなし、圧縮のノイズまで
+         ずれを許さずに拾っていた。AI で手直ししたイラストの比較で分かった。利用者の報告 2026-12-05） */
+      s.lossy = /jpeg/.test(sn) || (/webp/.test(sn) && webpLossy(b));
+      s.paperScan = s.lossy;
       return;
     }
     if (sn === 'zip') {
@@ -119,6 +123,20 @@ const App = (() => {
 
   /* 動く画像のコマ数（GIF・APNG・動く WebP）。動かない画像・分からないものは 1。ブラウザは1コマ目だけを描くので、
      2コマ目以降だけが違う画像は「差異なし」になる。そのことを知らせるために数える */
+  /* WebP が劣化のある形式か：RIFF の中に「VP8 」（劣化あり）のかたまりがあるか。「VP8L」は劣化なし。
+     VP8X（拡張形式）は中にどちらかを持つので、かたまりを順にたどる */
+  function webpLossy(b) {
+    const tag = i => String.fromCharCode(b[i], b[i + 1], b[i + 2], b[i + 3]);
+    if (b.length < 20 || tag(0) !== 'RIFF' || tag(8) !== 'WEBP') return false;
+    for (let i = 12; i + 8 <= b.length;) {
+      const t = tag(i), n = b[i + 4] | (b[i + 5] << 8) | (b[i + 6] << 16) | (b[i + 7] << 24);
+      if (t === 'VP8 ') return true;
+      if (t === 'VP8L') return false;
+      if (n < 0) return false;
+      i += 8 + n + (n & 1);
+    }
+    return false;
+  }
   function animFrames(b, mime) {
     try {
       if (/gif/.test(mime)) {

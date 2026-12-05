@@ -115,8 +115,8 @@ const OV = (() => {
     return (cv._photo = light < d.length / 4 * 0.5);
   }
   const photoPair = (cl, cr) => !!(cl && cr && photoLike(cl) && photoLike(cr));
-  // 劣化のない形式（PNG・BMP・GIF・WebP）の画像ファイルどうしで、大きさが同じ
-  const exactImages = (cl, cr) => S.every(s => s && s.kind === 'image' && /png|bmp|gif|webp/i.test(s.mime || '')) && cl.width === cr.width && cl.height === cr.height;
+  // 劣化のない形式（PNG・BMP・GIF・劣化なしの WebP）の画像ファイルどうしで、大きさが同じ
+  const exactImages = (cl, cr) => S.every(s => s && s.kind === 'image' && !s.lossy && /png|bmp|gif|webp/i.test(s.mime || '')) && cl.width === cr.width && cl.height === cr.height;
   // ぴったり重なる（位置合わせの量が 0 の）劣化のない画像の組
   const exactPair = (cl, cr, off) => !off[0] && !off[1] && !off[2] && exactImages(cl, cr);
   /* ---- pixel helpers ---- */
@@ -280,11 +280,43 @@ const OV = (() => {
     const PEAK_MIN = Math.min(128, thr * 2);
     for (let i = 0; i < grid.length; i++) if (grid[i] >= cellMin) mark[i] = 1;
     const seen = new Uint8Array(gw * gh), regions = [];
+    let spread = 0;   // 大きすぎるまとまりを「濃います目」でまとめ直した数（結果の欄で知らせる）
+    // 大きなまとまりの中の「濃います目」（変わった画素が半分以上）を、上下左右・斜めに隣り合うものだけでまとめる。4ます未満は捨てる
+    function denseRegions(cells) {
+      const DENSE = CELL * CELL * 0.5, inC = new Uint8Array(gw * gh), done = new Uint8Array(gw * gh), out = [];
+      for (const c of cells) if (grid[c] >= DENSE) inC[c] = 1;
+      for (const c0 of cells) {
+        if (!inC[c0] || done[c0]) continue;
+        let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1, n = 0; const q = [c0]; done[c0] = 1;
+        while (q.length) {
+          const c = q.pop(), cx = c % gw, cy = (c / gw) | 0; n++;
+          x0 = Math.min(x0, cx); y0 = Math.min(y0, cy); x1 = Math.max(x1, cx); y1 = Math.max(y1, cy);
+          for (let yy = cy - 1; yy <= cy + 1; yy++) for (let xx = cx - 1; xx <= cx + 1; xx++) {
+            if (xx < 0 || yy < 0 || xx >= gw || yy >= gh) continue;
+            const m = yy * gw + xx; if (inC[m] && !done[m]) { done[m] = 1; q.push(m); }
+          }
+        }
+        if (n >= 4) out.push({ x: x0 * CELL - 6, y: y0 * CELL - 6, w: (x1 - x0 + 1) * CELL + 12, h: (y1 - y0 + 1) * CELL + 12 });
+      }
+      // 枠どうしが重なるもの（同じ脚の太ももと膝、など）は1つにまとめる。重なりがなくなるまで繰り返す
+      for (let merged = true; merged;) {
+        merged = false;
+        for (let a = 0; a < out.length && !merged; a++) for (let b = a + 1; b < out.length; b++) {
+          const p = out[a], r = out[b];
+          if (p.x < r.x + r.w && r.x < p.x + p.w && p.y < r.y + r.h && r.y < p.y + p.h) {
+            const x = Math.min(p.x, r.x), y = Math.min(p.y, r.y);
+            out[a] = { x, y, w: Math.max(p.x + p.w, r.x + r.w) - x, h: Math.max(p.y + p.h, r.y + r.h) - y };
+            out.splice(b, 1); merged = true; break;
+          }
+        }
+      }
+      return out;
+    }
     for (let i = 0; i < mark.length; i++) {
       if (!mark[i] || seen[i]) continue;
-      let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1, cnt = 0, peak = 0, hasCol = false, nRed = 0, nBlu = 0; const q = [i]; seen[i] = 1;
+      let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1, cnt = 0, peak = 0, hasCol = false, nRed = 0, nBlu = 0; const q = [i], cells = []; seen[i] = 1;
       while (q.length) {
-        const c = q.pop(), cx = c % gw, cy = (c / gw) | 0; cnt += grid[c];
+        const c = q.pop(), cx = c % gw, cy = (c / gw) | 0; cnt += grid[c]; cells.push(c);
         if (gmax[c] > peak) peak = gmax[c];
         if (gcol[c]) hasCol = true;
         nRed += gred[c]; nBlu += gblu[c];
@@ -308,6 +340,16 @@ const OV = (() => {
          （2段階のしきい値で別に守っている）。色だけの違いを含む枠も対象外 */
       const twoWay = Math.min(nRed, nBlu) * 3 >= Math.max(nRed, nBlu);
       if (!scan && !hasCol && twoWay && peak < PEAK_MIN) continue;
+      /* 写真・イラストのように画面全体に模様がある画像では、圧縮のノイズや描き直しで、輪郭という輪郭が
+         少しずつ変わる。「2ます以内でつながる」でそれが次々に連結され、画像全体が1つの枠になって、
+         はっきり変わった所（膝の位置など）に枠が付かなかった（利用者の報告 2026-12-05：AI で手直しした
+         イラストの比較）。画像の4分の1以上を覆う大きなまとまりは、変わった画素がます目の半分以上を
+         占める「濃います目」だけで、隣どうしのつながりでまとめ直す。
+         白い紙の文書（写真でない組）は、ページ全体の書き換えを細かく割らないよう、これまでどおり */
+      if (photo && (x1 - x0 + 1) * (y1 - y0 + 1) * CELL * CELL >= W * H * 0.25) {
+        const sub = denseRegions(cells);
+        if (sub.length) { spread++; regions.push(...sub); continue; }
+      }
       regions.push({ x: x0 * CELL - 6, y: y0 * CELL - 6, w: (x1 - x0 + 1) * CELL + 12, h: (y1 - y0 + 1) * CELL + 12 });
     }
     /* 上から下、同じ高さの帯の中では左から右に並べる。
@@ -316,7 +358,7 @@ const OV = (() => {
        高さを帯に切ってから比べると、どの組でも同じ答えになる */
     const BANDY = Math.max(30, Math.round(30 * o.resF));
     regions.sort((p, q) => (Math.floor(p.y / BANDY) - Math.floor(q.y / BANDY)) || (p.x - q.x) || (p.y - q.y));
-    return { img, mask, W, H, changed, ink, regions, aw: cl.width, ah: cl.height, cw: cr.width, ch: cr.height, scan };
+    return { img, mask, W, H, changed, ink, regions, aw: cl.width, ah: cl.height, cw: cr.width, ch: cr.height, scan, spread };
   }
 
   /* 3x3 minimum filter (= ink dilation by 1px) */
@@ -532,6 +574,8 @@ const OV = (() => {
     // 「戻して比べています」と書くと、そのあと利用者が許容を 3px に上げても文言が食い違う（R02 B5 と同じ指摘）
     if (st.notPaper) notes.push('ぴったり重なる画像（紙の取り込みではない）と分かったので、ずれの許容を 0 に戻しました。'
       + '紙を取り込んだ文書で細かなずれを拾いすぎるときは、「ずれの許容」を増やしてください');
+    if (res.spread) notes.push('画像全体に細かな違い（圧縮のノイズ・描き直しなど）があり、ひとつながりになるため、'
+      + 'はっきり変わった部分（色を塗った部分が密に集まった所）だけに枠を付けています。細かな違いは色の塗りで確かめてください');
     autoMsg += notes.map(t => `<br><span class="muted" style="color:#8a5a00">※ ${t}</span>`).join('');
     return (res.regions.length
       ? `<b style="color:#b42318">${res.regions.length} 箇所</b>の変更を検出<br><span class="muted">変化量: ${pctText(pct)}（文字・図の部分に対する割合）</span>`
@@ -575,8 +619,9 @@ const OV = (() => {
         st.cache.clear(); rcache.clear(); staleScan();
         setTimeout(() => { if (App.tab === 'overlay') update(); }, 0);
       }
-      const jpegOnly = S.every(s => s && s.kind === 'image') && S.some(s => /jpeg/.test(s.mime || ''));
-      autoMsg = `<br><span class="muted">${jpegOnly ? 'JPEG は写真や紙の取り込みに使う形式のため、ずれを許して' : '紙を取り込んだ画像のため、'}自動で位置合わせしました（X ${off[0]} / Y ${off[1]}px${off[2] ? ` / 回転 ${off[2]}°` : ''}）`
+      const jpegOnly = S.every(s => s && s.kind === 'image') && S.some(s => s.lossy);
+      const fmt = S.some(s => s && /jpeg/.test(s.mime || '')) ? 'JPEG' : '劣化のある WebP';
+      autoMsg = `<br><span class="muted">${jpegOnly ? `${fmt} は写真や紙の取り込みに使う形式のため、ずれを許して` : '紙を取り込んだ画像のため、'}自動で位置合わせしました（X ${off[0]} / Y ${off[1]}px${off[2] ? ` / 回転 ${off[2]}°` : ''}）`
         + `${jpegOnly ? '。画面から書き出した図なら、「ずれの許容」を 0 にすると小さな違いも拾えます' : ''}</span>`;
       st.alignMsg.set(key, autoMsg);
     }
