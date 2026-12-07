@@ -47,8 +47,10 @@ jobs:
           rows=""
           while read -r tag asset; do
             case "$tag" in v[0-9]*) ;; *) continue ;; esac
-            if [ -n "$asset" ] && mkdir -p "_site/$tag" && gh api -H "Accept: application/octet-stream" \
-                 "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > "_site/$tag/ShibaDiff.html"; then
+            # 添付ファイルは curl で取る（gh api は、中身に制御文字があると出力を拒むため。ShibaDiff.html には含まれる）
+            if [ -n "$asset" ] && mkdir -p "_site/$tag" && curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+                 -H "Accept: application/octet-stream" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/assets/$asset" \
+                 -o "_site/$tag/ShibaDiff.html" && grep -q '<html' "_site/$tag/ShibaDiff.html"; then
               sed "s|assets/|../assets/|g; s|<title>ShibaDiff</title>|<title>ShibaDiff $tag</title>|" index.html > "_site/$tag/index.html"
               rows="$rows<li><a href=\"$tag/ShibaDiff.html\">$tag</a>（<a href=\"https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag\">リリースノート</a>）</li>"
               echo "$tag を載せました"
