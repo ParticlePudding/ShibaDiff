@@ -16,9 +16,12 @@
 #   とても大きなファイルで足りないときは増やしてください
 $TimeoutSec = 180
 
-# $true にすると、変換中の Office の画面を表示する。
-#   変換が止まるときに、Office が何の画面で止まっているかを確かめる用
-$ShowOffice = $false
+# $true  : 変換中の Office の画面を表示する（既定）
+# $false : 画面に出さずに変換する
+#   会社のパソコンなどでは、画面に出さない Office が「変換中」のまま終わらないことがあるため、
+#   既定で表示する（利用者の報告 2026-12-09。表示すると変換できた）。
+#   確認の画面が出たときも、自分で閉じて先へ進められる
+$ShowOffice = $true
 
 # ============================================================
 #  ここから下は通常は変更不要
@@ -330,22 +333,17 @@ function Stop-Office($s) {
 # ------------------------------------------------------------
 function Convert-One($s, [string]$src, [string]$out) {
   $app = $s.App
-  $m = [Type]::Missing
   switch ($s.Kind) {
     'Word' {
-      # Open(FileName, ConfirmConversions, ReadOnly, AddToRecentFiles, PasswordDocument, PasswordTemplate,
-      #      Revert, WritePasswordDocument, WritePasswordTemplate, Format, Encoding, Visible,
-      #      OpenAndRepair, DocumentDirection, NoEncodingDialog)
-      # パスワードにダミーを渡し、保護された文書で入力待ちにならないようにする
-      $doc = $app.Documents.Open($src, $false, $true, $false, '-', '-', $false, $m, $m, $m, $m, [bool]$ShowOffice, $false, $m, $true)
+      # Open(FileName, ConfirmConversions, ReadOnly, AddToRecentFiles)。余計な指定はしない
+      # （パスワード付きの新しい形式は、開く前に Test-Encrypted で除いている）
+      $doc = $app.Documents.Open($src, $false, $true, $false)
       try { $doc.ExportAsFixedFormat($out, 17) }                               # 17 = wdExportFormatPDF
       finally { try { $doc.Close(0) } catch {}; Release-Com $doc }
     }
     'Excel' {
-      # Open(FileName, UpdateLinks, ReadOnly, Format, Password, WriteResPassword, IgnoreReadOnlyRecommended,
-      #      Origin, Delimiter, Editable, Notify, Converter, AddToMru)
-      # Notify=$false：ほかの人が開いているときに「通知しますか」と聞かない
-      $wb = $app.Workbooks.Open($src, 0, $true, $m, '-', '-', $true, $m, $m, $false, $false, $m, $false)
+      # Open(FileName, UpdateLinks, ReadOnly)。UpdateLinks=0：ほかのファイルへのリンクを更新しない
+      $wb = $app.Workbooks.Open($src, 0, $true)
       try { $wb.ExportAsFixedFormat(0, $out) }                                 # 0 = xlTypePDF
       finally { try { $wb.Close($false) } catch {}; Release-Com $wb }
     }
@@ -364,7 +362,7 @@ function Show-TimeoutHint([string]$label) {
   Write-Host "   ・$label を普通に起動し、出てくる画面を閉じてから、もう一度変換する"
   Write-Host "   ・そのファイルを $label で開き、パスワードや修復の画面が出ないか確かめる"
   Write-Host '   ・OneDrive やネットワーク上のファイルは、手元にコピーしてから変換する'
-  Write-Host '   ・OfficeToPDF.ps1 の $ShowOffice を $true にすると、変換中の画面が見え、何で止まるか確かめられます'
+  Write-Host '   ・OfficeToPDF.ps1 の $ShowOffice が $false なら $true に戻すと、変換中の画面が見え、何で止まるか確かめられます'
 }
 
 # ------------------------------------------------------------

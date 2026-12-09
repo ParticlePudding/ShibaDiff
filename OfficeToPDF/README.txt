@@ -47,6 +47,7 @@ https://github.com/ParticlePudding/ShibaDiff
 ■ 中でしていること
 ----------------------------------------------------------------------
   ・Office を読み取り専用で開きます。元のファイルは書き換えません
+  ・変換中は Office の画面が表示されます（終わると閉じます）
   ・マクロは無効にして開きます（AutomationSecurity = ForceDisable）
   ・すでに開いている Word・Excel・PowerPoint は終了させません
   ・1つのファイルで失敗しても、残りの変換は続けます
@@ -81,8 +82,10 @@ https://github.com/ParticlePudding/ShibaDiff
 
   $TimeoutSec   1ファイルの変換を待つ時間の上限（秒）。既定は 180。
                 とても大きなファイルで足りないときは増やします
-  $ShowOffice   $true にすると、変換中の Office の画面を表示します。
-                変換が止まるとき、何の画面で止まっているかを確かめる用
+  $ShowOffice   $true（既定）：変換中の Office の画面を表示します。
+                $false：画面に出さずに変換します。
+                会社のパソコンなどでは、画面に出さないと「変換中」のまま
+                終わらないことがあるため、既定で表示しています
 
   ※ OfficeToPDF.ps1 は UTF-8（BOM 付き）、OfficeToPDF.bat は Shift-JIS
     で保存しています。編集したら同じ形式のまま保存してください。
@@ -105,8 +108,8 @@ https://github.com/ParticlePudding/ShibaDiff
         プライバシーの確認など）を閉じてから、もう一度変換してください
       ・そのファイルを Office で開き、パスワードや修復の画面が出ないか
         確かめてください
-      ・設定の $ShowOffice を $true にすると、何の画面で止まっているかを
-        見られます
+      ・設定の $ShowOffice を $false にしているなら $true に戻すと、
+        何の画面で止まっているかを見られます
 
   「このシステムではスクリプトの実行が無効」と出る
       OfficeToPDF.bat から実行してください（.bat 側で許可を渡しています）。
