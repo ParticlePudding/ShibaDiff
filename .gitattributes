@@ -1,0 +1,5 @@
+# Windows 用のバッチ・PowerShell・同梱の説明は、改行コード（CRLF）と文字コード（.bat は Shift-JIS、
+# .ps1 と .txt は BOM 付き UTF-8）を変えずに、1バイトも変えずに保存する
+*.bat -text
+*.ps1 -text
+OfficeToPDF/README.txt -text

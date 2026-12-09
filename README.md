@@ -20,7 +20,7 @@ WinMerge のテキスト比較と DocuWorks Viewer のページ表示・注釈�
 
 ## 補助ツール：Office → PDF 変換（Windows）
 
-Word・Excel・PowerPoint を PDF にしてから比べたいときに使います。`OfficeToPDF/OfficeToPDF.bat` にファイルをドラッグ＆ドロップすると、元のファイルと同じ場所に PDF を作ります（同名の PDF があれば上書きせず連番を付けます）。複数まとめて変換できます。
+Word・Excel・PowerPoint を PDF にしてから比べたいときに使います。`OfficeToPDF/OfficeToPDF.bat` にファイルかフォルダをドラッグ＆ドロップすると、元のファイルと同じ場所に PDF を作ります（同名の PDF があれば上書きせず連番を付けます）。複数まとめて変換でき、フォルダはサブフォルダの中まで変換します。Office が確認の画面などで止まったときは、3 分で止めて次のファイルへ進みます。
 
 Windows と Microsoft Office が必要です。PowerShell から Office を読み取り専用で開き、マクロは無効にして変換します。
 
