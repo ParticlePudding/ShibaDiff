@@ -275,6 +275,7 @@ function Start-Office([string]$kindName) {
   $s = [pscustomobject]@{ Kind = $kindName; Label = $k.Label; App = $app; ProcId = $procId; Own = [bool]$procId; Saved = @{} }
 
   # 確認の画面を出さない・マクロを動かさない。利用者の Office なら、元の設定を覚えておいて最後に戻す
+  Write-Step "$($k.Label) の設定をしています（確認の画面を出さない・マクロを動かさない）"
   $w = Start-Watchdog $s
   try {
     $props = switch ($kindName) {
@@ -312,6 +313,7 @@ function Stop-Office($s) {
       Release-Com $app
       return
     }
+    Write-Host "  $($s.Label) を終了しています…" -ForegroundColor Gray
     $w = Start-Watchdog $s
     try {
       if ($s.Kind -eq 'Word') { $app.Quit(0) } else { $app.Quit() }   # Word: 0 = 保存しない
@@ -331,25 +333,34 @@ function Stop-Office($s) {
 # ------------------------------------------------------------
 #  1ファイルを PDF にする（読み取り専用で開き、保存せずに閉じる）
 # ------------------------------------------------------------
+# いまどの段階かを出す。止まったとき、最後に出ている段階で、どこで止まったかがわかる
+function Write-Step([string]$text) { Write-Host "    - $text" -ForegroundColor DarkGray }
+
 function Convert-One($s, [string]$src, [string]$out) {
   $app = $s.App
   switch ($s.Kind) {
     'Word' {
       # Open(FileName, ConfirmConversions, ReadOnly, AddToRecentFiles)。余計な指定はしない
       # （パスワード付きの新しい形式は、開く前に Test-Encrypted で除いている）
+      Write-Step 'ファイルを開いています'
       $doc = $app.Documents.Open($src, $false, $true, $false)
+      Write-Step 'PDF に書き出しています'
       try { $doc.ExportAsFixedFormat($out, 17) }                               # 17 = wdExportFormatPDF
       finally { try { $doc.Close(0) } catch {}; Release-Com $doc }
     }
     'Excel' {
       # Open(FileName, UpdateLinks, ReadOnly)。UpdateLinks=0：ほかのファイルへのリンクを更新しない
+      Write-Step 'ファイルを開いています'
       $wb = $app.Workbooks.Open($src, 0, $true)
+      Write-Step 'PDF に書き出しています'
       try { $wb.ExportAsFixedFormat(0, $out) }                                 # 0 = xlTypePDF
       finally { try { $wb.Close($false) } catch {}; Release-Com $wb }
     }
     'PowerPoint' {
       # Open(FileName, ReadOnly, Untitled, WithWindow)
+      Write-Step 'ファイルを開いています'
       $pres = $app.Presentations.Open($src, -1, 0, $(if ($ShowOffice) { -1 } else { 0 }))
+      Write-Step 'PDF に書き出しています'
       try { $pres.SaveAs($out, 32) }                                           # 32 = ppSaveAsPDF
       finally { try { $pres.Close() } catch {}; Release-Com $pres }
     }
