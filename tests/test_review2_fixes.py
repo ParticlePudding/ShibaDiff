@@ -170,7 +170,8 @@ async def main():
 
         # ---- 390px 幅 ----
         await t.page.set_viewport_size({'width': 390, 'height': 800}); await t.page.wait_for_timeout(500)
-        w = await t.js("Math.min(...[...document.querySelectorAll('#tabs button')].map(b => b.getBoundingClientRect().width))")
+        # 390px 幅はスマートフォン用の画面（mobile.js）。タブは下に並ぶ
+        w = await t.js("Math.min(...[...document.querySelectorAll('#mNav button')].map(b => Math.min(b.getBoundingClientRect().width, b.getBoundingClientRect().height)))")
         ck('390px 幅でもタブを押せる大きさで出す', w >= 30, w)
         t.finish()
 
