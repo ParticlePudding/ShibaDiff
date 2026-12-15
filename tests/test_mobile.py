@@ -110,6 +110,44 @@ async def main():
         ck('重ね合わせ：2本指で広げると拡大する', w1 > w0 * 1.6, (w0, w1))
         ck('重ね合わせ：画面全体は拡大しない', await t.js("visualViewport.scale") == 1)
         await t.shot('mobile_overlay')
+        await t.js("document.body.classList.remove('bars-hidden')")   # 拡大でスクロールして帯が隠れていたら出す（上へ戻したのと同じ）
+        # 表示方法は、ツールバーの先頭にアイコンで並べる（横スクロールの奥に隠れない）
+        ck('重ね合わせ：表示方法のボタンが画面の中に見える', await t.js("[...document.querySelectorAll('#ovModes button')].every(b => { const r = b.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; })"))
+        # スワイプ：境界のつまみの近くを指で横に動かすと境界が動き、離れた所では動かない（縦になぞればスクロールになる）
+        # 2本指で拡大した後は境界が画面の外にあるので、幅に合わせてから
+        await t.js("(z => { z.value = 'fit'; z.dispatchEvent(new Event('change', { bubbles: true })); })(document.querySelector('#ovZoom'))")
+        await t.click('#ovModes button[data-mode=swipe]'); await t.page.wait_for_timeout(1500)
+        cdp = await t.ctx.new_cdp_session(t.page)
+        async def drag(x0, x1, y):
+            await cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x0, 'y': y, 'id': 1}]})
+            for k in range(1, 6):
+                await cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': x0 + (x1 - x0) * k / 5, 'y': y, 'id': 1}]}); await t.page.wait_for_timeout(30)
+            await cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []}); await t.page.wait_for_timeout(200)
+        r = await t.js("(c => { const r = c.getBoundingClientRect(); return [r.left, r.width, Math.max(r.top, 0) + 100]; })(document.querySelector('#ovView canvas.swipe'))")
+        edge = r[0] + r[1] * float(await t.js("document.querySelector('#ovSwipe').value")) / 100
+        v0 = float(await t.js("document.querySelector('#ovSwipe').value"))
+        await drag(r[0] + 20, r[0] + 60, r[2])
+        ck('スワイプ：境界から離れた所を指でなぞっても、境界は動かない', abs(float(await t.js("document.querySelector('#ovSwipe').value")) - v0) < 0.5)
+        await drag(edge, edge - 80, r[2])
+        ck('スワイプ：境界のつまみを指で動かすと、境界が動く', float(await t.js("document.querySelector('#ovSwipe').value")) < v0 - 10, await t.js("document.querySelector('#ovSwipe').value"))
+        await cdp.detach()
+        # 透かし重ね：色付けでは、両方にある線は濃く（左の色にならない）、左右の色を選ぶとその色になる
+        COUNT = """(([lr, lg, lb], [rr, rg, rb]) => { const c = [...document.querySelectorAll('#ovView canvas')].find(c => c.width > 0);
+          const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, near = (i, r, g, b) => Math.abs(d[i] - r) + Math.abs(d[i + 1] - g) + Math.abs(d[i + 2] - b) < 60;
+          let L = 0, R = 0, dark = 0; for (let i = 0; i < d.length; i += 4) { if (near(i, lr, lg, lb)) L++; else if (near(i, rr, rg, rb)) R++; else if (d[i] < 90 && d[i + 1] < 90 && d[i + 2] < 90) dark++; }
+          return [L, R, dark]; })"""
+        await t.click('#ovModes button[data-mode=overlay]'); await t.page.wait_for_timeout(1200)
+        await t.js("(x => { x.checked = true; x.dispatchEvent(new Event('change', { bubbles: true })); })(document.querySelector('#ovTint'))"); await t.page.wait_for_timeout(1200)
+        L, R, dark = await t.js(COUNT + "([229, 50, 45], [26, 115, 232])")
+        ck('透かし重ね（色付け）：両方にある線は濃く表示し、左の色にならない', dark > L * 3 and dark > 1000, (L, R, dark))
+        await t.js("(x => { x.checked = false; x.dispatchEvent(new Event('change', { bubbles: true })); })(document.querySelector('#ovTint'))"); await t.page.wait_for_timeout(600)
+        await t.js("(x => { x.value = '#00a000'; x.dispatchEvent(new Event('input', { bubbles: true })); })(document.querySelector('#ovColL'))"); await t.page.wait_for_timeout(1200)
+        ck('透かし重ね：色を選ぶと「色を付けて見分ける」がオンになる', await t.js("document.querySelector('#ovTint').checked"))
+        L2, _, _ = await t.js(COUNT + "([0, 160, 0], [26, 115, 232])")
+        ck('透かし重ね：選んだ左の色で表示する（選んでいる途中でも描き直す）', L2 > 50, L2)
+        await t.js("(x => { x.value = '#e5322d'; x.dispatchEvent(new Event('change', { bubbles: true })); })(document.querySelector('#ovColL'))")
+        await t.js("(x => { x.checked = false; x.dispatchEvent(new Event('change', { bubbles: true })); })(document.querySelector('#ovTint'))")
+        await t.click('#ovModes button[data-mode=diff]'); await t.page.wait_for_timeout(500)
 
         a, b = make_long()
         await t.load(a, b)
@@ -125,6 +163,15 @@ async def main():
         await t.page.wait_for_timeout(500)
         ck('上へ戻すと帯を出す', not await t.js("document.body.classList.contains('bars-hidden')") and await t.page.is_visible('#top'))
         await t.shot('mobile_bars')
+        # 並べて表示（全ページ）：先の数ページは先に描いておき、通り過ぎたページも捨てずに残す（戻ったときに待たせない）
+        await t.tab('overlay'); await t.js("document.body.classList.remove('bars-hidden')")
+        await t.click('#ovModes button[data-mode=side]')
+        await t.wait_for("OV.st.slots && OV.st.slots.length >= 12 && OV.st.slots[4].v && !OV.st.slots[4].v.lite", 60)
+        ck('並べて表示：今のページの先（4ページ先）まで先に描いておく', await t.js("OV.st.slots.slice(0, 5).every(s => s.v && !s.v.lite)"))
+        await t.js("document.querySelector('#ovView').scrollTop = document.querySelector('#ovView').scrollHeight")
+        await t.wait_for("OV.st.slots[11].v && !OV.st.slots[11].v.lite", 60); await t.page.wait_for_timeout(500)
+        ck('並べて表示：通り過ぎたページも残しておく（戻ったときに描き直さない）', await t.js("!!OV.st.slots[0].v && !OV.st.slots[0].body.querySelector('.ov-ph')"))
+        ck('並べて表示：変更箇所を調べた結果を示す', await t.js("OV.st.slots.filter(s => s.v && s.v.side && s.v.side.res).length") >= 10)
         t.finish()
 
     # ---- PC（マウスの画面）は今までどおり ----

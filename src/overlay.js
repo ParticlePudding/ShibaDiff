@@ -586,7 +586,20 @@ const OV = (() => {
   // 描画・位置合わせ・差分の計算。途中で状態が変わったら（世代番号が進んだら）null を返す
   // 左右のファイルの組（読み込みの途中で片側だけ入れ替わったら、その途中の結果は使わない）
   const fileKeys = () => `${S[0] ? S[0].key : ''}||${S[1] ? S[1].key : ''}`;
-  async function prepare(pl, pr, l, r, gen) {
+  /* 差分の計算結果を、描いた左の画像ごとに覚えておく（同じページへ戻ったとき・表示の切り替えで計算し直さない）。
+     比べ方の条件（感度・許容・位置合わせなど）を鍵にし、右の画像も同じときだけ使う。左の画像が捨てられれば一緒に消える */
+  const dcache = new WeakMap();
+  function diffCached(cl, cr, k) {
+    const m = dcache.get(cl), e = m && m.get(k);
+    return e && e.cr === cr ? e.res : null;
+  }
+  function diffKeep(cl, cr, k, res) {
+    let m = dcache.get(cl); if (!m) dcache.set(cl, m = new Map());
+    if (m.size >= 4) m.delete(m.keys().next().value);
+    m.set(k, { cr, res });
+  }
+  // o.noDiff：差分を計算しない（覚えてあれば使う）。並べて表示の全ページ表示で、先に画像だけ出すのに使う
+  async function prepare(pl, pr, l, r, gen, o = {}) {
     const fk = fileKeys(), stale = () => gen !== st.gen || fk !== fileKeys();
     const pgL = pl && l >= 0 ? pl[l] : null, pgR = pr && r >= 0 ? pr[r] : null;
     const W = renderWidth(pgL, pgR), scale = W / Math.max(pgL ? pgL.w : 0, pgR ? pgR.w : 0), resF = resFactor(pgL, pgR), tolF = tolFactor(pgL, pgR);
@@ -636,11 +649,18 @@ const OV = (() => {
     }
     const [dx, dy, ang] = off;
     let res = null;
-    if (cl && cr && (st.mode === 'diff' || (st.mode === 'side' && ($('#ovSideHl').checked || $('#ovBoxes').checked)))) {
-      const bd = bandPx(pgL, pgR, cl.height);
-      res = await diffImage(cl, cr, thrVal(), $('#ovFaint').checked, { dx, dy, ang, resF, tolF, bandTop: bd.top, bandBot: bd.bot });
-      res.band = bd;
-      if (stale()) return null;
+    if (cl && cr && (st.mode === 'diff' || sideNeedsDiff())) {
+      const bd = bandPx(pgL, pgR, cl.height), thr = thrVal(), faint = $('#ovFaint').checked;
+      const dk = [thr, faint, dx, dy, ang, resF, tolF, bd.top, bd.bot, colorCheck(), $('#ovTolPx').value].join(':');
+      res = diffCached(cl, cr, dk);
+      if (!res && o.noDiff) return { l, r, cl, cr, dx, dy, ang, res: null, lite: true, autoMsg, scale, resF, both: !!(pl && pr),
+        pgW: (pgL || pgR) ? (pgL || pgR).w : 0, pgH: (pgL || pgR) ? (pgL || pgR).h : 0 };
+      if (!res) {
+        res = await diffImage(cl, cr, thr, faint, { dx, dy, ang, resF, tolF, bandTop: bd.top, bandBot: bd.bot });
+        res.band = bd;
+        if (stale()) return null;
+        diffKeep(cl, cr, dk, res);
+      }
       res.sizeNote = sizeNote(pgL, pgR);
       /* 7,000万画素の画像を 2400×1680（約1/17）に縮めて比べていたのに、その案内がなかった（R19 が報告）。
          縮めると細い線・小さな文字の違いは消えるので、どれだけ縮めたかと、精細にする手だてを出す */
@@ -659,6 +679,7 @@ const OV = (() => {
     return { l, r, cl, cr, dx, dy, ang, res, autoMsg, scale, resF, both: !!(pl && pr),
       pgW: (pgL || pgR) ? (pgL || pgR).w : 0, pgH: (pgL || pgR) ? (pgL || pgR).h : 0 };
   }
+  const sideNeedsDiff = () => st.mode === 'side' && ($('#ovSideHl').checked || $('#ovBoxes').checked);
   // 表示用の要素を組み立てる（v.el）。差分の枠・点滅・スワイプはページごとの v に持たせる
   function compose(d) {
     const v = { ...d, regions: [], regIdx: -1, out: null, base: null, side: null, frame: null, drawSwipe: null, stats: '', noteIds: [] };
@@ -688,7 +709,7 @@ const OV = (() => {
       v.noteIds = d.res ? v.regions.map(g => Notes.ovId(d.l, d.r, g, d.res.W, d.res.H)) : [];
       canvases.forEach(cv => cv.addEventListener('click', e => pickRegion(v, cv, e)));
       drawSide(v);
-      v.stats = d.res ? resultHtml(d.res, d.autoMsg) : '並べて表示中';
+      v.stats = d.res ? resultHtml(d.res, d.autoMsg) : d.lite ? '<span class="muted">変更箇所を調べています…</span>' : '並べて表示中';
       // 色を変えた所を見たいときは、色付けを外せることを書いておく（最初からオンで、元の色が分からなかった。R16 が報告）
       if (st.mode === 'side' && $('#ovSideHl').checked) v.stats += '<br><span class="muted">元の色を見るときは「変更箇所を色で表示」のチェックを外してください（枠だけになります）</span>';
       return v;
@@ -705,7 +726,10 @@ const OV = (() => {
     } else if (st.mode === 'overlay') {
       // 色付け：左右の線をそれぞれの色にして乗算で重ねる（重なった線は濃く、片側だけの線はその色で見える）
       c.fillStyle = '#fff'; c.fillRect(0, 0, W2, H2); c.drawImage(tint ? tinted(cl, colL) : cl, 0, 0);
-      c.globalAlpha = +$('#ovOpacity').value / 100; if (tint) c.globalCompositeOperation = 'multiply';
+      /* 色付けのときは、右の濃さ 50％以上で右の色をそのままの濃さで乗算する（以前は 50％の濃さで乗算していたため、
+         右だけの線が薄く、重なった線も左の色に見えて、右の色が効いていないように見えた）。50％未満では薄くしていく */
+      const op = +$('#ovOpacity').value / 100;
+      c.globalAlpha = tint ? Math.min(1, op * 2) : op; if (tint) c.globalCompositeOperation = 'multiply';
       drawR(c, tint ? tinted(cr, colR) : cr, dx, dy, ang);
       c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
       v.stats = '左の上に右を半透明で重ねています' + (tint ? '<br><span class="muted">色：左＝左の色、右＝右の色、重なった線は濃く表示</span>' : '');
@@ -722,7 +746,7 @@ const OV = (() => {
         c.strokeStyle = '#fff'; c.lineWidth = Math.max(2, kr / 6); c.beginPath();
         c.moveTo(x - kr * 0.25, ky - kr * 0.45); c.lineTo(x - kr * 0.6, ky); c.lineTo(x - kr * 0.25, ky + kr * 0.45);
         c.moveTo(x + kr * 0.25, ky - kr * 0.45); c.lineTo(x + kr * 0.6, ky); c.lineTo(x + kr * 0.25, ky + kr * 0.45); c.stroke();
-        c.font = 'bold 22px sans-serif'; c.fillStyle = 'rgba(192,80,77,.9)'; c.fillText('◀ 左', Math.max(8, x - 80), 30); c.fillStyle = 'rgba(58,143,74,.9)'; c.fillText('右 ▶', Math.min(W2 - 70, x + 12), 30);
+        c.font = 'bold 22px sans-serif'; c.fillStyle = tint ? colL : 'rgba(192,80,77,.9)'; c.fillText('◀ 左', Math.max(8, x - 80), 30); c.fillStyle = tint ? colR : 'rgba(58,143,74,.9)'; c.fillText('右 ▶', Math.min(W2 - 70, x + 12), 30);
       };
       v.drawSwipe();
       // 境界は全ページ共通（どのページで動かしても、表示中のページすべてに反映）
@@ -868,9 +892,9 @@ const OV = (() => {
     st.curSlot = null;
     if (keep && st.slots[keep.k] && st.slots[keep.k].p.l === st.l && st.slots[keep.k].p.r === st.r) { restorePos(keep); markCurrent(st.slots[keep.k]); } else scrollToSlot(k0, false);
     io = new IntersectionObserver(ents => {
-      for (const e of ents) { const s = st.slots && st.slots[+e.target.dataset.k]; if (s) { s.near = e.isIntersecting; if (!s.near) releaseSlot(s); } }
-      pump(gen);
-    }, { root: view, rootMargin: '120% 0px' });
+      for (const e of ents) { const s = st.slots && st.slots[+e.target.dataset.k]; if (s) s.near = e.isIntersecting; }
+      trimSlots(); pump(gen);
+    }, { root: view, rootMargin: '200% 0px' });
     st.slots.forEach(s => io.observe(s.el));
     onScroll();
     startBlink();
@@ -904,6 +928,21 @@ const OV = (() => {
     const ph = els.map(el => { const x = document.createElement('div'); x.className = 'ov-ph'; x.textContent = '描画中…'; x.dataset.w = el.width || el.dataset.w; x.dataset.h = el.height || el.dataset.h; x.dataset.scale = el.dataset.scale; placeCanvas(x, el.dataset.half === '1'); return x; });
     s.body.replaceChildren(...ph); s.v = null;
   }
+  /* 描いたページは、画面から離れてもすぐには捨てない（戻ったときに「描画中…」で待たされないように。
+     スマホの並べて表示で、スクロールのたびに読み込みが起きると報告された）。
+     描いた画素の合計が KEEP_PX を超えたら、今のページから遠いものから仮の枠に戻す。画面の近くのページは捨てない */
+  const KEEP_PX = 48e6;
+  const slotPx = s => [...s.body.children].reduce((n, c) => n + (c.width ? c.width * c.height : 0), 0);
+  function trimSlots() {
+    if (!st.slots) return;
+    const c = st.curSlot ? st.curSlot.k : 0;
+    const kept = st.slots.filter(s => s.v).sort((a, b) => Math.abs(b.k - c) - Math.abs(a.k - c));
+    let px = kept.reduce((n, s) => n + slotPx(s), 0);
+    for (const s of kept) { if (px <= KEEP_PX) break; if (s.near) continue; px -= slotPx(s); releaseSlot(s); }
+  }
+  // 先読み：画面の近くを描き終えたら、手が空いているあいだに今のページの先（下へ4ページ・上へ2ページ）も描いておく
+  const AHEAD = 4, BEHIND = 2;
+  const wanted = (s, c) => s.near || (s.k - c <= AHEAD && c - s.k <= BEHIND);
   // 近くにあるページを、今のページに近い順に1つずつ描く
   let pumping = false;
   async function pump(gen) {
@@ -912,14 +951,23 @@ const OV = (() => {
       const pl = await pages(0).catch(() => null), pr = await pages(1).catch(() => null);
       while (st.slots && gen === st.gen) {
         const c = st.curSlot ? st.curSlot.k : 0;
-        const todo = st.slots.filter(s => s.near && !s.v && !s.failed).sort((a, b) => Math.abs(a.k - c) - Math.abs(b.k - c))[0];
+        /* 描く順：①画面の近くでまだ描いていないページ（並べて表示では、差分を待たずに画像だけ先に出す）
+           ②画面の近くで、差分（変更箇所の色・枠）がまだのページ ③先読み（今のページの先） */
+        const near = (a, b) => Math.abs(a.k - c) - Math.abs(b.k - c), open = s => !s.failed && (!s.v || s.v.lite);
+        const todo = st.slots.filter(s => s.near && !s.v && !s.failed).sort(near)[0]
+          || st.slots.filter(s => s.near && s.v && s.v.lite && !s.failed).sort(near)[0]
+          || st.slots.filter(s => wanted(s, c) && open(s)).sort(near)[0];
         if (!todo) break;
+        // 先読みは、画面の操作（スクロール・指の動き）の邪魔をしないよう、少し間を空けてから
+        if (!todo.near) { await sleep(60); if (!st.slots || gen !== st.gen) break; if (st.slots.some(s => s.near && open(s))) continue; }
         let d;
-        try { d = await prepare(pl, pr, todo.p.l, todo.p.r, gen); }
+        try { d = await prepare(pl, pr, todo.p.l, todo.p.r, gen, { noDiff: st.mode === 'side' && todo.near && !todo.v }); }
         catch (e) { todo.body.innerHTML = `<div class="pv-empty">描画に失敗しました: ${esc(e.message || '')}</div>`; todo.failed = true; continue; }
         if (!d || gen !== st.gen || !st.slots) break;
-        if (!todo.near) continue;
+        if (!wanted(todo, st.curSlot ? st.curSlot.k : 0)) continue;
+        if (todo.v && todo.v.lite && d.res) { finishSlot(todo, d.res); continue; }
         fillSlot(todo, compose(d));
+        trimSlots();
         await sleep(0);
       }
     } finally { pumping = false; }
@@ -940,6 +988,17 @@ const OV = (() => {
     }
     if (st.curSlot === s) setCurrent(v);
   }
+  // 画像だけ先に出したページに、差分の結果（変更箇所の色・枠）を書き足す。表示の要素はそのまま（横のスクロール位置を保つ）
+  function finishSlot(s, res) {
+    const v = s.v;
+    v.lite = false; v.res = res; v.side.res = res; v.regions = res.regions; v.regIdx = -1;
+    v.noteIds = v.regions.map(g => Notes.ovId(v.l, v.r, g, res.W, res.H));
+    v.stats = resultHtml(res, v.autoMsg);
+    if ($('#ovSideHl').checked) v.stats += '<br><span class="muted">元の色を見るときは「変更箇所を色で表示」のチェックを外してください（枠だけになります）</span>';
+    drawSide(v);
+    if (v.regions.length && !$('.tag.diff', s.head)) s.head.insertAdjacentHTML('beforeend', `<span class="tag diff">${v.regions.length} 箇所</span>`);
+    if (st.curSlot === s) setCurrent(v);
+  }
   // 表示領域の上から 1/3 の位置にあるページを「今のページ」にする
   function markCurrent(s) {
     if (st.curSlot === s) return;
@@ -952,6 +1011,7 @@ const OV = (() => {
       $('#ovStats').innerHTML = '<span class="muted">描画しています…</span>';
     }
     $('#ovLPage').value = String(st.l); $('#ovRPage').value = String(st.r);
+    if (io) pump(st.gen); // 今のページが変わったら、その先を先読みする
   }
   function onScroll() {
     if (!st.slots) return;
@@ -1429,7 +1489,16 @@ const OV = (() => {
   const sideNoRes = () => liveViews().some(v => v.side && !v.side.res);
   $('#ovBoxes').onchange = () => { if (st.mode === 'side' && sideNoRes()) update(); else drawBoxes(); };
   $('#ovSideHl').onchange = () => { if (sideNoRes()) update(); else drawSide(); };
-  for (const id of ['#ovTint', '#ovColL', '#ovColR']) $(id).addEventListener('change', () => { if (st.mode === 'overlay' || st.mode === 'swipe') update(); });
+  /* 色を選んだら、その色がすぐ見えるようにする。
+     ・「色を付けて見分ける」が外れたままだと、色を変えても何も変わらず、色の指定が効いていないように見えた。色を選んだら自動でオンにする
+     ・選んでいる途中（input）でも描き直す（スマホの色選びは、閉じるまで change が来ないことがある）。続けて来るので間引く */
+  let tintT = 0;
+  const retint = () => { clearTimeout(tintT); tintT = setTimeout(() => { if (st.mode === 'overlay' || st.mode === 'swipe') update(); }, 120); };
+  $('#ovTint').addEventListener('change', retint);
+  for (const id of ['#ovColL', '#ovColR']) for (const ty of ['input', 'change']) $(id).addEventListener(ty, () => {
+    if (!$('#ovTint').checked) { $('#ovTint').checked = true; $('#ovTint').dispatchEvent(new Event('change', { bubbles: true })); }
+    retint();
+  });
   $('#ovBlinkMs').oninput = () => { $('#ovBlinkVal').textContent = (+$('#ovBlinkMs').value / 1000).toFixed(2); startBlink(); };
   $('#ovBlinkManual').onchange = () => { startBlink(); if (st.mode === 'blink') $('#ovStats').innerHTML = $('#ovBlinkManual').checked ? '画像をクリック（または Space）で左右を切り替えます' : '左右を交互に表示しています（変わった部分がちらつきます）。画像のクリックでも切り替えられます'; };
   $('#ovBlinkToggle').onclick = () => { if (!ovUsable()) return refuseOv(); if (st.blinkFrame) st.blinkFrame(); };
