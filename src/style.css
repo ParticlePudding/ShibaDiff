@@ -612,7 +612,8 @@ button:has(>.ic),summary:has(>.ic){display:inline-flex;align-items:center;justif
 html,body{overscroll-behavior-x:contain}
 .ov-view,.pv-scroll,.pane,#diffwrap{overscroll-behavior-x:contain}
 /* スワイプの境界は指で動かすので、画像の上では画面の横スクロールに取られないようにする */
-.ov-view canvas.swipe{touch-action:none}
+/* スワイプの画像：指では、縦になぞるとスクロール、境界のつまみを横に動かすと境界が動く（overlay.js） */
+.ov-view canvas.swipe{touch-action:pan-y}
 
 /* 注釈がマウス（またはタッチ）を必要とすることの案内。キーボードだけの人に、できない旨が伝わっていなかった
    （4回目のレビューで R17 が報告。キーボードで描けるようにすること自体は要望として保留） */
@@ -703,4 +704,14 @@ button:disabled,select:disabled,input:disabled{cursor:not-allowed}
   body.slots-closed .slot .fname{font-size:12px}
   body.bars-hidden #top,body.bars-hidden #slots,body.bars-hidden .tab .toolbar,body.bars-hidden .pv-head,
   body.bars-hidden .statusbar,body.bars-hidden .dk-col,body.bars-hidden .dk-rail{display:none!important}
+}
+/* 狭い画面（スマートフォン）の重ね合わせ：表示方法（差分ハイライト・透かし・スワイプ・点滅・並べて）は、
+   ツールバーの横スクロールの奥に隠れて見つからないので、ツールバーの先頭にアイコンで並べ、選んでいるものだけ名前を出す */
+@media (max-width:760px){
+  #tab-overlay .toolbar #ovModes{order:-2}
+  #tab-overlay .toolbar #ovModes + .sep{order:-1}
+  #tab-overlay .toolbar.more-l::before{order:-3}
+  #ovModes button{font-size:0;gap:0;padding:5px 8px}
+  #ovModes button .ic{width:17px;height:17px}
+  #ovModes button.on{font-size:12px;gap:4px}
 }

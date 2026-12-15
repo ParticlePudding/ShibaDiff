@@ -727,11 +727,12 @@ const OV = (() => {
       v.drawSwipe();
       // 境界は全ページ共通（どのページで動かしても、表示中のページすべてに反映）
       const move = e => { const rc = out.getBoundingClientRect(); $('#ovSwipe').value = Math.max(0, Math.min(100, (e.clientX - rc.left) / rc.width * 100)); drawSwipes(); };
-      // 手のひらツールのときは、境界の線の近く（±16px）をつかんだときだけ境界を動かし、それ以外は表示位置を動かす
-      const nearEdge = e => { const rc = out.getBoundingClientRect(); return Math.abs(e.clientX - (rc.left + rc.width * +$('#ovSwipe').value / 100)) <= 16; };
+      // 手のひらツールのときは、境界の線の近く（±16px）をつかんだときだけ境界を動かし、それ以外は表示位置を動かす。
+      // 指のときも同じ（線の近く ±28px）。それ以外の所を指でなぞると、画面のスクロール（全ページ表示で次のページへ）になる
+      const nearEdge = e => { const rc = out.getBoundingClientRect(); return Math.abs(e.clientX - (rc.left + rc.width * +$('#ovSwipe').value / 100)) <= (e.pointerType === 'touch' ? 28 : 16); };
       let drag = false, dragId = -1;
       out.addEventListener('pointerdown', e => {
-        if (e.button !== 0 || (st.hand && !nearEdge(e))) return;
+        if (e.button !== 0 || ((st.hand || e.pointerType === 'touch') && !nearEdge(e))) return;
         e.preventDefault(); e.stopPropagation(); drag = true; dragId = e.pointerId; out.setPointerCapture(e.pointerId); move(e);
       });
       out.addEventListener('pointermove', e => {
@@ -743,7 +744,7 @@ const OV = (() => {
       const end = () => { drag = false; dragId = -1; };
       out.addEventListener('pointerup', end); out.addEventListener('pointercancel', end);
       out.classList.add('swipe');
-      v.stats = '画像上をドラッグして境界を動かせます<br><span class="muted">手のひらツールのときは、境界の線（つまみ）をドラッグします</span>';
+      v.stats = TOUCH ? '境界の線（つまみ）を左右に動かして、左と右を見比べます' : '画像上をドラッグして境界を動かせます<br><span class="muted">手のひらツールのときは、境界の線（つまみ）をドラッグします</span>';
     } else if (st.mode === 'blink') {
       v.frame = on => {
         c.fillStyle = '#fff'; c.fillRect(0, 0, W2, H2);
