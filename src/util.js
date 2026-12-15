@@ -27,6 +27,40 @@ const esc = s => showCtl(s).replace(/[&<>"]/g, c => c === '&' ? '&amp;' : c === 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const nextFrame = () => new Promise(r => requestAnimationFrame(() => r()));
 
+/* 指で操作する画面（スマートフォン・タブレット）か。ドロップの案内を「タップ」に変える・使えないフォルダ比較を隠すのに使う。
+   マウスもつないだタブレットなど、ポインタが細かく動かせる画面は PC と同じ扱いにする */
+const TOUCH = !!(window.matchMedia && matchMedia('(hover: none) and (pointer: coarse)').matches);
+document.documentElement.classList.toggle('touch', TOUCH);
+const PICK_HINT = TOUCH ? 'タップしてファイルを選択（2つまとめて選ぶと左右に入ります）' : 'ファイルをドロップ、またはクリックして選択';
+
+/* 2本指で広げる・つまむ（スマートフォン・タブレット）。
+   onZoom(f, x, y)：前に呼んでからの倍率 f と、指の中点（el の中の位置）。画面の描き換えは1コマに1回にまとめる。
+   onEnd()：指を離したとき。el には CSS で touch-action: pan-x pan-y を付け、ブラウザが画面全体を拡大しないようにする */
+function pinchZoom(el, onZoom, onEnd) {
+  let last = 0, acc = 1, mx = 0, my = 0, raf = 0;
+  const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  const flush = () => { raf = 0; const f = acc; acc = 1; if (Math.abs(f - 1) > 1e-4) onZoom(f, mx, my); };
+  el.addEventListener('touchstart', e => { if (e.touches.length === 2) { last = dist(e.touches); acc = 1; } }, { passive: true });
+  el.addEventListener('touchmove', e => {
+    if (e.touches.length !== 2 || !last) return;
+    if (e.cancelable) e.preventDefault();
+    const d = dist(e.touches), r = el.getBoundingClientRect();
+    if (d < 1) return;
+    acc *= d / last; last = d;
+    mx = (e.touches[0].clientX + e.touches[1].clientX) / 2 - r.left;
+    my = (e.touches[0].clientY + e.touches[1].clientY) / 2 - r.top;
+    if (!raf) raf = requestAnimationFrame(flush);
+  }, { passive: false });
+  const end = e => {
+    if (!last || e.touches.length >= 2) return;
+    last = 0;
+    if (raf) { cancelAnimationFrame(raf); flush(); }
+    if (onEnd) onEnd();
+  };
+  el.addEventListener('touchend', end, { passive: true });
+  el.addEventListener('touchcancel', end, { passive: true });
+}
+
 function fmtSize(n) {
   if (n == null) return '';
   if (n < 1024) return n + ' B';

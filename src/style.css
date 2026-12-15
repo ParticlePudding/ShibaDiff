@@ -679,3 +679,14 @@ button:disabled,select:disabled,input:disabled{cursor:not-allowed}
 .pm-q{display:inline-block;min-width:14px;text-align:center;border:1px dashed #9aa4b2;border-radius:7px;color:#6b7684;font-size:10px;line-height:1.3}
 .pm-all{margin:4px 6px 8px;padding:4px 6px;font-size:11px;width:calc(100% - 12px)}
 .pm-all[hidden]{display:none}
+/* スマートフォン・タブレット（指で操作する画面。util.js が html に touch を付ける）
+   ・ドロップの案内は「タップして選ぶ」に替える
+   ・フォルダを選べないので、フォルダ比較の切り替えは出さない
+   ・ページ表示と重ね合わせは、2本指で広げる・つまむと、画面全体ではなく文書を拡大・縮小する（util.js の pinchZoom）
+   ・アドレスバーの出入りで高さが変わっても、下の状態表示が隠れないよう、見えている高さに合わせる */
+.touch-only{display:none}
+.touch .touch-only{display:inline}
+.touch .pc-only{display:none}
+.touch #modeSw{display:none}
+.pv-scroll,.ov-view{touch-action:pan-x pan-y}
+@supports (height:100dvh){html,body{height:100dvh}}

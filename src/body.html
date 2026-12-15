@@ -27,13 +27,13 @@
   <div class="slot" data-side="0" role="button" tabindex="0" aria-label="左のファイルを選択（Enter）">
     <div class="slot-main"><span class="badge">左</span><span class="fname">ファイルをドロップ、またはクリックして選択</span></div>
     <div class="slot-info"><span class="meta"></span></div>
-    <input type="file" hidden>
+    <input type="file" multiple hidden>
   </div>
   <button id="btnSwap" title="左右を入れ替え"><i data-i="arrow-left-right"></i></button>
   <div class="slot" data-side="1" role="button" tabindex="0" aria-label="右のファイルを選択（Enter）">
     <div class="slot-main"><span class="badge">右</span><span class="fname">ファイルをドロップ、またはクリックして選択</span></div>
     <div class="slot-info"><span class="meta"></span></div>
-    <input type="file" hidden>
+    <input type="file" multiple hidden>
   </div>
 </section>
 
@@ -84,7 +84,7 @@
       <div class="wrapv" id="wrapView" tabindex="0" aria-label="比較結果（折り返し表示）"></div>
       <aside class="nt-panel" id="tvNotes" aria-label="変更点の一覧"></aside>
       <div class="empty-hint" id="textHint"><div class="big">⇆</div>
-        比較したいファイルを2つドロップしてください<br>
+        <span class="pc-only">比較したいファイルを2つドロップしてください</span><span class="touch-only">上の「左」「右」の欄をタップして、比較したいファイルを選んでください<br>（2つまとめて選ぶと、左右に入ります）</span><br>
         <span style="font-size:12.5px">テキスト / ソースコード / PDF / Word / Excel / PowerPoint / 画像 に対応<br>比較専用のツールです（読み込んだファイルを書き換えることはありません）</span></div>
     </div>
     <div class="statusbar" id="textStatus" role="status" aria-live="polite"></div>

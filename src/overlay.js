@@ -1001,6 +1001,8 @@ const OV = (() => {
     const r = view.getBoundingClientRect();
     zoomBy(Math.exp(-Math.max(-300, Math.min(300, e.deltaY)) * 0.0015), e.clientX - r.left, e.clientY - r.top);
   }, { passive: false });
+  // スマートフォン・タブレット：2本指で広げる・つまむと、指の間を中心に拡大・縮小する
+  pinchZoom(view, (f, x, y) => zoomBy(f, x, y));
   // ドラッグで表示位置を動かす（手のひらツール、または中ボタン）
   let pan = null;
   view.addEventListener('pointerdown', e => {
@@ -1304,7 +1306,8 @@ const OV = (() => {
   $('#ovReport').onclick = exportReport;
 
   /* 左右のパネル：既定は「結果」が左、「表示の設定」が右（Office に倣う）。見出しのボタンで反対側へ移す・たたむ */
-  const dock = Dock.create($('#tab-overlay .ov-wrap'), 'ovDock', { res: { side: 'left', open: true }, set: { side: 'right', open: true } });
+  // 狭い画面（スマートフォン）では、パネルは表示領域の下に並ぶ。表示の設定は最初はたたみ、表示領域を広く取る
+  const dock = Dock.create($('#tab-overlay .ov-wrap'), 'ovDock', { res: { side: 'left', open: true }, set: { side: 'right', open: !(window.matchMedia && matchMedia('(max-width: 760px)').matches) } });
   Settings.onReset(() => dock.reset());
   // パネルには、そのモードで使う項目だけを出す
   function showPanelFor(m) { $$('#tab-overlay [data-modes]').forEach(el => { el.hidden = !el.dataset.modes.split(' ').includes(m); }); }

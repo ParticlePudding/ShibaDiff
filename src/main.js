@@ -481,7 +481,7 @@ const App = (() => {
     autoSlots(); fitHdrNames();
     requestAnimationFrame(fitSlotNames);
     el.classList.toggle('loaded', !!s);
-    $('.fname', el).innerHTML = s ? esc(s.name) : 'ファイルをドロップ、またはクリックして選択';
+    $('.fname', el).innerHTML = s ? esc(s.name) : PICK_HINT;
     $('.fname', el).title = s ? s.rel || s.name : '';
     const info = $('.slot-info', el);
     if (!s) { info.innerHTML = '<span class="meta"></span>'; return; }
@@ -511,7 +511,15 @@ const App = (() => {
       if (e.target !== el || (e.key !== 'Enter' && e.key !== ' ')) return;
       e.preventDefault(); inp.click();
     });
-    inp.onchange = () => { if (inp.files[0]) loadFile(side, inp.files[0]); inp.value = ''; };
+    $('.fname', el).textContent = PICK_HINT;
+    // 2つまとめて選んだら左右に入れる（スマートフォンでは、ドロップの代わりにこれで左右を一度に読み込む）
+    inp.onchange = () => {
+      const fs = Array.from(inp.files); inp.value = '';
+      if (fs.length >= 2) {
+        if (fs.length > 2) toast(`${fs.length} 個のうち、左右に ${fs[0].name} と ${fs[1].name} を読み込みました（比べられるのは2つまでです）`, false, 7000);
+        loadPair([fs[0], fs[1]]);
+      } else if (fs[0]) loadFile(side, fs[0]);
+    };
     el.addEventListener('change', e => {
       const act = e.target.dataset.act, s = S[side]; if (!s) return;
       if (act === 'enc') {
@@ -748,7 +756,8 @@ const App = (() => {
     title: 'ヘルプ', wide: true,
     html: `
 <h4 style="margin-top:0">ファイルの読み込み</h4>
-画面の左半分にドロップすると左、右半分にドロップすると右に入ります（ドラッグ中に、入る側を強調して示します。2つまとめてドロップすると左右に入ります）。上のファイル名をクリックしても選択できます。<br>
+画面の左半分にドロップすると左、右半分にドロップすると右に入ります（ドラッグ中に、入る側を強調して示します。2つまとめてドロップすると左右に入ります）。上のファイル名をクリックしても選択できます。ファイルを選ぶ画面で2つまとめて選ぶと、左右に入ります。<br>
+スマートフォン・タブレットでは、上の「左」「右」の欄をタップしてファイルを選びます。ページ表示と重ね合わせは、2本指で広げる・つまむと拡大・縮小できます。フォルダ比較は、フォルダを選べないため使えません。<br>
 左右とも読み込むと、文字コード・閉じるなどのファイル欄は自動でたたまれます（ヘッダ右のボタンで開く）。「全画面」でヘッダも隠せます（<kbd>Esc</kbd> で戻る）。<br>
 対応形式: テキスト・ソースコード・CSV など（Shift_JIS / EUC-JP / JIS / UTF-8 / UTF-16 を自動判定）、PDF、Word(.docx)、Excel(.xlsx)、PowerPoint(.pptx)、画像（PNG / JPEG / GIF / BMP / WebP）。<br>
 <span class="muted">DocuWorks文書(.xdw)・旧Office形式(.doc/.xls/.ppt)・TIFFは中身を読めないため、PDFや新しい形式に変換してから読み込んでください。</span><br>

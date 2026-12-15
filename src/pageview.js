@@ -158,7 +158,7 @@ const PV = (() => {
     if (st.sel && st.sel.side === side) st.sel = null;
     $('.nm', col).textContent = S[side] ? showCtl(S[side].name) : (side ? '右' : '左') + '（未読込）';
     $('.pvTotal', col).textContent = '/ 0';
-    if (!S[side]) { sc.innerHTML = `<div class="pv-empty">${side ? '右' : '左'}のファイルが読み込まれていません<br>上の欄にドロップしてください</div>`; return; }
+    if (!S[side]) { sc.innerHTML = `<div class="pv-empty">${side ? '右' : '左'}のファイルが読み込まれていません<br>上の欄${TOUCH ? 'をタップして選んで' : 'にドロップして'}ください</div>`; return; }
     let pages;
     try { pages = await S[side].getPages(); }
     catch (e) { sc.innerHTML = `<div class="pv-empty">ページを表示できません: ${esc(e.message || String(e))}</div>`; return; }
@@ -646,10 +646,16 @@ const PV = (() => {
   $('#annWidth').onchange = e => { st.width = +e.target.value; store.set('pv:width', st.width); };
   const zSel = $('#zSel');
   zSel.value = st.zoom;
-  function setZoom(z) {
+  // 倍率を覚えて、選択欄に出す。一覧にない倍率は、1つだけの「その他の倍率」の項目に入れる（増え続けないように）
+  function markZoom(z) {
     st.zoom = z; store.set('pv:zoom', z);
-    if ([...zSel.options].some(o => o.value === String(z))) zSel.value = String(z);
-    else { const o = document.createElement('option'); o.value = z; o.textContent = Math.round(z * 100) + '%'; zSel.appendChild(o); zSel.value = String(z); }
+    if ([...zSel.options].some(o => o.value === String(z) && !o.dataset.custom)) { zSel.value = String(z); return; }
+    let o = $('option[data-custom]', zSel);
+    if (!o) { o = document.createElement('option'); o.dataset.custom = '1'; zSel.appendChild(o); }
+    o.value = z; o.textContent = Math.round(z * 100) + '%'; zSel.value = String(z);
+  }
+  function setZoom(z) {
+    markZoom(z);
     relayoutKeep(0); relayoutKeep(1);
   }
   zSel.onchange = () => setZoom(zSel.value);
@@ -657,6 +663,24 @@ const PV = (() => {
   const STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4];
   $('#zIn').onclick = () => { const c = curPct(); setZoom(STEPS.find(s => s > c + 0.01) || 4); };
   $('#zOut').onclick = () => { const c = curPct(); setZoom([...STEPS].reverse().find(s => s < c - 0.01) || 0.25); };
+  // スマートフォン・タブレット：2本指で広げる・つまむと、指の間を中心に拡大・縮小する。
+  // 指を動かしている間は大きさだけ変え（選択欄・保存は指を離したときに1回）、指の間にあった所が指の間に残るようにずらす
+  for (const side of [0, 1]) {
+    const sc = scrollEl(side);
+    pinchZoom(sc, (f, x, y) => {
+      if (!st.sides[0] && !st.sides[1]) return;
+      const z0 = curPct(), z1 = Math.max(0.25, Math.min(4, z0 * f));
+      if (Math.abs(z1 - z0) < 1e-3) return;
+      const r = z1 / z0;
+      const keep = [0, 1].filter(s => st.sides[s]).map(s => {
+        const e = scrollEl(s), ax = e === sc ? x : e.clientWidth / 2, ay = e === sc ? y : e.clientHeight / 2;
+        return [e, e.scrollLeft + ax, e.scrollTop + ay, ax, ay];
+      });
+      st.zoom = String(Math.round(z1 * 1000) / 1000);
+      layout(0); layout(1);
+      for (const [e, px, py, ax, ay] of keep) { e.scrollLeft = px * r - ax; e.scrollTop = py * r - ay; }
+    }, () => { if (st.sides[0] || st.sides[1]) markZoom(st.zoom); });
+  }
   $('#pvShow').onchange = e => {
     const v = e.target.value;
     cols[0].classList.toggle('hide', v === '1'); cols[1].classList.toggle('hide', v === '0');
