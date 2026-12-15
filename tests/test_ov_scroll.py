@@ -34,7 +34,8 @@ async def main():
         await t.wait_for(f"OV.st.curSlot && OV.st.curSlot.k === 3 && OV.st.curSlot.v", 120)
         ck('スクロールで今のページ（ページ番号の欄）が変わる', (await t.js("+$('#ovLPage').value"), await t.js("+$('#ovRPage').value")) == (2, 3))
         ck('右パネルの結果は今のページのもの', '箇所' in await t.page.inner_text('#ovStats') or '差異' in await t.page.inner_text('#ovStats') or '変更' in await t.page.inner_text('#ovStats'))
-        ck('離れたページの描画は捨てる（メモリ）', await t.js(f"!{SLOTS}[0].v"))
+        # 通り過ぎたページは、描いた画素の合計が上限（4800万画素）までは残す（戻ったときに待たせない）
+        ck('通り過ぎたページの描画は上限まで残す（メモリ）', await t.js(f"!!{SLOTS}[0].v && {SLOTS}.reduce((n, s) => n + [...s.body.children].reduce((m, c) => m + (c.width ? c.width * c.height : 0), 0), 0) <= 48e6"))
         # PageUp／PageDown で前後のページへ
         await t.page.focus('#ovView'); await t.page.keyboard.press('PageUp'); await t.page.wait_for_timeout(900)
         ck('PageUp で前のページ（挿入ページ）へ', await t.js("OV.st.curSlot.k") == 2)
