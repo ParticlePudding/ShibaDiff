@@ -586,6 +586,32 @@ const App = (() => {
     document.body.classList.toggle('slots-closed', !open);
     $('#btnSlots').setAttribute('aria-expanded', open);
   }
+  /* 狭い画面（スマートフォン）：文書を下へ読み進めると、上のヘッダ・ファイル欄・ツールバーと下の状態表示を隠し、
+     上へ戻すと出す（ブラウザのアドレスバーと同じ動き）。文書を広く見せるため。
+     帯が消える・出るときは、見ていた所が画面の上で動かないように、スクロールの位置を同じだけずらす */
+  const narrowMq = matchMedia('(max-width: 760px)');
+  let barsLock = 0, barsEl = null, barsY = 0, barsAcc = 0;
+  function setBars(hidden, el) {
+    if (document.body.classList.contains('bars-hidden') === hidden) return;
+    const top0 = el ? el.getBoundingClientRect().top : 0;
+    document.body.classList.toggle('bars-hidden', hidden);
+    barsLock = performance.now() + 400;
+    if (el) { const d = el.getBoundingClientRect().top - top0; el.scrollTop += d; barsY = el.scrollTop; }
+  }
+  function showBars() { barsAcc = 0; setBars(false); }
+  document.addEventListener('scroll', e => {
+    const el = e.target;
+    if (!narrowMq.matches || !(el instanceof Element) || !el.closest('main')) return;
+    const y = el.scrollTop;
+    if (el !== barsEl) { barsEl = el; barsY = y; barsAcc = 0; return; }
+    const dy = y - barsY; barsY = y;
+    if (performance.now() < barsLock || !dy) return;
+    if (y <= 2) { barsAcc = 0; setBars(false, el); return; }
+    barsAcc = (barsAcc > 0) === (dy > 0) ? barsAcc + dy : dy;
+    if (barsAcc > 48) { barsAcc = 0; setBars(true, el); }
+    else if (barsAcc < -48) { barsAcc = 0; setBars(false, el); }
+  }, true);
+  narrowMq.addEventListener('change', () => { if (!narrowMq.matches) showBars(); });
   function autoSlots() {
     const both = !!(S[0] && S[1]);
     if (both && !bothBefore) showSlots(false);
@@ -630,6 +656,7 @@ const App = (() => {
     app.tab = t;
     $$('#tabs button').forEach(b => { const on = b.dataset.tab === t; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; });
     $$('.tab').forEach(s => s.classList.toggle('on', s.id === 'tab-' + t)); placeExitFull();
+    showBars();
     if (t === 'text') TV.activate();
     else if (t === 'page') PV.activate();
     else if (t === 'overlay') OV.activate();

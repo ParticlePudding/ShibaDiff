@@ -700,6 +700,20 @@ button:disabled,select:disabled,input:disabled{cursor:not-allowed}
 .touch #modeSw{display:none}
 .pv-scroll,.ov-view{touch-action:pan-x pan-y}
 @supports (height:100dvh){html,body{height:100dvh}}
+/* 狭い画面（スマートフォン）で、文書を広く見せる
+   ・左右とも読み込んだら、ファイル欄は左右を1行に並べる（名前と閉じるボタンだけ）
+   ・文書を下へ読み進めると、上のヘッダ・ファイル欄・ツールバー・ページの見出しと、下の状態表示・重ね合わせのパネルを隠す
+     （main.js が body に bars-hidden を付ける。上へ戻すと出る） */
+@media (max-width:760px){
+  body.slots-closed #slots{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);padding:4px 6px}
+  body.slots-closed .slot[data-side="1"]{grid-column:3;grid-row:1}
+  body.slots-closed #btnSwap{grid-row:1;transform:none;padding:3px 6px}
+  body.slots-closed .slot{padding:2px 4px 2px 6px;gap:4px}
+  body.slots-closed .slot-info select,body.slots-closed .slot-info .meta{display:none}
+  body.slots-closed .slot .fname{font-size:12px}
+  body.bars-hidden #top,body.bars-hidden #slots,body.bars-hidden .tab .toolbar,body.bars-hidden .pv-head,
+  body.bars-hidden .statusbar,body.bars-hidden .dk-col,body.bars-hidden .dk-rail{display:none!important}
+}
 
 </style>
 </head>
@@ -1604,7 +1618,9 @@ window.addEventListener('resize', () => document.querySelectorAll('details.pop[o
 const Settings = (() => {
   const DEF = {
     /* 長い行の折り返し。狭い画面（スマートフォン）では、折り返さないと行の後ろが見えないので、最初から折り返す */
-    wrap: !!(window.matchMedia && matchMedia('(max-width: 760px)').matches), showWs: false, unit: 'auto', numDelta: true, fontSize: 'm', persist: false, author: '', ovRes: 'std', pageMatch: true, ovScroll: false,
+    wrap: !!(window.matchMedia && matchMedia('(max-width: 760px)').matches), showWs: false, unit: 'auto', numDelta: true, fontSize: 'm', persist: false, author: '', ovRes: 'std', pageMatch: true,
+    /* 重ね合わせの全ページ表示（縦に並べてスクロールで送る）。スマートフォンでは、ページ送りよりスクロールで送る方が使いやすいので、最初から全ページ表示 */
+    ovScroll: !!(window.matchMedia && matchMedia('(max-width: 760px)').matches),
     /* ヘッダー・フッターを比較から外すか。'off'＝外さない（既定。比較ツールが黙って違いを隠さないため）/
        'auto'＝毎ページ繰り返される端の行を見つけて外す / 'mm'＝上端・下端から指定した mm を外す。
        テキスト比較と重ね合わせで同じ設定を使う（タブごとに入れ直さなくてよいように） */
@@ -8972,6 +8988,32 @@ const App = (() => {
     document.body.classList.toggle('slots-closed', !open);
     $('#btnSlots').setAttribute('aria-expanded', open);
   }
+  /* 狭い画面（スマートフォン）：文書を下へ読み進めると、上のヘッダ・ファイル欄・ツールバーと下の状態表示を隠し、
+     上へ戻すと出す（ブラウザのアドレスバーと同じ動き）。文書を広く見せるため。
+     帯が消える・出るときは、見ていた所が画面の上で動かないように、スクロールの位置を同じだけずらす */
+  const narrowMq = matchMedia('(max-width: 760px)');
+  let barsLock = 0, barsEl = null, barsY = 0, barsAcc = 0;
+  function setBars(hidden, el) {
+    if (document.body.classList.contains('bars-hidden') === hidden) return;
+    const top0 = el ? el.getBoundingClientRect().top : 0;
+    document.body.classList.toggle('bars-hidden', hidden);
+    barsLock = performance.now() + 400;
+    if (el) { const d = el.getBoundingClientRect().top - top0; el.scrollTop += d; barsY = el.scrollTop; }
+  }
+  function showBars() { barsAcc = 0; setBars(false); }
+  document.addEventListener('scroll', e => {
+    const el = e.target;
+    if (!narrowMq.matches || !(el instanceof Element) || !el.closest('main')) return;
+    const y = el.scrollTop;
+    if (el !== barsEl) { barsEl = el; barsY = y; barsAcc = 0; return; }
+    const dy = y - barsY; barsY = y;
+    if (performance.now() < barsLock || !dy) return;
+    if (y <= 2) { barsAcc = 0; setBars(false, el); return; }
+    barsAcc = (barsAcc > 0) === (dy > 0) ? barsAcc + dy : dy;
+    if (barsAcc > 48) { barsAcc = 0; setBars(true, el); }
+    else if (barsAcc < -48) { barsAcc = 0; setBars(false, el); }
+  }, true);
+  narrowMq.addEventListener('change', () => { if (!narrowMq.matches) showBars(); });
   function autoSlots() {
     const both = !!(S[0] && S[1]);
     if (both && !bothBefore) showSlots(false);
@@ -9016,6 +9058,7 @@ const App = (() => {
     app.tab = t;
     $$('#tabs button').forEach(b => { const on = b.dataset.tab === t; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; });
     $$('.tab').forEach(s => s.classList.toggle('on', s.id === 'tab-' + t)); placeExitFull();
+    showBars();
     if (t === 'text') TV.activate();
     else if (t === 'page') PV.activate();
     else if (t === 'overlay') OV.activate();
