@@ -109,6 +109,12 @@ class Tool:
         return a, b
 
     async def tab(self, name):
+        # スマートフォン用の画面（幅 760px 以下）では、下のタブで切り替える
+        if await self.page.evaluate("document.documentElement.classList.contains('m')"):
+            if name == 'folder':
+                await self.page.evaluate("App.setMode('folder')"); await self.page.wait_for_timeout(300); return
+            await self.page.click(f'#mNav button[data-tab={name}]'); await self.page.wait_for_timeout(1200 if name != 'text' else 300)
+            await self.wait_idle(200); return
         if name == 'folder':  # フォルダ比較は「モード」の切り替え
             await self.page.click('#modeSw button[data-mode=folder]'); await self.page.wait_for_timeout(300); return
         if await self.page.evaluate("App.mode") != 'file':

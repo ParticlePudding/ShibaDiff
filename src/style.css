@@ -715,3 +715,101 @@ button:disabled,select:disabled,input:disabled{cursor:not-allowed}
   #ovModes button .ic{width:17px;height:17px}
   #ovModes button.on{font-size:12px;gap:4px}
 }
+
+/* ===== スマートフォン用の画面（mobile.js が、スマートフォン（縦・横）と幅 600px 以下の画面で html に m を付ける） =====
+   PC 用のヘッダ・ツールバー・ページの見出し・重ね合わせのパネルは出さず、
+   上にファイル名、下にタブとメニュー、右下によく使う操作を出す。そのほかの操作はメニューのシートに縦に並べる */
+.m-only{display:none!important}
+.m .m-only{display:flex!important}
+.m #mSheet[hidden]{display:none!important}
+.m #top{display:none!important}
+.m .tab:not(#tab-folder)>.toolbar{display:none!important}
+.m .pv-head,.m #textStatus,.m #tab-overlay .dk-col,.m #tab-overlay .dk-rail{display:none!important}
+.m.m-both #slots{display:none!important}
+.m body.bars-hidden #slots{display:flex!important}
+.m.m-both body.bars-hidden #slots{display:none!important}
+.m #mTop{align-items:center;gap:6px;padding:6px 8px;padding-top:max(6px,env(safe-area-inset-top));background:#1d2733;flex:none}
+.m #mTop .logo{width:22px;height:22px;flex:none}
+.m-file{flex:1 1 0;min-width:0;display:flex!important;align-items:center;gap:6px;min-height:38px;padding:4px 8px;border-radius:8px;border:1px solid #3b4a5c;background:#26323f;color:#eef2f6;font-size:13px;text-align:left}
+.m-file .nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.m-file.empty .nm{color:#9fb0c3}
+.m-file .badge{flex:none;border-radius:4px;padding:1px 6px;font-size:11px;font-weight:700;color:#fff;background:#c0504d}
+.m-file[data-side="1"] .badge{background:#2f7d3f}
+#mNav{flex:none;justify-content:space-around;align-items:stretch;background:#fff;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+#mNav button{flex:1 1 0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:54px;border:none;border-radius:0;background:none;color:#5f6b79;font-size:11px;padding:4px 2px}
+#mNav button .ic{width:22px;height:22px}
+#mNav button.on{color:var(--accent);font-weight:700}
+#mNav button:disabled{opacity:.4}
+.m body.bars-hidden #mTop,.m body.bars-hidden #mNav{display:none!important}
+/* 右下の、よく使う操作 */
+#mFab{position:fixed;right:10px;bottom:calc(66px + env(safe-area-inset-bottom));z-index:40;align-items:center;gap:2px;padding:4px;border-radius:26px;background:rgba(29,39,51,.92);box-shadow:0 4px 16px rgba(0,0,0,.28);max-width:calc(100vw - 20px)}
+#mFab:empty{display:none!important}
+.m body.bars-hidden #mFab{bottom:calc(12px + env(safe-area-inset-bottom))}
+.m-fb{display:inline-flex!important;align-items:center;gap:4px;min-height:42px;min-width:42px;padding:0 10px;border:none;border-radius:21px;background:transparent;color:#fff;font-size:13px;white-space:nowrap}
+.m-fb .ic{width:20px;height:20px}
+.m-fb:active{background:rgba(255,255,255,.18)}
+.m-fb:disabled{opacity:.35}
+.m-fb.m-mode{background:rgba(255,255,255,.14);max-width:9.5em;overflow:hidden}
+.m-fb.m-mode span{overflow:hidden;text-overflow:ellipsis}
+.m-fb.m-tool{background:#f0b429;color:#1f2933}
+.m-fl{color:#d6dde6;font-size:12px;padding:0 2px;white-space:nowrap}
+/* メニューのシート（下から出る） */
+#mSheet{position:fixed;inset:0;z-index:900;display:block}
+#mSheet .m-back{position:absolute;inset:0;background:rgba(15,23,32,.45);opacity:0;transition:opacity .18s}
+#mSheet .m-panel{position:absolute;left:0;right:0;bottom:0;max-height:86dvh;display:flex;flex-direction:column;background:var(--panel);border-radius:14px 14px 0 0;box-shadow:0 -6px 30px rgba(0,0,0,.25);transform:translateY(100%);transition:transform .2s ease-out;padding-bottom:env(safe-area-inset-bottom)}
+#mSheet.on .m-back{opacity:1}
+#mSheet.on .m-panel{transform:none}
+@media (prefers-reduced-motion:reduce){#mSheet .m-back,#mSheet .m-panel{transition:none}}
+.m-head{display:flex;align-items:center;gap:8px;padding:10px 8px 8px 16px;border-bottom:1px solid var(--line);font-weight:700;font-size:15px}
+.m-head span{flex:1}
+.m-close{min-width:44px;min-height:44px;border:none;background:none;border-radius:22px}
+.m-close .ic{width:22px;height:22px}
+.m-body{overflow-y:auto;overscroll-behavior:contain;padding:4px 14px 18px;font-size:14px}
+.m-sec{margin:16px 0 8px;font-size:12px;color:var(--muted);font-weight:700;letter-spacing:.04em}
+.m-body .m-sec:first-child{margin-top:10px}
+.m-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.m-row{display:flex;flex-wrap:wrap;gap:8px}
+.m-act{display:flex!important;align-items:center;justify-content:flex-start;gap:8px;min-height:46px;padding:6px 12px;border:1px solid var(--line2);border-radius:10px;background:#fff;color:var(--text);font-size:14px;text-align:left;line-height:1.3}
+.m-row .m-act{flex:1 1 auto}
+.m-act .ic{width:19px;height:19px;flex:none}
+.m-act.on{background:var(--accent-weak);border-color:var(--accent);color:#123;font-weight:700}
+.m-act:disabled{opacity:.4}
+.m-act[hidden]{display:none!important}
+.m-field{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}
+.m-field>span{color:var(--muted);font-size:13px}
+.m-field select,.m-field input[type=text],.m-field input[type=number]{min-height:42px;font-size:15px}
+.m-field button{min-height:42px;min-width:42px}
+.m-field .swatches{gap:10px}
+.m-field .swatches button{width:30px;height:30px}
+.m-pages .grp{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.m-check label,.m-body .pop-body label,.m-panel-body label{display:flex;align-items:center;gap:8px;min-height:40px;font-size:14px;white-space:normal}
+.m-check input[type=checkbox],.m-body input[type=checkbox]{width:20px;height:20px;flex:none}
+.m-search .grp,.m-search{display:flex;gap:8px;width:100%}
+.m-search input{flex:1;min-width:0;min-height:44px;font-size:16px}
+.m-search button{min-height:44px}
+.m-body .pop-body{display:flex;flex-direction:column;gap:8px;white-space:normal}
+.m-body .pop-body select{min-height:40px;font-size:15px}
+.m-panel-body{padding:0!important;overflow:visible!important}
+.m-panel-body h4{margin:16px 0 8px;font-size:12px;color:var(--muted)}
+.m-panel-body button,.m-panel-body select{min-height:42px;font-size:14px}
+.m-panel-body input[type=range]{width:100%;height:32px}
+.m-panel-body input[type=number]{width:5em;min-height:40px;font-size:15px}
+.m-panel-body .ov-colors input[type=color]{width:52px;height:36px}
+.m-file-info{padding:2px 2px 8px;word-break:break-all}
+.m-file-info .muted{font-size:12px;margin-top:2px}
+.m-status{margin:10px 0 0;padding:8px 10px;border-radius:8px;background:#f3f5f8;font-size:13px;color:#334}
+/* スマホ用の画面では、文書の下の端が右下の操作に隠れないよう、余白をとる */
+.m .pv-scroll{padding-bottom:72px}
+.m .ov-view{padding-bottom:72px}
+.m .wrapv{padding-bottom:72px}
+.m-panel-body>h4:first-child{display:none}
+.m-field select#ovLPage,.m-field select#ovRPage{min-width:6em}
+/* 横持ち（高さが低い）：下のタブはアイコンと名前を横に並べて低くする */
+@media (max-height:500px){
+  #mNav button{flex-direction:row;gap:6px;min-height:42px;font-size:12px}
+  #mNav button .ic{width:19px;height:19px}
+  .m #mTop{padding-top:max(4px,env(safe-area-inset-top));padding-bottom:4px}
+  .m-file{min-height:34px}
+  #mFab{bottom:calc(52px + env(safe-area-inset-bottom))}
+  #mSheet .m-panel{max-height:94dvh}
+}

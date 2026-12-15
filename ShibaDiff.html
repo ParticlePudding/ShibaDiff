@@ -726,6 +726,104 @@ button:disabled,select:disabled,input:disabled{cursor:not-allowed}
   #ovModes button.on{font-size:12px;gap:4px}
 }
 
+/* ===== スマートフォン用の画面（mobile.js が、スマートフォン（縦・横）と幅 600px 以下の画面で html に m を付ける） =====
+   PC 用のヘッダ・ツールバー・ページの見出し・重ね合わせのパネルは出さず、
+   上にファイル名、下にタブとメニュー、右下によく使う操作を出す。そのほかの操作はメニューのシートに縦に並べる */
+.m-only{display:none!important}
+.m .m-only{display:flex!important}
+.m #mSheet[hidden]{display:none!important}
+.m #top{display:none!important}
+.m .tab:not(#tab-folder)>.toolbar{display:none!important}
+.m .pv-head,.m #textStatus,.m #tab-overlay .dk-col,.m #tab-overlay .dk-rail{display:none!important}
+.m.m-both #slots{display:none!important}
+.m body.bars-hidden #slots{display:flex!important}
+.m.m-both body.bars-hidden #slots{display:none!important}
+.m #mTop{align-items:center;gap:6px;padding:6px 8px;padding-top:max(6px,env(safe-area-inset-top));background:#1d2733;flex:none}
+.m #mTop .logo{width:22px;height:22px;flex:none}
+.m-file{flex:1 1 0;min-width:0;display:flex!important;align-items:center;gap:6px;min-height:38px;padding:4px 8px;border-radius:8px;border:1px solid #3b4a5c;background:#26323f;color:#eef2f6;font-size:13px;text-align:left}
+.m-file .nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.m-file.empty .nm{color:#9fb0c3}
+.m-file .badge{flex:none;border-radius:4px;padding:1px 6px;font-size:11px;font-weight:700;color:#fff;background:#c0504d}
+.m-file[data-side="1"] .badge{background:#2f7d3f}
+#mNav{flex:none;justify-content:space-around;align-items:stretch;background:#fff;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+#mNav button{flex:1 1 0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:54px;border:none;border-radius:0;background:none;color:#5f6b79;font-size:11px;padding:4px 2px}
+#mNav button .ic{width:22px;height:22px}
+#mNav button.on{color:var(--accent);font-weight:700}
+#mNav button:disabled{opacity:.4}
+.m body.bars-hidden #mTop,.m body.bars-hidden #mNav{display:none!important}
+/* 右下の、よく使う操作 */
+#mFab{position:fixed;right:10px;bottom:calc(66px + env(safe-area-inset-bottom));z-index:40;align-items:center;gap:2px;padding:4px;border-radius:26px;background:rgba(29,39,51,.92);box-shadow:0 4px 16px rgba(0,0,0,.28);max-width:calc(100vw - 20px)}
+#mFab:empty{display:none!important}
+.m body.bars-hidden #mFab{bottom:calc(12px + env(safe-area-inset-bottom))}
+.m-fb{display:inline-flex!important;align-items:center;gap:4px;min-height:42px;min-width:42px;padding:0 10px;border:none;border-radius:21px;background:transparent;color:#fff;font-size:13px;white-space:nowrap}
+.m-fb .ic{width:20px;height:20px}
+.m-fb:active{background:rgba(255,255,255,.18)}
+.m-fb:disabled{opacity:.35}
+.m-fb.m-mode{background:rgba(255,255,255,.14);max-width:9.5em;overflow:hidden}
+.m-fb.m-mode span{overflow:hidden;text-overflow:ellipsis}
+.m-fb.m-tool{background:#f0b429;color:#1f2933}
+.m-fl{color:#d6dde6;font-size:12px;padding:0 2px;white-space:nowrap}
+/* メニューのシート（下から出る） */
+#mSheet{position:fixed;inset:0;z-index:900;display:block}
+#mSheet .m-back{position:absolute;inset:0;background:rgba(15,23,32,.45);opacity:0;transition:opacity .18s}
+#mSheet .m-panel{position:absolute;left:0;right:0;bottom:0;max-height:86dvh;display:flex;flex-direction:column;background:var(--panel);border-radius:14px 14px 0 0;box-shadow:0 -6px 30px rgba(0,0,0,.25);transform:translateY(100%);transition:transform .2s ease-out;padding-bottom:env(safe-area-inset-bottom)}
+#mSheet.on .m-back{opacity:1}
+#mSheet.on .m-panel{transform:none}
+@media (prefers-reduced-motion:reduce){#mSheet .m-back,#mSheet .m-panel{transition:none}}
+.m-head{display:flex;align-items:center;gap:8px;padding:10px 8px 8px 16px;border-bottom:1px solid var(--line);font-weight:700;font-size:15px}
+.m-head span{flex:1}
+.m-close{min-width:44px;min-height:44px;border:none;background:none;border-radius:22px}
+.m-close .ic{width:22px;height:22px}
+.m-body{overflow-y:auto;overscroll-behavior:contain;padding:4px 14px 18px;font-size:14px}
+.m-sec{margin:16px 0 8px;font-size:12px;color:var(--muted);font-weight:700;letter-spacing:.04em}
+.m-body .m-sec:first-child{margin-top:10px}
+.m-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.m-row{display:flex;flex-wrap:wrap;gap:8px}
+.m-act{display:flex!important;align-items:center;justify-content:flex-start;gap:8px;min-height:46px;padding:6px 12px;border:1px solid var(--line2);border-radius:10px;background:#fff;color:var(--text);font-size:14px;text-align:left;line-height:1.3}
+.m-row .m-act{flex:1 1 auto}
+.m-act .ic{width:19px;height:19px;flex:none}
+.m-act.on{background:var(--accent-weak);border-color:var(--accent);color:#123;font-weight:700}
+.m-act:disabled{opacity:.4}
+.m-act[hidden]{display:none!important}
+.m-field{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}
+.m-field>span{color:var(--muted);font-size:13px}
+.m-field select,.m-field input[type=text],.m-field input[type=number]{min-height:42px;font-size:15px}
+.m-field button{min-height:42px;min-width:42px}
+.m-field .swatches{gap:10px}
+.m-field .swatches button{width:30px;height:30px}
+.m-pages .grp{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.m-check label,.m-body .pop-body label,.m-panel-body label{display:flex;align-items:center;gap:8px;min-height:40px;font-size:14px;white-space:normal}
+.m-check input[type=checkbox],.m-body input[type=checkbox]{width:20px;height:20px;flex:none}
+.m-search .grp,.m-search{display:flex;gap:8px;width:100%}
+.m-search input{flex:1;min-width:0;min-height:44px;font-size:16px}
+.m-search button{min-height:44px}
+.m-body .pop-body{display:flex;flex-direction:column;gap:8px;white-space:normal}
+.m-body .pop-body select{min-height:40px;font-size:15px}
+.m-panel-body{padding:0!important;overflow:visible!important}
+.m-panel-body h4{margin:16px 0 8px;font-size:12px;color:var(--muted)}
+.m-panel-body button,.m-panel-body select{min-height:42px;font-size:14px}
+.m-panel-body input[type=range]{width:100%;height:32px}
+.m-panel-body input[type=number]{width:5em;min-height:40px;font-size:15px}
+.m-panel-body .ov-colors input[type=color]{width:52px;height:36px}
+.m-file-info{padding:2px 2px 8px;word-break:break-all}
+.m-file-info .muted{font-size:12px;margin-top:2px}
+.m-status{margin:10px 0 0;padding:8px 10px;border-radius:8px;background:#f3f5f8;font-size:13px;color:#334}
+/* スマホ用の画面では、文書の下の端が右下の操作に隠れないよう、余白をとる */
+.m .pv-scroll{padding-bottom:72px}
+.m .ov-view{padding-bottom:72px}
+.m .wrapv{padding-bottom:72px}
+.m-panel-body>h4:first-child{display:none}
+.m-field select#ovLPage,.m-field select#ovRPage{min-width:6em}
+/* 横持ち（高さが低い）：下のタブはアイコンと名前を横に並べて低くする */
+@media (max-height:500px){
+  #mNav button{flex-direction:row;gap:6px;min-height:42px;font-size:12px}
+  #mNav button .ic{width:19px;height:19px}
+  .m #mTop{padding-top:max(4px,env(safe-area-inset-top));padding-bottom:4px}
+  .m-file{min-height:34px}
+  #mFab{bottom:calc(52px + env(safe-area-inset-bottom))}
+  #mSheet .m-panel{max-height:94dvh}
+}
+
 </style>
 </head>
 <body>
@@ -753,6 +851,13 @@ button:disabled,select:disabled,input:disabled{cursor:not-allowed}
     <button id="btnHelp" title="ヘルプ（使い方・キー操作）"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><path d="M9 9.5a3 2.5 0 016 0c0 2-2 2-3 3.5"/><path d="M12 17h.01"/></svg>ヘルプ</button>
   </div>
 </header>
+
+<!-- スマートフォン用の画面（mobile.js。スマートフォンでは、PC 用のヘッダ・ツールバーの代わりに出す） -->
+<div id="mTop" class="m-only">
+  <img class="logo" src="data:image/png;base64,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" alt="" width="22" height="22">
+  <button type="button" class="m-file" data-side="0" aria-label="左のファイル"><span class="badge">左</span><span class="nm">未選択</span></button>
+  <button type="button" class="m-file" data-side="1" aria-label="右のファイル"><span class="badge">右</span><span class="nm">未選択</span></button>
+</div>
 
 <section id="slots">
   <div class="slot" data-side="0" role="button" tabindex="0" aria-label="左のファイルを選択（Enter）">
@@ -1004,6 +1109,14 @@ button:disabled,select:disabled,input:disabled{cursor:not-allowed}
     <div class="statusbar" id="fdStatus" role="status">左右にフォルダを指定して「比較」を押してください</div>
   </section>
 </main>
+<div id="mFab" class="m-only" role="toolbar" aria-label="よく使う操作"></div>
+<nav id="mNav" class="m-only" aria-label="表示の切り替え">
+  <button type="button" data-tab="text"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M9 10h6"/><path d="M12 13V7"/><path d="M9 17h6"/></svg><span>テキスト</span></button>
+  <button type="button" data-tab="page"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v16"/><path d="M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z"/></svg><span>ページ</span></button>
+  <button type="button" data-tab="overlay"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/></svg><span>重ね合わせ</span></button>
+  <button type="button" data-tab="menu" aria-haspopup="dialog"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 5h16"/><path d="M4 12h16"/><path d="M4 19h16"/></svg><span>メニュー</span></button>
+</nav>
+<div id="mSheet" hidden><div class="m-back"></div><div class="m-panel" role="dialog" aria-modal="true" aria-labelledby="mSheetT"><div class="m-head"><span id="mSheetT"></span><button type="button" class="m-close" aria-label="閉じる"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div><div class="m-body"></div></div></div>
 
 <div id="modal"><div class="dlg"><h3></h3><div class="body"></div><div class="foot"></div></div></div>
 <div id="busyLive" class="sr-only" role="status" aria-live="polite"></div>
@@ -9072,7 +9185,7 @@ const App = (() => {
   /* 狭い画面（スマートフォン）：文書を下へ読み進めると、上のヘッダ・ファイル欄・ツールバーと下の状態表示を隠し、
      上へ戻すと出す（ブラウザのアドレスバーと同じ動き）。文書を広く見せるため。
      帯が消える・出るときは、見ていた所が画面の上で動かないように、スクロールの位置を同じだけずらす */
-  const narrowMq = matchMedia('(max-width: 760px)');
+  const narrowMq = matchMedia('(max-width: 760px), (max-height: 500px) and (pointer: coarse)'); // スマートフォンの横持ちも
   let barsLock = 0, barsEl = null, barsY = 0, barsAcc = 0;
   function setBars(hidden, el) {
     if (document.body.classList.contains('bars-hidden') === hidden) return;
@@ -9267,7 +9380,7 @@ const App = (() => {
     html: `
 <h4 style="margin-top:0">ファイルの読み込み</h4>
 画面の左半分にドロップすると左、右半分にドロップすると右に入ります（ドラッグ中に、入る側を強調して示します。2つまとめてドロップすると左右に入ります）。上のファイル名をクリックしても選択できます。ファイルを選ぶ画面で2つまとめて選ぶと、左右に入ります。<br>
-スマートフォン・タブレットでは、上の「左」「右」の欄をタップしてファイルを選びます。ページ表示と重ね合わせは、2本指で広げる・つまむと拡大・縮小できます。フォルダ比較は、フォルダを選べないため使えません。<br>
+スマートフォン・タブレットでは、上の「左」「右」の欄をタップしてファイルを選びます。ページ表示と重ね合わせは、2本指で広げる・つまむと拡大・縮小できます。フォルダ比較は、フォルダを選べないため使えません。<br>スマートフォンでは専用の画面になります。下のタブで「テキスト」「ページ」「重ね合わせ」を切り替え、右下の丸いボタンで前・次の変更やページ送りをします（重ね合わせでは表示方法と「結果」もここから）。そのほかの操作（比較条件・検索・書き込みの道具・表示の設定・保存など）は、すべて「メニュー」から選びます。上のファイル名を押すと、選び直す・閉じる・入れ替えができます。<br>
 左右とも読み込むと、文字コード・閉じるなどのファイル欄は自動でたたまれます（ヘッダ右のボタンで開く）。「全画面」でヘッダも隠せます（<kbd>Esc</kbd> で戻る）。<br>
 対応形式: テキスト・ソースコード・CSV など（Shift_JIS / EUC-JP / JIS / UTF-8 / UTF-16 を自動判定）、PDF、Word(.docx)、Excel(.xlsx)、PowerPoint(.pptx)、画像（PNG / JPEG / GIF / BMP / WebP）。<br>
 <span class="muted">DocuWorks文書(.xdw)・旧Office形式(.doc/.xls/.ppt)・TIFFは中身を読めないため、PDFや新しい形式に変換してから読み込んでください。</span><br>
@@ -9336,6 +9449,333 @@ PDF・画像のページを重ねて、変わった部分を色分けします�
   TV.activate();
   // warm up pdf.js lazily
   setTimeout(() => PDF.lib().catch(() => { }), 500);
+})();
+
+// ---- mobile.js ----
+/* スマートフォン用の画面。
+   PC 用のツールバーは横に長く、狭い画面では横スクロールの奥に操作が隠れて分かりにくかった（ユーザー要望 2026-12-15：
+   「UI を横スクロールするのは分かりづらい。メニューボタンでモーダルを出して選ぶ方式に。PC の設計は一度忘れてスマホ用に最適化」）。
+   ・上：ロゴと左右のファイル名（押すとファイルの操作）
+   ・下：タブ（テキスト／ページ／重ね合わせ）とメニュー
+   ・右下：今のタブでよく使う操作だけ（前・次の変更、ページ送り、表示方法など）を浮かせて出す
+   ・それ以外の操作はすべて「メニュー」の下から出る画面（シート）に、名前付きで縦に並べる
+   PC 用の操作（ボタン・入力欄）はそのまま残し、シートのボタンはそれを押す。入力欄やパネルの中身は、シートを開いている間だけ
+   シートへ移して使い、閉じたら元の場所に戻す（処理はすべて PC 用と同じものが動く） */
+const Mobile = (() => {
+  /* スマホ用の画面にする条件：指で操作する狭い画面（縦持ちは幅 760px 以下、横持ちは高さ 500px 以下）と、幅 600px 以下の画面。
+     PC のブラウザの窓を少し狭くしただけ（601〜760px）なら、今までの PC 用の画面のまま */
+  const mq = matchMedia('(max-width: 600px), (max-width: 760px) and (pointer: coarse), (max-height: 500px) and (pointer: coarse)');
+  const root = document.documentElement;
+  const sheet = $('#mSheet'), body = $('.m-body', sheet), titleEl = $('#mSheetT'), fab = $('#mFab');
+  let borrowed = [], syncers = [], lastFocus = null, kind = null;
+  const on = () => mq.matches;
+  const side = i => (i ? '右' : '左');
+
+  /* ---- シート ---- */
+  function open(title, build, k) {
+    close(true);
+    lastFocus = document.activeElement;
+    titleEl.textContent = title; kind = k || title;
+    syncers = []; body.replaceChildren();
+    build(body);
+    sheet.hidden = false; body.scrollTop = 0;
+    requestAnimationFrame(() => { sheet.classList.add('on'); $('.m-close', sheet).focus({ preventScroll: true }); });
+    document.addEventListener('keydown', onKey, true);
+  }
+  function close(quiet) {
+    if (sheet.hidden) return;
+    // 借りていた要素を元の場所へ戻してから、シートの中身を捨てる
+    for (const [el, ph] of borrowed.reverse()) ph.replaceWith(el);
+    borrowed = []; syncers = [];
+    sheet.hidden = true; sheet.classList.remove('on'); kind = null; body.replaceChildren();
+    document.removeEventListener('keydown', onKey, true);
+    if (!quiet && lastFocus && document.contains(lastFocus) && lastFocus.offsetParent) lastFocus.focus({ preventScroll: true });
+    refresh();
+  }
+  function onKey(e) {
+    if (e.key === 'Escape' && !$('#modal.on')) { e.preventDefault(); e.stopPropagation(); close(); }
+  }
+  $('.m-close', sheet).onclick = () => close();
+  $('.m-back', sheet).onclick = () => close();
+  const isOpen = () => !sheet.hidden;
+
+  /* ---- シートの部品 ---- */
+  const el = (tag, cls, text) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; return x; };
+  const sec = (p, t) => p.appendChild(el('h4', 'm-sec', t));
+  const row = (p, cls = 'm-row') => p.appendChild(el('div', cls));
+  const grid = p => row(p, 'm-grid');
+  const pick = s => (typeof s === 'string' ? $(s) : s);
+  /* PC 用のボタンを押すボタン。opt.stay：押してもシートを閉じない（取り消し・オンオフなど、続けて操作するもの） */
+  function act(p, src, label, opt = {}) {
+    src = pick(src); if (!src) return null;
+    const b = el('button', 'm-act'); b.type = 'button';
+    const ic = opt.icon !== false && $('svg.ic', src); if (ic) b.appendChild(ic.cloneNode(true));
+    const t = b.appendChild(el('span'));
+    const sync = () => {
+      t.textContent = typeof label === 'function' ? label(src) : label;
+      b.disabled = src.disabled; b.hidden = src.hidden;
+      const pr = opt.plain ? null : src.getAttribute('aria-pressed'), onv = !opt.plain && (src.classList.contains('on') || pr === 'true');
+      b.classList.toggle('on', onv); if (pr !== null) b.setAttribute('aria-pressed', onv);
+    };
+    sync(); syncers.push(sync);
+    b.onclick = () => {
+      if (opt.stay) { src.click(); requestAnimationFrame(() => syncers.forEach(f => f())); }
+      else { close(true); src.click(); }
+    };
+    p.appendChild(b); return b;
+  }
+  // 自前の動きのボタン
+  function btn(p, icon, label, fn) {
+    const b = el('button', 'm-act'); b.type = 'button'; b.innerHTML = icon; b.appendChild(el('span', '', label)); b.onclick = fn; p.appendChild(b); return b;
+  }
+  // PC 用の入力欄・パネルの中身を、シートを開いている間だけ借りる
+  function borrow(p, src) {
+    src = pick(src); if (!src) return null;
+    const ph = document.createComment('m'); src.before(ph); p.appendChild(src); borrowed.push([src, ph]); return src;
+  }
+  const labelOf = sel => { const x = $(sel); return x && x.closest('label'); };
+
+  /* ---- ファイル ---- */
+  const slot = i => $(`.slot[data-side="${i}"]`);
+  const pickFile = i => $('input[type=file]', slot(i)).click();
+  function fileSheet() {
+    open('ファイル', p => {
+      for (const i of [0, 1]) {
+        const s = S[i];
+        sec(p, `${side(i)}のファイル`);
+        const info = p.appendChild(el('div', 'm-file-info'));
+        info.appendChild(el('b', '', s ? s.name : '未選択'));
+        const meta = $('.slot-info .meta', slot(i)); if (s && meta && meta.textContent) info.appendChild(el('div', 'muted', meta.textContent));
+        const r = row(p);
+        btn(r, '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg>', s ? '選び直す' : 'ファイルを選ぶ', () => { close(true); pickFile(i); });
+        if (s) act(r, $('button[data-act="close"]', slot(i)), '閉じる', { icon: false });
+        const enc = $('select[data-act="enc"]', slot(i));
+        if (enc) { const l = row(p, 'm-field'); l.appendChild(el('span', '', '文字コード')); borrow(l, enc); }
+      }
+      sec(p, 'まとめて');
+      const r = grid(p);
+      btn(r, '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15 2h-4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8"/><path d="M16.706 2.706A2.4 2.4 0 0 0 15 2v5a1 1 0 0 0 1 1h5a2.4 2.4 0 0 0-.706-1.706z"/><path d="M5 7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 1.732-1"/></svg>', '2つまとめて選ぶ', () => { close(true); pickFile(0); });
+      act(r, '#btnSwap', '左右を入れ替え');
+      act(r, '#btnClear', 'すべて閉じる');
+    }, 'file');
+  }
+  $$('#mTop .m-file').forEach(b => b.onclick = () => {
+    const i = +b.dataset.side;
+    if (!S[0] && !S[1]) pickFile(i); else fileSheet();
+  });
+
+  /* ---- メニュー（今のタブの操作をすべて） ---- */
+  function menuText(p) {
+    const st = $('#textStatus');
+    // 状態表示は項目ごとの span に分かれているので、区切りを入れて1つの文にする
+    const parts = st ? [...st.children].map(x => x.textContent.replace(/\s+/g, ' ').trim()).filter(Boolean) : [];
+    if (parts.length) p.appendChild(el('div', 'm-status', parts.join(' ／ ')));
+    sec(p, '差分の移動');
+    const r = grid(p);
+    act(r, '#tFirst', '最初の差分'); act(r, '#tLast', '最後の差分');
+    sec(p, '表示');
+    const v = grid(p);
+    // 一列表示と左右表示の切り替え。ボタンの文字は「押すとどうなるか」なので、押した状態の色は付けない
+    act(v, '#tLayout', s => ($('.lbl', s) || s).textContent.trim() || '表示の切り替え', { plain: true });
+    act(v, '#tNotes', '変更点の一覧');
+    borrow(row(p, 'm-check'), labelOf('#oFold'));
+    sec(p, '検索');
+    borrow(row(p, 'm-search'), $('#searchBox').parentElement);
+    sec(p, '比較条件');
+    borrow(p, '#oPop .pop-body');
+    sec(p, '保存');
+    const o = grid(p);
+    act(o, '#tReport', 'レポートを保存'); act(o, '#tPatch', 'パッチを保存');
+  }
+  function menuPage(p) {
+    sec(p, '書き込みの道具');
+    const g = grid(p);
+    $$('#toolGrp button[data-tool]').forEach(b => act(g, b, b.textContent.trim()));
+    sec(p, '色・太さ');
+    const c = row(p, 'm-field'); borrow(c, '#swatches'); borrow(c, '#annWidth');
+    const u = grid(p);
+    act(u, '#annUndo', '元に戻す', { stay: true }); act(u, '#annRedo', 'やり直す', { stay: true });
+    sec(p, '表示');
+    const v = grid(p);
+    act(v, '#pvChanges', '変更箇所の枠'); act(v, '#pvMapBtn', 'ページ一覧');
+    const z = row(p, 'm-field'); z.appendChild(el('span', '', '倍率')); borrow(z, '#zOut'); borrow(z, '#zSel'); borrow(z, '#zIn');
+    const w = row(p, 'm-field'); w.appendChild(el('span', '', '表示する側')); borrow(w, '#pvShow');
+    borrow(row(p, 'm-check'), labelOf('#pvSync'));
+    sec(p, 'ページの回転・注釈の消去');
+    const r = grid(p);
+    for (const i of [0, 1]) {
+      act(r, `.pv-col[data-side="${i}"] .pvRot`, `${side(i)}を90°回転`);
+      act(r, `.pv-col[data-side="${i}"] .pvClearAnn`, `${side(i)}の注釈を消去`);
+    }
+    sec(p, '保存・印刷');
+    const o = grid(p);
+    act(o, '#annExport', '注釈を保存'); act(o, '#annImport', '注釈を読込');
+    act(o, '#pvPrint', '印刷 / PDF'); act(o, '#pvReport', 'レポートを保存');
+  }
+  function modes(p) {
+    const g = grid(p);
+    $$('#ovModes button').forEach(b => act(g, b, b.textContent.trim()));
+  }
+  function menuOverlay(p) {
+    sec(p, '表示方法');
+    modes(p);
+    sec(p, 'ページ');
+    const v = grid(p);
+    act(v, '#ovViewSw button[data-v="single"]', '1ページずつ'); act(v, '#ovViewSw button[data-v="scroll"]', '全ページを縦に');
+    for (const [k, nm] of [['L', '左'], ['R', '右']]) {
+      const r = row(p, 'm-field'); r.appendChild(el('span', '', `${nm}のページ`));
+      borrow(r, `#ov${k}Prev`); borrow(r, `#ov${k}Page`); borrow(r, `#ov${k}Next`);
+    }
+    borrow(row(p, 'm-check'), labelOf('#ovLink'));
+    sec(p, '表示');
+    const d = grid(p);
+    btn(d, '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M13 5h8"/><path d="M13 12h8"/><path d="M13 19h8"/><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/></svg>', '結果・変更箇所の一覧', () => results());
+    act(d, '#ovMapBtn', 'ページ一覧');
+    const z = row(p, 'm-field'); z.appendChild(el('span', '', '倍率')); borrow(z, '#ovZOut'); borrow(z, '#ovZoom'); borrow(z, '#ovZIn');
+    sec(p, '表示の設定');
+    borrow(p, '#ovSetPanel .dk-body').classList.add('m-panel-body');
+    sec(p, '保存');
+    act(grid(p), '#ovReport', 'レポートを保存');
+  }
+  function results() {
+    open('結果', p => { borrow(p, '#ovResPanel .dk-body').classList.add('m-panel-body'); }, 'results');
+  }
+  function menu() {
+    const t = App.mode === 'folder' ? 'folder' : App.tab;
+    open('メニュー', p => {
+      if (t === 'text') menuText(p);
+      else if (t === 'page') menuPage(p);
+      else if (t === 'overlay') menuOverlay(p);
+      sec(p, 'そのほか');
+      const g = grid(p);
+      btn(g, '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15 2h-4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8"/><path d="M16.706 2.706A2.4 2.4 0 0 0 15 2v5a1 1 0 0 0 1 1h5a2.4 2.4 0 0 0-.706-1.706z"/><path d="M5 7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 1.732-1"/></svg>', 'ファイル', () => fileSheet());
+      if (!TOUCH) act(g, App.mode === 'folder' ? '#modeSw button[data-mode="file"]' : '#modeSw button[data-mode="folder"]', App.mode === 'folder' ? 'ファイル比較' : 'フォルダ比較');
+      act(g, '#btnSettings', '設定'); act(g, '#btnHelp', 'ヘルプ');
+      if (document.fullscreenEnabled) act(g, '#btnFull', '全画面');
+    }, 'menu');
+  }
+
+  /* ---- 下のタブとメニュー ---- */
+  $$('#mNav button').forEach(b => b.onclick = () => {
+    if (b.dataset.tab === 'menu') return isOpen() && kind === 'menu' ? close() : menu();
+    close(true);
+    if (App.mode === 'folder') App.setMode('file');
+    App.setTab(b.dataset.tab);
+  });
+
+  /* ---- 右下の、よく使う操作 ---- */
+  // 押すと PC 用のボタンを押す小さなボタン
+  function fb(src, icon, label, cls = '') {
+    src = pick(src);
+    const b = el('button', 'm-fb ' + cls); b.type = 'button'; b.innerHTML = icon;
+    if (label) b.appendChild(el('span', '', label));
+    b.setAttribute('aria-label', label || (src && src.title) || '');
+    if (src) { b.disabled = src.disabled; b.onclick = () => { src.click(); requestAnimationFrame(refresh); }; }
+    fab.appendChild(b); return b;
+  }
+  const pageSide = () => (S[0] ? 0 : 1);
+  function pageLabel() {
+    const c = $(`.pv-col[data-side="${pageSide()}"]`);
+    return `${$('.pvPage', c).value} ${$('.pvTotal', c).textContent.trim()}`;
+  }
+  function ovLabel() {
+    const l = $('#ovLPage'), r = $('#ovRPage');
+    const n = x => (x && x.selectedOptions[0] ? x.selectedOptions[0].textContent.replace(/[^\d—-]/g, '') || '—' : '—');
+    return `左${n(l)}・右${n(r)}`;
+  }
+  function buildFab() {
+    fab.replaceChildren();
+    const t = App.mode === 'folder' ? 'folder' : App.tab;
+    if (t === 'text') {
+      if (!S[0] || !S[1]) return;
+      fb('#tPrev', '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m18 15-6-6-6 6"/></svg>', '前');
+      fb('#tNext', '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>', '次');
+    } else if (t === 'page') {
+      if (!S[0] && !S[1]) return;
+      const tool = $('#toolGrp button.on');
+      if (tool && tool.dataset.tool !== 'select') {
+        // 書き込みの道具を選んでいる間は、指でなぞると描くので、何を選んでいるかを出し、すぐ「選択」に戻せるようにする
+        const b = fb($('#toolGrp button[data-tool="select"]'), '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>', tool.textContent.trim(), 'm-tool');
+        b.setAttribute('aria-label', `${tool.textContent.trim()}をやめて選択に戻す`);
+      }
+      const c = $(`.pv-col[data-side="${pageSide()}"]`);
+      fb($('.pvPrev', c), '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m15 18-6-6 6-6"/></svg>', '').setAttribute('aria-label', '前のページ');
+      fab.appendChild(el('span', 'm-fl m-pg', pageLabel()));
+      fb($('.pvNext', c), '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m9 18 6-6-6-6"/></svg>', '').setAttribute('aria-label', '次のページ');
+    } else if (t === 'overlay') {
+      if (!S[0] || !S[1] || !OV.usable()) return;
+      const m = $('#ovModes button.on'), mode = m ? m.dataset.mode : 'diff';
+      const mb = el('button', 'm-fb m-mode'); mb.type = 'button';
+      // 表示方法の名前は短くして出す（右下の操作が画面の幅に収まるように）
+      const SHORT = { diff: '差分', overlay: '透かし', swipe: 'スワイプ', blink: '点滅', side: '並べて' };
+      if (m) { const ic = $('svg.ic', m); if (ic) mb.appendChild(ic.cloneNode(true)); mb.appendChild(el('span', '', SHORT[mode] || m.textContent.trim())); }
+      mb.setAttribute('aria-label', `表示方法：${m ? m.textContent.trim() : ''}（押して選ぶ）`);
+      mb.onclick = () => open('表示方法', modes, 'modes');
+      fab.appendChild(mb);
+      if (mode === 'diff' || mode === 'side') {
+        fb('#ovRegPrev', '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m15 18-6-6 6-6"/></svg>', '').setAttribute('aria-label', '前の変更');
+        fab.appendChild(el('span', 'm-fl', '変更'));
+        fb('#ovRegNext', '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m9 18 6-6-6-6"/></svg>', '').setAttribute('aria-label', '次の変更');
+      } else {
+        fb('#ovLPrev', '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m15 18-6-6 6-6"/></svg>', '').setAttribute('aria-label', '前のページ');
+        fab.appendChild(el('span', 'm-fl m-pg', ovLabel()));
+        fb('#ovLNext', '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m9 18 6-6-6-6"/></svg>', '').setAttribute('aria-label', '次のページ');
+      }
+      const rb = el('button', 'm-fb'); rb.type = 'button'; rb.innerHTML = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M13 5h8"/><path d="M13 12h8"/><path d="M13 19h8"/><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/></svg>'; rb.appendChild(el('span', '', '結果'));
+      rb.onclick = results; fab.appendChild(rb);
+    }
+  }
+  // ページ番号だけは、スクロールで変わるたびに書き換える（ボタンは作り直さない）
+  let pgRaf = 0;
+  function updateLabels() {
+    pgRaf = 0;
+    const pg = $('.m-pg', fab); if (!pg) return;
+    pg.textContent = App.tab === 'page' ? pageLabel() : ovLabel();
+  }
+  document.addEventListener('scroll', () => { if (on() && !pgRaf) pgRaf = requestAnimationFrame(updateLabels); }, true);
+  document.addEventListener('change', e => { if (on() && e.target.matches && e.target.matches('#ovLPage,#ovRPage,.pvPage')) updateLabels(); }, true);
+
+  /* ---- 全体の更新 ---- */
+  let rq = 0;
+  function refresh() {
+    rq = 0;
+    root.classList.toggle('m-both', !!(S[0] && S[1]));
+    if (!on()) return;
+    $$('#mTop .m-file').forEach(b => {
+      const i = +b.dataset.side, s = S[i];
+      $('.nm', b).textContent = s ? s.name : 'タップして選ぶ';
+      b.classList.toggle('empty', !s);
+      b.setAttribute('aria-label', `${side(i)}のファイル：${s ? s.name : '未選択'}`);
+    });
+    const t = App.mode === 'folder' ? 'folder' : App.tab;
+    $$('#mNav button[data-tab]').forEach(b => {
+      if (b.dataset.tab === 'menu') return;
+      const src = $(`#tabs button[data-tab="${b.dataset.tab}"]`);
+      const cur = b.dataset.tab === t;
+      b.classList.toggle('on', cur); b.setAttribute('aria-current', cur ? 'page' : 'false');
+      b.disabled = !!(src && src.disabled);
+    });
+    if (!isOpen()) buildFab();
+  }
+  const later = () => { if (!rq) rq = requestAnimationFrame(refresh); };
+  // タブ・表示方法・道具・ファイルが変わったら作り直す（PC 用の画面の変化を見て追う）
+  const mo = new MutationObserver(later);
+  $$('.tab').forEach(s => mo.observe(s, { attributes: true, attributeFilter: ['class'] }));
+  mo.observe($('#ovModes'), { attributes: true, subtree: true, attributeFilter: ['class'] });
+  mo.observe($('#toolGrp'), { attributes: true, subtree: true, attributeFilter: ['class'] });
+  mo.observe($('#slots'), { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class'] });
+  mo.observe($('#tabs'), { attributes: true, subtree: true, attributeFilter: ['disabled', 'class'] });
+  mo.observe(document.body, { attributes: true, attributeFilter: ['data-mode'] });
+  for (const id of ['#tPrev', '#tNext', '#ovRegPrev', '#ovRegNext']) mo.observe($(id), { attributes: true, attributeFilter: ['disabled'] });
+
+  function apply() {
+    root.classList.toggle('m', on());
+    if (!on()) close(true);
+    refresh();
+  }
+  mq.addEventListener('change', apply);
+  apply();
+  return { open, close, menu, fileSheet, results, refresh, isOpen, on };
 })();
 
 </script>

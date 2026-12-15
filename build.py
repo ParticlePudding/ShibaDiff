@@ -57,7 +57,7 @@ cmaps_json = json.dumps(cmaps, separators=(",", ":"))
 css = read(os.path.join(SRC, "style.css"))
 body = read(os.path.join(SRC, "body.html"))
 js_files = ["util.js", "settings.js", "encoding.js", "diff.js", "office.js", "pdf.js", "pages.js", "pagematch.js", "report.js", "notes.js", "pagemap.js", "dock.js",
-            "textview.js", "pageview.js", "overlay.js", "folder.js", "main.js"]
+            "textview.js", "pageview.js", "overlay.js", "folder.js", "main.js", "mobile.js"]
 import datetime
 ver = json.load(open(os.path.join(HERE, "package.json")))["version"]
 pdfjs_ver = json.load(open(os.path.join(PDFJS, "package.json")))["version"]

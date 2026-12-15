@@ -23,6 +23,13 @@
   </div>
 </header>
 
+<!-- スマートフォン用の画面（mobile.js。スマートフォンでは、PC 用のヘッダ・ツールバーの代わりに出す） -->
+<div id="mTop" class="m-only">
+  <img class="logo" src="__ICON64__" alt="" width="22" height="22">
+  <button type="button" class="m-file" data-side="0" aria-label="左のファイル"><span class="badge">左</span><span class="nm">未選択</span></button>
+  <button type="button" class="m-file" data-side="1" aria-label="右のファイル"><span class="badge">右</span><span class="nm">未選択</span></button>
+</div>
+
 <section id="slots">
   <div class="slot" data-side="0" role="button" tabindex="0" aria-label="左のファイルを選択（Enter）">
     <div class="slot-main"><span class="badge">左</span><span class="fname">ファイルをドロップ、またはクリックして選択</span></div>
@@ -273,6 +280,14 @@
     <div class="statusbar" id="fdStatus" role="status">左右にフォルダを指定して「比較」を押してください</div>
   </section>
 </main>
+<div id="mFab" class="m-only" role="toolbar" aria-label="よく使う操作"></div>
+<nav id="mNav" class="m-only" aria-label="表示の切り替え">
+  <button type="button" data-tab="text"><i data-i="file-diff"></i><span>テキスト</span></button>
+  <button type="button" data-tab="page"><i data-i="book-open"></i><span>ページ</span></button>
+  <button type="button" data-tab="overlay"><i data-i="layers"></i><span>重ね合わせ</span></button>
+  <button type="button" data-tab="menu" aria-haspopup="dialog"><i data-i="menu"></i><span>メニュー</span></button>
+</nav>
+<div id="mSheet" hidden><div class="m-back"></div><div class="m-panel" role="dialog" aria-modal="true" aria-labelledby="mSheetT"><div class="m-head"><span id="mSheetT"></span><button type="button" class="m-close" aria-label="閉じる"><i data-i="x"></i></button></div><div class="m-body"></div></div></div>
 
 <div id="modal"><div class="dlg"><h3></h3><div class="body"></div><div class="foot"></div></div></div>
 <div id="busyLive" class="sr-only" role="status" aria-live="polite"></div>

@@ -78,10 +78,46 @@ async def main():
         ck('行の後ろが画面の外に切れない', over == 0, over)
         ck('ページが横にはみ出さない', await t.js("document.documentElement.scrollWidth <= innerWidth"))
         await t.shot('mobile_text')
-        ck('左右とも読み込んだら、ファイル欄は1行', await t.js("document.querySelector('#slots').offsetHeight") < 45, await t.js("document.querySelector('#slots').offsetHeight"))
+        ck('左右とも読み込んだら、大きなファイル欄は隠し、上にファイル名だけ出す', not await t.page.is_visible('#slots')
+           and await t.page.inner_text('#mTop .m-file[data-side="0"] .nm') == os.path.basename(WORD[0]))
+
+        # スマートフォン用の画面：横にスクロールするツールバーは出さず、下のタブとメニュー、右下のよく使う操作で使う
+        ck('スマホ用の画面になる', await t.js("document.documentElement.classList.contains('m')"))
+        ck('PC 用のヘッダ・ツールバーは出さない', not await t.page.is_visible('#top') and not await t.js("[...document.querySelectorAll('.toolbar')].some(b => b.offsetParent)"))
+        ck('下にタブとメニューがある', await t.page.is_visible('#mNav button[data-tab=text]') and await t.page.is_visible('#mNav button[data-tab=menu]'))
+        ck('下のタブで今のタブが分かる', await t.js("document.querySelector('#mNav button[data-tab=text]').classList.contains('on')"))
+        ck('ボタンはどれも画面の中', await t.js("[...document.querySelectorAll('#mNav button, #mFab button, #mTop button')].every(b => { const r = b.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth + 0.5; })"))
+        cur0 = await t.js("TV.st.cur")
+        await t.click('#mFab button[aria-label=次]'); await t.page.wait_for_timeout(300)
+        ck('右下の「次」で次の差分へ', await t.js("TV.st.cur") == cur0 + 1, (cur0, await t.js("TV.st.cur")))
+        await t.click('#mNav button[data-tab=menu]'); await t.page.wait_for_timeout(400)
+        ck('メニューを押すと、下から操作の一覧が出る', await t.page.is_visible('#mSheet .m-panel') and await t.page.inner_text('#mSheetT') == 'メニュー')
+        txt = await t.page.inner_text('#mSheet .m-body')
+        ck('メニューに比較条件・検索・保存が名前付きで並ぶ', all(w in txt for w in ['比較条件', '検索', 'レポートを保存', '空白を無視' if False else '大文字・小文字を区別しない']), txt[:200])
+        ck('検索欄はメニューの中で使える', await t.js("!!document.querySelector('#mSheet #searchBox')"))
+        # メニューの中のチェックは、そのまま比較に効く
+        await t.click('#mSheet label:has(#oFold)'); await t.page.wait_for_timeout(500)
+        ck('メニューの「差分のみ表示」が効く', await t.js("document.querySelector('#oFold').checked"))
+        await t.click('#mSheet label:has(#oFold)'); await t.page.wait_for_timeout(300)
+        await t.page.keyboard.press('Escape'); await t.page.wait_for_timeout(300)
+        ck('Esc でメニューを閉じる', not await t.page.is_visible('#mSheet .m-panel'))
+        ck('閉じると、借りていた欄は元の場所に戻る', await t.js("!!document.querySelector('#tab-text .toolbar #searchBox') && !!document.querySelector('#oPop > .pop-body') && !!document.querySelector('#tab-text .toolbar #oFold')"))
+        # ファイル名を押すと、ファイルの操作
+        await t.click('#mTop .m-file[data-side="1"]'); await t.page.wait_for_timeout(400)
+        ftxt = await t.page.inner_text('#mSheet .m-body')
+        ck('ファイル名を押すと、左右のファイルの操作が出る', os.path.basename(WORD[0]) in ftxt and os.path.basename(WORD[1]) in ftxt and '左右を入れ替え' in ftxt)
+        await t.click('#mSheet .m-close'); await t.page.wait_for_timeout(300)
 
         # ページ表示：2本指で拡大
         await t.tab('page'); await t.page.wait_for_timeout(1500)
+        ck('ページ表示：右下にページ送りと今のページ', await t.page.is_visible('#mFab button[aria-label=次のページ]') and '/' in await t.page.inner_text('#mFab .m-pg'))
+        # 書き込みの道具はメニューから選び、選んでいる間は右下に出して、すぐ「選択」に戻せる
+        await t.click('#mNav button[data-tab=menu]'); await t.page.wait_for_timeout(400)
+        await t.click('#mSheet .m-act:has-text("ペン")'); await t.page.wait_for_timeout(400)
+        ck('ページ表示：メニューでペンを選べる', await t.js("document.querySelector('#toolGrp button[data-tool=pen]').classList.contains('on')") and not await t.page.is_visible('#mSheet .m-panel'))
+        ck('ページ表示：ペンを選んでいる間は、右下に出す', 'ペン' in await t.page.inner_text('#mFab .m-tool'))
+        await t.click('#mFab .m-tool'); await t.page.wait_for_timeout(300)
+        ck('ページ表示：右下の道具を押すと選択に戻る', await t.js("document.querySelector('#toolGrp button[data-tool=select]').classList.contains('on')") and not await t.page.is_visible('#mFab .m-tool'))
         side = await t.js("document.querySelector('#pvShow').value")
         sc = f'.pv-col[data-side="{side}"] .pv-scroll'
         z0 = await t.js("(PV.st.sides[0] || PV.st.sides[1]).z")
@@ -101,8 +137,24 @@ async def main():
         await t.load(*PDF)
         if await t.js('App.tab') != 'overlay': await t.tab('overlay')
         await t.wait_for("OV.st.cur && OV.st.cur.regions", 60); await t.page.wait_for_timeout(500)
-        ck('重ね合わせ：表示の設定は最初はたたんでおく', not await t.page.is_visible('#ovSetPanel') and await t.page.is_visible('.dk-tab[data-dock=set]'))
-        ck('重ね合わせ：結果は開いている', await t.page.is_visible('#ovResPanel'))
+        ck('重ね合わせ：パネルは出さず、表示を画面いっぱいに使う', not await t.page.is_visible('#ovSetPanel') and not await t.page.is_visible('#ovResPanel'))
+        ck('重ね合わせ：右下に表示方法・前後の変更・結果', await t.page.is_visible('#mFab .m-mode') and await t.page.is_visible('#mFab button[aria-label=次の変更]') and '結果' in await t.page.inner_text('#mFab'))
+        await t.click('#mFab button:has-text("結果")'); await t.page.wait_for_timeout(400)
+        ck('重ね合わせ：結果のシートに変更箇所の結果', await t.js("!!document.querySelector('#mSheet #ovStats')") and await t.page.is_visible('#mSheet #ovScan'))
+        await t.click('#mSheet .m-close'); await t.page.wait_for_timeout(300)
+        ck('重ね合わせ：閉じると結果はパネルに戻る', await t.js("!!document.querySelector('#ovResPanel #ovStats')"))
+        # 表示方法は右下の札から選ぶ
+        await t.click('#mFab .m-mode'); await t.page.wait_for_timeout(400)
+        await t.click('#mSheet .m-act:has-text("透かし重ね")'); await t.page.wait_for_timeout(1200)
+        ck('重ね合わせ：右下の札から表示方法を選べる', await t.js("OV.st.mode") == 'overlay' and '透かし' in await t.page.inner_text('#mFab .m-mode'))
+        # 表示の設定はメニューの中。そこで変えた設定が効く
+        await t.click('#mNav button[data-tab=menu]'); await t.page.wait_for_timeout(400)
+        ck('重ね合わせ：メニューに表示の設定がある', await t.page.is_visible('#mSheet #ovTint') and await t.page.is_visible('#mSheet #ovOpacity'))
+        await t.click('#mSheet label:has(#ovTint)'); await t.page.wait_for_timeout(800)
+        ck('重ね合わせ：メニューの設定が効く', await t.js("document.querySelector('#ovTint').checked"))
+        await t.click('#mSheet label:has(#ovTint)'); await t.page.wait_for_timeout(300)
+        await t.click('#mSheet .m-act:has-text("差分ハイライト")'); await t.page.wait_for_timeout(1200)
+        ck('重ね合わせ：閉じると設定はパネルに戻る', await t.js("OV.st.mode === 'diff' && !!document.querySelector('#ovSetPanel #ovTint')"))
         ck('重ね合わせ：最初から全ページを縦に並べてスクロールで送る', await t.js("!!OV.st.slots && Settings.get('ovScroll') === true"))
         w0 = await t.js("document.querySelector('#ovView canvas').getBoundingClientRect().width")
         await pinch(t, '#ovView', 2.0)
@@ -111,12 +163,10 @@ async def main():
         ck('重ね合わせ：画面全体は拡大しない', await t.js("visualViewport.scale") == 1)
         await t.shot('mobile_overlay')
         await t.js("document.body.classList.remove('bars-hidden')")   # 拡大でスクロールして帯が隠れていたら出す（上へ戻したのと同じ）
-        # 表示方法は、ツールバーの先頭にアイコンで並べる（横スクロールの奥に隠れない）
-        ck('重ね合わせ：表示方法のボタンが画面の中に見える', await t.js("[...document.querySelectorAll('#ovModes button')].every(b => { const r = b.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; })"))
         # スワイプ：境界のつまみの近くを指で横に動かすと境界が動き、離れた所では動かない（縦になぞればスクロールになる）
         # 2本指で拡大した後は境界が画面の外にあるので、幅に合わせてから
         await t.js("(z => { z.value = 'fit'; z.dispatchEvent(new Event('change', { bubbles: true })); })(document.querySelector('#ovZoom'))")
-        await t.click('#ovModes button[data-mode=swipe]'); await t.page.wait_for_timeout(1500)
+        await t.js("document.querySelector('#ovModes button[data-mode=swipe]').click()"); await t.page.wait_for_timeout(1500)
         cdp = await t.ctx.new_cdp_session(t.page)
         async def drag(x0, x1, y):
             await cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x0, 'y': y, 'id': 1}]})
@@ -136,7 +186,7 @@ async def main():
           const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, near = (i, r, g, b) => Math.abs(d[i] - r) + Math.abs(d[i + 1] - g) + Math.abs(d[i + 2] - b) < 60;
           let L = 0, R = 0, dark = 0; for (let i = 0; i < d.length; i += 4) { if (near(i, lr, lg, lb)) L++; else if (near(i, rr, rg, rb)) R++; else if (d[i] < 90 && d[i + 1] < 90 && d[i + 2] < 90) dark++; }
           return [L, R, dark]; })"""
-        await t.click('#ovModes button[data-mode=overlay]'); await t.page.wait_for_timeout(1200)
+        await t.js("document.querySelector('#ovModes button[data-mode=overlay]').click()"); await t.page.wait_for_timeout(1200)
         await t.js("(x => { x.checked = true; x.dispatchEvent(new Event('change', { bubbles: true })); })(document.querySelector('#ovTint'))"); await t.page.wait_for_timeout(1200)
         L, R, dark = await t.js(COUNT + "([229, 50, 45], [26, 115, 232])")
         ck('透かし重ね（色付け）：両方にある線は濃く表示し、左の色にならない', dark > L * 3 and dark > 1000, (L, R, dark))
@@ -147,7 +197,7 @@ async def main():
         ck('透かし重ね：選んだ左の色で表示する（選んでいる途中でも描き直す）', L2 > 50, L2)
         await t.js("(x => { x.value = '#e5322d'; x.dispatchEvent(new Event('change', { bubbles: true })); })(document.querySelector('#ovColL'))")
         await t.js("(x => { x.checked = false; x.dispatchEvent(new Event('change', { bubbles: true })); })(document.querySelector('#ovTint'))")
-        await t.click('#ovModes button[data-mode=diff]'); await t.page.wait_for_timeout(500)
+        await t.js("document.querySelector('#ovModes button[data-mode=diff]').click()"); await t.page.wait_for_timeout(500)
 
         a, b = make_long()
         await t.load(a, b)
@@ -157,15 +207,16 @@ async def main():
         await t.page.mouse.move(195, 500)
         for i in range(5): await t.page.mouse.wheel(0, 120); await t.page.wait_for_timeout(120)
         await t.page.wait_for_timeout(500)
-        ck('下へ読み進めると上下の帯を隠す', await t.js("document.body.classList.contains('bars-hidden')") and not await t.page.is_visible('#top') and not await t.page.is_visible('#textStatus'))
+        ck('下へ読み進めると上下の帯を隠す', await t.js("document.body.classList.contains('bars-hidden')") and not await t.page.is_visible('#mTop') and not await t.page.is_visible('#mNav'))
+        ck('帯を隠しても、右下のよく使う操作は残す', await t.page.is_visible('#mFab button[aria-label=次]'))
         ck('帯を隠すと、文書が画面の上から始まる', await t.js("document.querySelector('#wrapView').getBoundingClientRect().top") < 5)
         for i in range(3): await t.page.mouse.wheel(0, -120); await t.page.wait_for_timeout(120)
         await t.page.wait_for_timeout(500)
-        ck('上へ戻すと帯を出す', not await t.js("document.body.classList.contains('bars-hidden')") and await t.page.is_visible('#top'))
+        ck('上へ戻すと帯を出す', not await t.js("document.body.classList.contains('bars-hidden')") and await t.page.is_visible('#mTop') and await t.page.is_visible('#mNav'))
         await t.shot('mobile_bars')
         # 並べて表示（全ページ）：先の数ページは先に描いておき、通り過ぎたページも捨てずに残す（戻ったときに待たせない）
         await t.tab('overlay'); await t.js("document.body.classList.remove('bars-hidden')")
-        await t.click('#ovModes button[data-mode=side]')
+        await t.js("document.querySelector('#ovModes button[data-mode=side]').click()")
         await t.wait_for("OV.st.slots && OV.st.slots.length >= 12 && OV.st.slots[4].v && !OV.st.slots[4].v.lite", 60)
         ck('並べて表示：今のページの先（4ページ先）まで先に描いておく', await t.js("OV.st.slots.slice(0, 5).every(s => s.v && !s.v.lite)"))
         await t.js("document.querySelector('#ovView').scrollTop = document.querySelector('#ovView').scrollHeight")
@@ -174,10 +225,27 @@ async def main():
         ck('並べて表示：変更箇所を調べた結果を示す', await t.js("OV.st.slots.filter(s => s.v && s.v.side && s.v.side.res).length") >= 10)
         t.finish()
 
+    # ---- スマートフォンの横持ち：高さが低いので、スマホ用の画面にする ----
+    async with Tool(O, 844, 390, mobile=True) as t:
+        ck = t.check
+        ck('横持ち：スマホ用の画面になる', await t.js("document.documentElement.classList.contains('m')") and await t.page.is_visible('#mNav'))
+        await t.load(*PDF)
+        await t.tab('overlay'); await t.wait_for("OV.st.cur && OV.st.cur.regions", 60)
+        ck('横持ち：右下の操作が画面の中', await t.js("(r => r.right <= innerWidth && r.bottom <= innerHeight && r.width > 0)(document.querySelector('#mFab').getBoundingClientRect())"))
+        await t.shot('mobile_landscape')
+        t.finish()
+
+    # ---- PC の狭い窓（601〜760px）は PC 用の画面のまま ----
+    async with Tool(O, 700, 800) as t:
+        ck = t.check
+        ck('PC の狭い窓：PC 用の画面のまま', not await t.js("document.documentElement.classList.contains('m')") and await t.page.is_visible('#top') and not await t.page.is_visible('#mNav'))
+        t.finish()
+
     # ---- PC（マウスの画面）は今までどおり ----
     async with Tool(O, 1366, 768) as t:
         ck = t.check
         ck('PC：指で操作する画面としては扱わない', not await t.js("document.documentElement.classList.contains('touch')"))
+        ck('PC：スマホ用の画面は出さない', not await t.js("document.documentElement.classList.contains('m')") and not await t.page.is_visible('#mNav') and not await t.page.is_visible('#mTop') and await t.page.is_visible('#top'))
         ck('PC：案内は「ドロップ」のまま', 'ドロップ' in await t.page.inner_text('.slot[data-side="0"] .fname'))
         ck('PC：フォルダ比較の切り替えを出す', await t.page.is_visible('#modeSw'))
         ck('PC：長い行は既定で折り返さない', await t.js("Settings.get('wrap') === false"))

@@ -72,15 +72,16 @@ async def main():
         ck('すべて削除すると既定の配置（結果は左で開く）に戻る', await t.js("document.querySelector('#ovResPanel').parentNode.dataset.side === 'left' && !document.querySelector('#ovResPanel').hidden && document.querySelector('.dk-rail[data-side=right]').hidden"))
         t.finish()
 
-    # ---- 狭い画面：パネルは表示領域の下 ----
+    # ---- スマートフォン：パネルは出さない（メニューと右下の「結果」から開く） ----
     async with Tool(O, 400, 800, mobile=True) as t:
         ck = t.check
         await t.load(docs['v1'], docs['v2'])
         if await t.js('App.tab') != 'overlay': await t.tab('overlay')
         await t.page.wait_for_timeout(1500)
-        view, res = await t.js(f"{BOX}('#ovView')"), await t.js(f"{BOX}('#ovResPanel')")
-        ck('狭い画面：結果のパネル（左に置いていても）は表示領域の下', res[2] >= view[3] - 1, (view, res))
-        ck('狭い画面：表示領域は画面の幅いっぱい', view[1] - view[0] >= 380, view)
+        view = await t.js(f"{BOX}('#ovView')")
+        # スマートフォンでは、パネルは出さず、メニュー（表示の設定）と右下の「結果」から開く（mobile.js）
+        ck('スマートフォン：パネルは出さず、表示領域を広く使う', not await t.page.is_visible('#ovResPanel') and not await t.page.is_visible('#ovSetPanel') and view[3] - view[2] > 500, view)
+        ck('スマートフォン：表示領域は画面の幅いっぱい', view[1] - view[0] >= 380, view)
         await t.shot('dock_mobile')
         t.finish()
 
