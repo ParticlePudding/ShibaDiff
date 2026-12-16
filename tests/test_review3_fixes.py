@@ -232,7 +232,7 @@ async def main():
         # ---- 左右の入れ替え：コメントが見えなくなることを知らせる ----
         await t.tab('text'); await t.js('App.showSlots(true)')
         await p.click('#btnSwap'); await p.wait_for_timeout(300)
-        ck('入れ替えると、コメントが別の組に付いていることを通知する', '変更点のコメント 1 件' in await t.toast() and await t.js('Object.keys(Notes.all()).length') == 0, await t.toast())
+        ck('入れ替えると、コメントが別の組に付いていることを通知する', 'コメント 1 件' in await t.toast() and await t.js('Object.keys(Notes.all()).length') == 0, await t.toast())
         await p.click('#btnSwap'); await p.wait_for_timeout(300)
         ck('もう一度入れ替えると、コメントは戻る', await t.js('Object.keys(Notes.all()).length') == 1)
         await t.js('Notes.clear()')

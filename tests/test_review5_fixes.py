@@ -120,7 +120,7 @@ async def main():
         await t.load(sj, sj)
         await t.open_slots('.slot[data-side="0"] select[data-act="enc"]')
         await p.select_option('.slot[data-side="0"] select[data-act="enc"]', 'utf-8'); await p.wait_for_timeout(500)
-        ck('文字コードを選び直して文字化けしたら、読めない文字の数を通知する', '読めない文字' in await t.toast(), await t.toast())
+        ck('文字コードを選び直して文字化けしたら、読めない文字の数を通知する', '文字化けが 29 か所' in await t.toast(), await t.toast())
         ck('通知に「正しく比較できない」と書く（保存の機能は v1.5.15 でなくした）', '正しく比較できません' in await t.toast(), await t.toast())
 
         # ---- 見えない制御文字 ----

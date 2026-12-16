@@ -533,7 +533,7 @@ const App = (() => {
         // ここでの切り替えは「この文字コードとして読み直す」こと。合わない文字コードを選ぶと文字化けして
         // 比較の結果が当てにならないので、読めない文字（U+FFFD）があれば知らせる
         const bad = enc === 'binary' ? 0 : s.lines.reduce((n, l) => n + (l.split('\uFFFD').length - 1), 0);
-        if (bad) toast(`${Enc.NAMES[enc]} で読み直しましたが、文字化けが ${fmtNum(bad)} か所あります。別の文字コードを選び直してください`, true, 9000);
+        if (bad) toast(`${Enc.NAMES[enc]} で読み直しましたが、文字化けが ${fmtNum(bad)} か所あり、正しく比較できません。別の文字コードを選び直してください`, true, 9000);
         else if (enc !== 'binary') toast(`${Enc.NAMES[enc]} として読み直しました`);
       }
     });
