@@ -600,7 +600,7 @@ button:has(>.ic),summary:has(>.ic){display:inline-flex;align-items:center;justif
 /* 重ね合わせの変更箇所に添える手がかり（枠に重なる行の文字） */
 .ov-clue{margin:1px 0 0;font-size:11px;line-height:1.35;color:#3d4350;background:#f6f8fa;border-left:2px solid #c7ced8;padding:1px 4px;word-break:break-all}
 /* 変更点の一覧の「ほか N 行を出す」 */
-.nt-pv .more{display:block;width:100%;text-align:left;margin:3px 0 0;padding:1px 4px;font-size:11.5px;color:#4a5260;background:#f3f5f8;border:1px solid #d7dde6;border-radius:3px;cursor:pointer;font-family:var(--ui)}
+.nt-pv .more{display:block;width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere;margin:3px 0 0;padding:1px 4px;font-size:11.5px;color:#4a5260;background:#f3f5f8;border:1px solid #d7dde6;border-radius:3px;cursor:pointer;font-family:var(--ui)}
 .nt-pv .more:hover{background:#e9edf3}
 .nt-pv .more .muted{font-size:11px}
 .nt-ln{display:inline-block;min-width:3.4em;margin-right:4px;color:#8a929e;font-size:10.5px;text-align:right}
@@ -827,7 +827,8 @@ button:disabled,select:disabled,input:disabled{cursor:not-allowed}
 .hp-more:last-child{border-bottom:1px solid var(--line)}
 .hp-more>summary{cursor:pointer;padding:8px 2px;font-weight:600;color:#334}
 .hp-more>div{padding:0 2px 10px;font-size:.95em}
-@media (max-width:600px){.hp-faq td:first-child,.hp-views td:first-child{white-space:normal;min-width:5.5em}}
+@media (max-width:600px){.hp-faq td:first-child{white-space:normal;min-width:6.5em}.hp-views td:first-child{white-space:nowrap}}
+.hp-more .ic{width:1.1em;height:1.1em;vertical-align:-.2em}
 .hp-more ul{margin:4px 0;padding-left:1.3em}
 .hp-more li{margin:0 0 4px}
 .hp-views td:first-child,.hp-faq td:first-child{font-weight:600;color:#334}
@@ -846,3 +847,10 @@ button:disabled,select:disabled,input:disabled{cursor:not-allowed}
 .toolbar label.off,.m-check label.off{opacity:.45}
 .m-fl.m-cnt{min-width:4.2em;text-align:center;font-variant-numeric:tabular-nums}
 .m-mode .ic:last-child{width:14px;height:14px;margin-left:-2px;opacity:.7}
+/* 右下の前・次：押せるときは薄い輪を付け、押せないとき（最初・最後）は輪を消して暗くし、違いを見分けやすくする */
+.m-fb:not(.m-mode):not(.m-tool):not(:disabled){box-shadow:inset 0 0 0 1px rgba(255,255,255,.28)}
+.m-fb:disabled{opacity:.28;box-shadow:none}
+/* 比較条件の中の長い説明は折り返す（ポップアップ全体は折り返さない設定のため、はみ出していた） */
+#oHfNote{white-space:normal}
+.nt-close{padding:4px 6px;margin-left:2px}
+.nt-close .ic{margin:0}

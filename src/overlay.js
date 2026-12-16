@@ -768,7 +768,7 @@ const OV = (() => {
       const end = () => { drag = false; dragId = -1; };
       out.addEventListener('pointerup', end); out.addEventListener('pointercancel', end);
       out.classList.add('swipe');
-      v.stats = TOUCH ? '境界の線（つまみ）を左右に動かして、左と右を見比べます' : '画像上をドラッグして境界を動かせます<br><span class="muted">手のひらツールのときは、境界の線（つまみ）をドラッグします</span>';
+      v.stats = TOUCH ? '境界の線（つまみ）を左右に動かして、左と右を見比べます' : '画像上をドラッグして境界を動かせます<br><span class="muted">「移動」がオンのときは、境界の線（つまみ）をドラッグします</span>';
     } else if (st.mode === 'blink') {
       v.frame = on => {
         c.fillStyle = '#fff'; c.fillRect(0, 0, W2, H2);

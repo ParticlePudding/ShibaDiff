@@ -304,7 +304,12 @@ const TV = (() => {
   function shifted() {
     if (st.shifted !== undefined) return st.shifted;
     let n = 0; const [KA, KB] = st.keyed || [];
-    if (KA && KB && S[0] && S[1] && S[0].cmpKeys && S[1].cmpKeys) { const A = L(0), B = L(1); for (const r of st.rows) if (r.t === 'e' && A[r.a] !== B[r.b]) n++; }
+    // 比較しない列・比較条件（空白・大小文字など）で同じになった行は、番号ずれではないので数えない
+    // （利用者の確かめで、比較しない列だけが違う行が「数式の番号ずれ」と出ていた 2026-12-16）
+    if (KA && KB && S[0] && S[1] && S[0].cmpKeys && S[1].cmpKeys) {
+      const A = dropCols(L(0), 0), B = dropCols(L(1), 1), norm = normalizer(opts());
+      for (const r of st.rows) if (r.t === 'e' && A[r.a] !== B[r.b] && norm(A[r.a]) !== norm(B[r.b])) n++;
+    }
     return (st.shifted = n);
   }
   /* 文字列を HTML に（設定により空白・タブを記号で表示） */
@@ -361,7 +366,13 @@ const TV = (() => {
     for (const q of pts) add(q, `<span class="ipt" title="${side ? 'ここにあった文字が削除されました' : 'ここに文字が追加されました'}"></span>`);
     // 札は本文と混ざらないように、頭に「Δ」を付ける（図面の公差「±0.02 −0.03」や、数式の一部に見えないように）。
     // 読み上げには、記号ではなく意味を伝える（R17 が「計10プラス1スラッシュプラス11.1パーセント名」と読まれると報告）
-    if (side === 1 && Settings.get('numDelta') && S[0].kind !== 'binary' && S[1].kind !== 'binary') for (const d of Diff.numberDeltas(cd)) add(d.at, `<span class="dnum" role="img" aria-label="変更前との差 ${esc(d.text.replace('−', 'マイナス').replace('+', 'プラス').replace(' / ', '、'))}">Δ${esc(d.text)}</span>`);
+    // タブ区切りの表（Excel・TSV）では、札を数字の横に入れると後ろの列がタブ位置ごとずれて、見出しと列がそろわなくなる
+    // （外部の確かめ 2026-12-16）。そのため行の終わりにまとめ、どの列の差かを列の記号（E列）で示す
+    const tsv = side === 1 && (tableSide(1) || {}).sep === '\t';
+    if (side === 1 && Settings.get('numDelta') && S[0].kind !== 'binary' && S[1].kind !== 'binary') for (const d of Diff.numberDeltas(cd)) {
+      const col = tsv ? colLetter(arr.slice(0, d.at).join('').split('\t').length - 1) : '';
+      add(tsv ? n : d.at, `<span class="dnum" role="img" aria-label="${col ? col + '列の' : ''}変更前との差 ${esc(d.text.replace('−', 'マイナス').replace('+', 'プラス').replace(' / ', '、'))}">${col ? col + '列 ' : ''}Δ${esc(d.text)}</span>`);
+    }
     let out = '', buf = '', m = 0;
     // 左右が見た目で同じになる行（空白・見えない文字・見分けのつかない文字だけの違い）でだけ、文字コードを添える
     const lk = looksSame(L(0)[r.a] || '', L(1)[r.b] || '');
@@ -1019,7 +1030,9 @@ const TV = (() => {
   }
   function notesHead() {
     return `<div class="nt-top"><span class="nt-counts">${noteCounts()}</span>` +
-      `<span class="grow"></span><button type="button" id="ntCsv" title="変更点の一覧（確認・コメント付き）をCSVに出力"><i data-i="sheet"></i>CSV</button></div>` +
+      `<span class="grow"></span><button type="button" id="ntCsv" title="変更点の一覧（確認・コメント付き）をCSVに出力"><i data-i="sheet"></i>CSV</button>` +
+      // 一覧そのものにも閉じるボタンを置く（ツールバーの「変更点」に戻らなくても閉じられるように。外部の確かめ 2026-12-16）
+      `<button type="button" id="ntClose" class="nt-close" title="変更点の一覧を閉じる" aria-label="変更点の一覧を閉じる"><i data-i="x"></i></button></div>` +
       `<div class="nt-hint muted">差分を選ぶと、ここで「確認済・要確認」とひとことを付けられます。レポートにも載ります。</div>`;
   }
   const EOL_ID = 't:eol:0';
@@ -1033,6 +1046,7 @@ const TV = (() => {
     const n = st.blocks.length, eol = eolItem();
     ntPanel.innerHTML = notesHead() + `<div class="nt-list">${n ? Array.from({ length: n }, (_, i) => noteItemHtml(i)).join('') : (eol ? '' : '<div class="nt-empty muted">差分はありません</div>')}${eol}</div>`;
     $('#ntCsv', ntPanel).onclick = exportNotesCsv;
+    $('#ntClose', ntPanel).onclick = () => { setNotes(false); const b = $('#tNotes'); if (b.offsetParent) b.focus(); };
     const ei = $('.nt-eol', ntPanel);
     if (ei) ei.appendChild(Notes.editor(EOL_ID, `末尾の改行（${noNLSide() ? '右' : '左'}は改行なし）`)); // 1つだけなので、入力欄は常に出しておく
     st.noteCur = -2; notesCur();

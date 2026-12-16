@@ -251,7 +251,8 @@ const Mobile = (() => {
   }
   function ovLabel() {
     const l = $('#ovLPage'), r = $('#ovRPage');
-    const n = x => (x && x.selectedOptions[0] ? x.selectedOptions[0].textContent.replace(/[^\d—-]/g, '') || '—' : '—');
+    // 項目の文字は「2 / 19」の形なので、今のページの番号（最初の数）だけを取る（「—」は組になるページがない）
+    const n = x => { const o = x && x.selectedOptions[0], m = o && o.textContent.match(/\d+/); return m ? m[0] : '—'; };
     return `左${n(l)}・右${n(r)}`;
   }
   // 今いる変更の番号と数（例 3 / 12）。まだ選んでいなければ — / 12

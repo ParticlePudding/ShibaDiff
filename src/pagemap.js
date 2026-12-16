@@ -33,7 +33,7 @@ const PageMap = (() => {
     function syncAll() {
       const n = pending();
       allBtn.hidden = !n;
-      allBtn.title = `まだ調べていないページが ${n} 件あります（「?」の付いたます）`;
+      allBtn.title = `まだ調べていないページが ${n} 件あります（「?」の付いたページです）`;
       allBtn.setAttribute('aria-label', allBtn.title);
     }
 

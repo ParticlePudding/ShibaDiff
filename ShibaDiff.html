@@ -610,7 +610,7 @@ button:has(>.ic),summary:has(>.ic){display:inline-flex;align-items:center;justif
 /* 重ね合わせの変更箇所に添える手がかり（枠に重なる行の文字） */
 .ov-clue{margin:1px 0 0;font-size:11px;line-height:1.35;color:#3d4350;background:#f6f8fa;border-left:2px solid #c7ced8;padding:1px 4px;word-break:break-all}
 /* 変更点の一覧の「ほか N 行を出す」 */
-.nt-pv .more{display:block;width:100%;text-align:left;margin:3px 0 0;padding:1px 4px;font-size:11.5px;color:#4a5260;background:#f3f5f8;border:1px solid #d7dde6;border-radius:3px;cursor:pointer;font-family:var(--ui)}
+.nt-pv .more{display:block;width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere;margin:3px 0 0;padding:1px 4px;font-size:11.5px;color:#4a5260;background:#f3f5f8;border:1px solid #d7dde6;border-radius:3px;cursor:pointer;font-family:var(--ui)}
 .nt-pv .more:hover{background:#e9edf3}
 .nt-pv .more .muted{font-size:11px}
 .nt-ln{display:inline-block;min-width:3.4em;margin-right:4px;color:#8a929e;font-size:10.5px;text-align:right}
@@ -837,7 +837,8 @@ button:disabled,select:disabled,input:disabled{cursor:not-allowed}
 .hp-more:last-child{border-bottom:1px solid var(--line)}
 .hp-more>summary{cursor:pointer;padding:8px 2px;font-weight:600;color:#334}
 .hp-more>div{padding:0 2px 10px;font-size:.95em}
-@media (max-width:600px){.hp-faq td:first-child,.hp-views td:first-child{white-space:normal;min-width:5.5em}}
+@media (max-width:600px){.hp-faq td:first-child{white-space:normal;min-width:6.5em}.hp-views td:first-child{white-space:nowrap}}
+.hp-more .ic{width:1.1em;height:1.1em;vertical-align:-.2em}
 .hp-more ul{margin:4px 0;padding-left:1.3em}
 .hp-more li{margin:0 0 4px}
 .hp-views td:first-child,.hp-faq td:first-child{font-weight:600;color:#334}
@@ -856,6 +857,13 @@ button:disabled,select:disabled,input:disabled{cursor:not-allowed}
 .toolbar label.off,.m-check label.off{opacity:.45}
 .m-fl.m-cnt{min-width:4.2em;text-align:center;font-variant-numeric:tabular-nums}
 .m-mode .ic:last-child{width:14px;height:14px;margin-left:-2px;opacity:.7}
+/* 右下の前・次：押せるときは薄い輪を付け、押せないとき（最初・最後）は輪を消して暗くし、違いを見分けやすくする */
+.m-fb:not(.m-mode):not(.m-tool):not(:disabled){box-shadow:inset 0 0 0 1px rgba(255,255,255,.28)}
+.m-fb:disabled{opacity:.28;box-shadow:none}
+/* 比較条件の中の長い説明は折り返す（ポップアップ全体は折り返さない設定のため、はみ出していた） */
+#oHfNote{white-space:normal}
+.nt-close{padding:4px 6px;margin-left:2px}
+.nt-close .ic{margin:0}
 
 </style>
 </head>
@@ -3985,7 +3993,7 @@ const PageMap = (() => {
     function syncAll() {
       const n = pending();
       allBtn.hidden = !n;
-      allBtn.title = `まだ調べていないページが ${n} 件あります（「?」の付いたます）`;
+      allBtn.title = `まだ調べていないページが ${n} 件あります（「?」の付いたページです）`;
       allBtn.setAttribute('aria-label', allBtn.title);
     }
 
@@ -4546,7 +4554,12 @@ const TV = (() => {
   function shifted() {
     if (st.shifted !== undefined) return st.shifted;
     let n = 0; const [KA, KB] = st.keyed || [];
-    if (KA && KB && S[0] && S[1] && S[0].cmpKeys && S[1].cmpKeys) { const A = L(0), B = L(1); for (const r of st.rows) if (r.t === 'e' && A[r.a] !== B[r.b]) n++; }
+    // 比較しない列・比較条件（空白・大小文字など）で同じになった行は、番号ずれではないので数えない
+    // （利用者の確かめで、比較しない列だけが違う行が「数式の番号ずれ」と出ていた 2026-12-16）
+    if (KA && KB && S[0] && S[1] && S[0].cmpKeys && S[1].cmpKeys) {
+      const A = dropCols(L(0), 0), B = dropCols(L(1), 1), norm = normalizer(opts());
+      for (const r of st.rows) if (r.t === 'e' && A[r.a] !== B[r.b] && norm(A[r.a]) !== norm(B[r.b])) n++;
+    }
     return (st.shifted = n);
   }
   /* 文字列を HTML に（設定により空白・タブを記号で表示） */
@@ -4603,7 +4616,13 @@ const TV = (() => {
     for (const q of pts) add(q, `<span class="ipt" title="${side ? 'ここにあった文字が削除されました' : 'ここに文字が追加されました'}"></span>`);
     // 札は本文と混ざらないように、頭に「Δ」を付ける（図面の公差「±0.02 −0.03」や、数式の一部に見えないように）。
     // 読み上げには、記号ではなく意味を伝える（R17 が「計10プラス1スラッシュプラス11.1パーセント名」と読まれると報告）
-    if (side === 1 && Settings.get('numDelta') && S[0].kind !== 'binary' && S[1].kind !== 'binary') for (const d of Diff.numberDeltas(cd)) add(d.at, `<span class="dnum" role="img" aria-label="変更前との差 ${esc(d.text.replace('−', 'マイナス').replace('+', 'プラス').replace(' / ', '、'))}">Δ${esc(d.text)}</span>`);
+    // タブ区切りの表（Excel・TSV）では、札を数字の横に入れると後ろの列がタブ位置ごとずれて、見出しと列がそろわなくなる
+    // （外部の確かめ 2026-12-16）。そのため行の終わりにまとめ、どの列の差かを列の記号（E列）で示す
+    const tsv = side === 1 && (tableSide(1) || {}).sep === '\t';
+    if (side === 1 && Settings.get('numDelta') && S[0].kind !== 'binary' && S[1].kind !== 'binary') for (const d of Diff.numberDeltas(cd)) {
+      const col = tsv ? colLetter(arr.slice(0, d.at).join('').split('\t').length - 1) : '';
+      add(tsv ? n : d.at, `<span class="dnum" role="img" aria-label="${col ? col + '列の' : ''}変更前との差 ${esc(d.text.replace('−', 'マイナス').replace('+', 'プラス').replace(' / ', '、'))}">${col ? col + '列 ' : ''}Δ${esc(d.text)}</span>`);
+    }
     let out = '', buf = '', m = 0;
     // 左右が見た目で同じになる行（空白・見えない文字・見分けのつかない文字だけの違い）でだけ、文字コードを添える
     const lk = looksSame(L(0)[r.a] || '', L(1)[r.b] || '');
@@ -5261,7 +5280,9 @@ const TV = (() => {
   }
   function notesHead() {
     return `<div class="nt-top"><span class="nt-counts">${noteCounts()}</span>` +
-      `<span class="grow"></span><button type="button" id="ntCsv" title="変更点の一覧（確認・コメント付き）をCSVに出力"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><line x1="3" x2="21" y1="9" y2="9"/><line x1="3" x2="21" y1="15" y2="15"/><line x1="9" x2="9" y1="9" y2="21"/><line x1="15" x2="15" y1="9" y2="21"/></svg>CSV</button></div>` +
+      `<span class="grow"></span><button type="button" id="ntCsv" title="変更点の一覧（確認・コメント付き）をCSVに出力"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><line x1="3" x2="21" y1="9" y2="9"/><line x1="3" x2="21" y1="15" y2="15"/><line x1="9" x2="9" y1="9" y2="21"/><line x1="15" x2="15" y1="9" y2="21"/></svg>CSV</button>` +
+      // 一覧そのものにも閉じるボタンを置く（ツールバーの「変更点」に戻らなくても閉じられるように。外部の確かめ 2026-12-16）
+      `<button type="button" id="ntClose" class="nt-close" title="変更点の一覧を閉じる" aria-label="変更点の一覧を閉じる"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>` +
       `<div class="nt-hint muted">差分を選ぶと、ここで「確認済・要確認」とひとことを付けられます。レポートにも載ります。</div>`;
   }
   const EOL_ID = 't:eol:0';
@@ -5275,6 +5296,7 @@ const TV = (() => {
     const n = st.blocks.length, eol = eolItem();
     ntPanel.innerHTML = notesHead() + `<div class="nt-list">${n ? Array.from({ length: n }, (_, i) => noteItemHtml(i)).join('') : (eol ? '' : '<div class="nt-empty muted">差分はありません</div>')}${eol}</div>`;
     $('#ntCsv', ntPanel).onclick = exportNotesCsv;
+    $('#ntClose', ntPanel).onclick = () => { setNotes(false); const b = $('#tNotes'); if (b.offsetParent) b.focus(); };
     const ei = $('.nt-eol', ntPanel);
     if (ei) ei.appendChild(Notes.editor(EOL_ID, `末尾の改行（${noNLSide() ? '右' : '左'}は改行なし）`)); // 1つだけなので、入力欄は常に出しておく
     st.noteCur = -2; notesCur();
@@ -7451,7 +7473,7 @@ const OV = (() => {
       const end = () => { drag = false; dragId = -1; };
       out.addEventListener('pointerup', end); out.addEventListener('pointercancel', end);
       out.classList.add('swipe');
-      v.stats = TOUCH ? '境界の線（つまみ）を左右に動かして、左と右を見比べます' : '画像上をドラッグして境界を動かせます<br><span class="muted">手のひらツールのときは、境界の線（つまみ）をドラッグします</span>';
+      v.stats = TOUCH ? '境界の線（つまみ）を左右に動かして、左と右を見比べます' : '画像上をドラッグして境界を動かせます<br><span class="muted">「移動」がオンのときは、境界の線（つまみ）をドラッグします</span>';
     } else if (st.mode === 'blink') {
       v.frame = on => {
         c.fillStyle = '#fff'; c.fillRect(0, 0, W2, H2);
@@ -9444,7 +9466,7 @@ const App = (() => {
 <li><b>比べたいファイルを2つ入れる</b><br><span class="muted">${m
   ? '上の「左」「右」をタップして選びます（<b>左に古い方・右に新しい方</b>。2つまとめて選ぶと左右に入ります）'
   : '画面にドラッグ＆ドロップします（<b>左半分＝古い方、右半分＝新しい方</b>。2つまとめても可）。上の「左」「右」をクリックして選ぶこともできます'}</span></li>
-<li><b>見方を選ぶ</b><br><span class="muted">${at('上', '下')}のタブから「テキスト」「ページ」「重ね合わせ」を選びます</span></li>
+<li><b>見方を選ぶ</b><br><span class="muted">${at('上のタブから「テキスト」「ページ・注釈」「重ね合わせ」', '下のタブから「テキスト」「ページ」「重ね合わせ」')}を選びます</span></li>
 <li><b>変更を順に見る</b><br><span class="muted">${at('「次」ボタン（または <kbd>Alt</kbd>+<kbd>↓</kbd>）', '右下の「次」')}で次の変更へ進みます。<b style="color:#b3261e">赤＝消えた・変更前</b>、<b style="color:#0550ae">青＝増えた・変更後</b>です</span></li>
 </ol>
 <h4>3つの見方</h4>
@@ -9517,7 +9539,7 @@ ${det('重ね合わせ比較', `<ul>
 <li><b>使えるファイル</b>：左右とも PDF か画像のときだけです。Word などは元の見た目と違う表示になるため対象外です。元のアプリで PDF にするか、画像で保存してから読み込んでください</li>
 <li><b>色の見方</b>：赤＝左にだけある（変更前）、青＝右にだけある（変更後）、紫＝形は同じで色だけ変わった（「色の違いも検出」で切り替え。紙のスキャンでは最初はオフ）。変更箇所は橙色の枠と番号で示します</li>
 <li><b>変更一覧</b>：文字のある PDF どうしなら、枠に重なる文字を「変更前 → 変更後」で添えます（画像・スキャンでは出ません）。レポートにも載ります</li>
-<li><b>見方</b>：差分ハイライト・透かし重ね・スワイプ・点滅・並べて表示。1組ずつ見るか、全ページを縦に並べてスクロールで見るかも選べます${m ? '' : '（ツールバーの「1ページ」「全ページ」）'}</li>
+<li><b>見方</b>：差分ハイライト・透かし重ね・スワイプ・点滅・並べて表示。1組ずつ見るか、全ページを縦に並べてスクロールで見るかも選べます${m ? '' : '（ツールバーの <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/></svg> が1組ずつ、<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 2h10"/><path d="M5 6h14"/><rect width="18" height="12" x="3" y="10" rx="2"/></svg> が全ページ）'}</li>
 ${m ? '' : '<li><b>パネル</b>：左に「結果」（変更一覧・凡例・全ページ一括チェック）、右に「表示の設定」（感度・位置合わせ・ページの対応）。見出しの ⇆ で反対側へ移し、« » でたためます（配置は覚えます）</li>'}
 <li><b>スキャン</b>：開いたときに自動で位置と傾きを合わせます（「自動位置合わせ」でやり直し）。細かなずれを違いにしたくないときは「ずれの許容」を上げてください</li>
 <li><b>検査範囲</b>：ページの端（ページ番号など）を比べないようにできます（テキスト比較の「ヘッダー・フッター」と共通）</li>
@@ -9801,7 +9823,8 @@ const Mobile = (() => {
   }
   function ovLabel() {
     const l = $('#ovLPage'), r = $('#ovRPage');
-    const n = x => (x && x.selectedOptions[0] ? x.selectedOptions[0].textContent.replace(/[^\d—-]/g, '') || '—' : '—');
+    // 項目の文字は「2 / 19」の形なので、今のページの番号（最初の数）だけを取る（「—」は組になるページがない）
+    const n = x => { const o = x && x.selectedOptions[0], m = o && o.textContent.match(/\d+/); return m ? m[0] : '—'; };
     return `左${n(l)}・右${n(r)}`;
   }
   // 今いる変更の番号と数（例 3 / 12）。まだ選んでいなければ — / 12
