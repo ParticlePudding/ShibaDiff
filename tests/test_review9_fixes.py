@@ -5,9 +5,26 @@
 ・ページ一覧の「?」の説明の誤字
 ・スマホの重ね合わせ：右下のページ番号が「左2・右2」（「左219」のように数がつながらない）
 ・スマホのページ表示：右だけを表示しているときは、右下のページ数も右のもの"""
-import asyncio, sys, os
+import asyncio, sys, os, re
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from harness import Tool, OUT as O
+import openpyxl
+D = os.path.join(O, 'review9')
+
+
+def make():
+    # 数の書式がある（比較用の行を作る）見積の表。右は「納期」の列だけが1行違う
+    os.makedirs(D, exist_ok=True)
+    for tag, due in (('a', '12/1'), ('b', '12/15')):
+        wb = openpyxl.Workbook(); ws = wb.active; ws.title = '見積'
+        for i, h in enumerate(['品目', '数量', '単価', '金額', '納期']): ws.cell(1, i + 1, h)
+        for k, (nm, q, u) in enumerate([('作業費', 1, 100000), ('部品代', 4, 5000), ('運搬費', 1, 8000)]):
+            r = k + 2
+            ws.cell(r, 1, nm); ws.cell(r, 2, q)
+            c = ws.cell(r, 3, u); c.number_format = '#,##0'
+            c = ws.cell(r, 4, q * u); c.number_format = '#,##0'
+            ws.cell(r, 5, due if k == 1 else '12/1')
+        wb.save(os.path.join(D, f'見積_{tag}.xlsx'))
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SM = os.path.join(HERE, '..', 'samples')
@@ -19,18 +36,13 @@ async def main():
     os.makedirs(O, exist_ok=True)
     async with Tool(O, 1280, 800) as t:
         ck = t.check
-        await t.load(*XL); await t.wait_idle(800)
-        # 比較しない列：列を1つずつ外しても、「数式の番号ずれ」の行の数は増えない（外した列の違いは番号ずれではない）
-        base = await t.js("TV.st.shifted = undefined, (() => { TV.compare(true); return document.querySelector('#textStatus').textContent; })()")
-        import re
-        n0 = int((re.search(r'数式の番号ずれだけの (\d+) 行', base) or [0, 0])[1])
-        worst = []
-        for i in range(10):
-            s = await t.js(f"(() => {{ TV.st.skipCols = new Set([{i}]); TV.compare(true); return document.querySelector('#textStatus').textContent; }})()")
-            n = int((re.search(r'数式の番号ずれだけの (\d+) 行', s) or [0, 0])[1])
-            if n > n0: worst.append((i, n))
+        make()
+        await t.load(os.path.join(D, '見積_a.xlsx'), os.path.join(D, '見積_b.xlsx')); await t.wait_idle(800)
+        ck('（前提）比較用の行がある Excel で、納期の違いが1か所', await t.js("!!S[0].cmpKeys && !!S[1].cmpKeys && TV.st.blocks.length === 1"), await t.js("[!!S[0].cmpKeys, TV.st.blocks.length]"))
+        st = await t.js("(() => { TV.st.skipCols = new Set([4]); TV.compare(true); return [TV.st.blocks.length, document.querySelector('#textStatus').textContent]; })()")
+        ck('比較しない列（納期）だけが違う行を「数式の番号ずれ」と数えない', st[0] == 0 and 'ずれ' not in st[1], st)
         await t.js("(() => { TV.st.skipCols = new Set(); TV.compare(true); })()")
-        ck('比較しない列だけが違う行を「数式の番号ずれ」と数えない', not worst, (n0, worst))
+        await t.load(*XL); await t.wait_idle(800)
         # 数の差の札：タブ区切りの表では行の終わりにまとめ、列の記号を付ける
         info = await t.js("""(() => { const out = [];
           for (const e of document.querySelectorAll('#diffwrap .dnum')) { const row = e.closest('.tx') || e.parentElement; out.push([e.textContent, !e.nextSibling || !(e.nextSibling.textContent || '').replace(/\\s/g, '') || e.nextSibling.classList && e.nextSibling.classList.contains('dnum')]); }
@@ -54,7 +66,6 @@ async def main():
         await t.click('#mFab .m-mode'); await t.page.wait_for_timeout(300)
         await t.click('#mSheet .m-act:has-text("透かし")'); await t.page.wait_for_timeout(1200)
         lab = await t.page.inner_text('#mFab .m-pg')
-        import re
         ck('重ね合わせ：右下のページ番号は「左1・右1」の形', re.fullmatch(r'左(\d+|—)・右(\d+|—)', lab.strip()) is not None, lab)
         await t.tab('page'); await t.page.wait_for_timeout(1500)
         await t.js("(() => { const x = document.querySelector('#pvShow'); x.value = '1'; x.dispatchEvent(new Event('change')); })()")
@@ -64,4 +75,4 @@ async def main():
         ck('ページ表示：右だけ表示のときは右のページ数を出す', pg.strip().endswith(tot), (pg, tot))
         t.finish()
 
-asyncio.run(main())
+if __name__ == "__main__": asyncio.run(main())
