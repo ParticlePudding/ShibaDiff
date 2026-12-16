@@ -262,7 +262,7 @@ const PV = (() => {
     chgBtn.title = on ? '変更箇所を調べています…（重いときは、このボタンでオフにできます）' : CHG_TITLE;
   }
   chgBtn.onclick = () => {
-    if (!OV.usable()) { syncChgBtn(); return toast('変更箇所の枠は、左右とも PDF または画像のときだけ出せます（Word・Excel・テキストは、取り出した文字を組み直した表示になり、画素では比べられません）', false, 8000); }
+    if (!OV.usable()) { syncChgBtn(); return toast('変更箇所の枠は、左右とも PDF か画像のときだけ使えます（Word などは PDF にしてから読み込んでください）', false, 8000); }
     st.showChg = !st.showChg; store.set('pvChanges', st.showChg); syncChgBtn(); redrawChanges();
     /* 枠を出す設定にしたのに、見えているページの変更箇所をまだ調べていないと、何も起きない。
        500ページの PDF では「押せるのに何も出ず、案内もない」状態になっていた
@@ -271,7 +271,7 @@ const PV = (() => {
       const sd = st.sides[0] || st.sides[1];
       const shown = sd ? sd.slots.filter(s => s.visible) : [];
       if (shown.length && shown.every(s => !s.chg.childElementCount)) {
-        toast('いま見えているページは、まだ変更箇所を調べていません。［ページ一覧］を開いて「残りも調べる」を押すか、［重ね合わせ］で「全ページの差分を調べる」を押してください', false, 9000);
+        toast('このページはまだ調べていません。［ページ一覧］の「残りも調べる」か、［重ね合わせ］の「全ページの差分を調べる」を押してください', false, 9000);
       }
     }, 900);
   };
@@ -582,7 +582,7 @@ const PV = (() => {
       if (e.key !== 'Enter') return;
       const sd = st.sides[side], v = e.target.value.normalize('NFKC').trim(), n = /^[0-9]+$/.test(v) ? +v : NaN;
       if (sd && n >= 1 && n <= sd.slots.length) goPage(side, n - 1);
-      else if (sd) toast(`ページ番号は 1 〜 ${sd.slots.length} の数字で入れてください`);
+      else if (sd) toast(`1〜${sd.slots.length} のページ番号を入力してください`);
       e.target.blur(); if (sd) e.target.value = currentPage(side).i + 1;
     });
     $('.pvRot', col).onclick = () => {
@@ -684,6 +684,8 @@ const PV = (() => {
   $('#pvShow').onchange = e => {
     const v = e.target.value;
     cols[0].classList.toggle('hide', v === '1'); cols[1].classList.toggle('hide', v === '0');
+    // 片側だけを出しているときは、連動させる相手が見えないので「スクロール連動」は押せなくする（外部の AI の添削 2026-12-16）
+    $('#pvSync').disabled = v !== 'both'; $('#pvSync').closest('label').classList.toggle('off', v !== 'both');
     relayoutKeep(0); relayoutKeep(1);
   };
   wrap.addEventListener('wheel', e => {
@@ -766,7 +768,7 @@ const PV = (() => {
       const skipped = (nFile && !both ? `（変更点のコメント ${nFile} 件は、左右とも開いてから読み込んでください）` : '') + (dropped ? `（注釈 ${fmtNum(dropped)} 個は、形式が正しくないか、1ページあたりの上限 5,000 個を超えたため読み込んでいません）` : '') + (bad ? `（${bad} ファイル分は、中身の形がおかしいため読み込んでいません）` : '');
       if (!wasUnsaved) Unsaved.clear(); // ファイルから読み込んだだけなら「保存していない書き込み」ではない
       toast(applied || nn ? `読み込みました：注釈 ${withAnn} ファイル分${nn ? `・変更点のコメント ${nn} 件` : ''}${skipped}` : '対応するファイルが見つかりませんでした（注釈ファイルの文書と、開いている文書が違います）' + skipped, !(applied || nn));
-    } catch (err) { console.warn(err); toast('注釈ファイルを読み込めません。' + (/[ぁ-んァ-ヶ]/.test(err && err.message || '') ? err.message : 'ShibaDiff の注釈ファイル（JSON）ではないか、中身が壊れています'), true); }
+    } catch (err) { console.warn(err); toast('注釈ファイルを読み込めませんでした。' + (/[ぁ-んァ-ヶ]/.test(err && err.message || '') ? err.message : 'ShibaDiff の注釈ファイル（JSON）ではないか、中身が壊れています'), true); }
   };
 
   function svgImage(pg, arr) {

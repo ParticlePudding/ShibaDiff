@@ -145,7 +145,7 @@ async def main():
         await t.open_slots('.slot[data-side="1"] [data-act="close"]')
         await p.click('.slot[data-side="1"] [data-act="close"]'); await p.wait_for_timeout(300)
         body = await p.inner_text('#modal .body') if await p.is_visible('#modal.on') else ''
-        ck('保存していないコメントがある文書を閉じる前に、確認を出す', 'まだファイルに保存していません' in body, body)
+        ck('保存していないコメントがある文書を閉じる前に、確認を出す', 'まだファイルに保存されていません' in body, body)
         await p.click('#modal.on .foot button.primary'); await p.wait_for_timeout(300)
         await t.load_one(1, os.path.join(D, 'n_b.txt'))
         ck('閉じたら、その組のコメントは消える（開き直しても戻らない）', await t.js('Object.keys(Notes.all()).length') == 0)

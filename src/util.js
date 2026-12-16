@@ -253,7 +253,7 @@ const Unsaved = {
     if (!this.told) setTimeout(() => {
       if (this.told || !this.on || $('#toast').classList.contains('on')) return;
       this.told = true;
-      toast('注釈・コメントは、このブラウザには保存しません。残すときは、ページ表示の「注釈を保存」でファイルに保存してください（「設定」で、ブラウザに保存するようにもできます）', false, 8000);
+      toast('書き込みやコメントは、閉じると消えます（このブラウザには保存しません）。残すときは「注釈を保存」を使うか、「設定」で自動保存をオンにしてください', false, 8000);
     }, 60);
   },
   clear() { this.on = false; }

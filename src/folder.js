@@ -100,7 +100,7 @@ const FD = (() => {
     return true;
   }
   async function run() {
-    if (!st.files[0] || !st.files[1]) return toast('左右にフォルダを指定してください');
+    if (!st.files[0] || !st.files[1]) return toast('比べるフォルダを、左右それぞれ選んでください');
     const gen = ++st.gen; // 比較中にフォルダが変わったら、前の比較は打ち切る
     st.running = true;
     const [A, B] = st.files, paths = Array.from(new Set([...A.keys(), ...B.keys()]));
@@ -248,9 +248,9 @@ const FD = (() => {
     if (failed === CANCELLED) return toast('フォルダの読み込みを中止しました');
     if (failed) {
       console.error(failed);
-      return toast(`フォルダを読み込めませんでした（${(failed && (failed.name || failed.message)) || failed}）。「フォルダを選択」のボタンから指定してください`, true);
+      return toast(`フォルダを読み込めませんでした。「フォルダを選択」ボタンから選び直してください（${(failed && (failed.name || failed.message)) || failed}）`, true);
     }
-    if (ctl.skipped.length) toast(`読めないものが ${fmtNum(ctl.skipped.length)} 個あり、一覧に入っていません（${ctl.skipped.slice(0, 3).join('、')}${ctl.skipped.length > 3 ? ' ほか' : ''}）`, true, 8000);
+    if (ctl.skipped.length) toast(`読み込めない項目が ${fmtNum(ctl.skipped.length)} 件あり、一覧から除きました（${ctl.skipped.slice(0, 3).join('、')}${ctl.skipped.length > 3 ? ' ほか' : ''}）`, true, 8000);
   }
   /* ---- CSV・レポート ---- */
   const ROWS_SORTED = () => st.rows.slice().sort((x, y) => x.path < y.path ? -1 : x.path > y.path ? 1 : 0);

@@ -57,7 +57,7 @@
         <button id="tLast" title="最後の差分"><i data-i="arrow-down-to-line"></i></button>
       </div>
       <div class="sep"></div>
-      <label title="差分のある行と前後3行だけを表示"><input type="checkbox" id="oFold">差分のみ表示</label>
+      <label title="差分のある行と前後3行だけを表示"><input type="checkbox" id="oFold">違う行だけ表示</label>
       <details class="pop" id="oPop">
         <summary title="空白・大文字小文字・空行・全角半角の扱いと、行の合わせ方"><i data-i="sliders-horizontal"></i>比較条件 <span id="oBadge" class="pop-badge" role="img" hidden></span></summary>
         <div class="pop-body">
@@ -91,8 +91,8 @@
       <div class="wrapv" id="wrapView" tabindex="0" aria-label="比較結果（折り返し表示）"></div>
       <aside class="nt-panel" id="tvNotes" aria-label="変更点の一覧"></aside>
       <div class="empty-hint" id="textHint"><div class="big">⇆</div>
-        <span class="pc-only">比較したいファイルを2つドロップしてください</span><span class="touch-only">上の「左」「右」の欄をタップして、比較したいファイルを選んでください<br>（2つまとめて選ぶと、左右に入ります）</span><br>
-        <span style="font-size:12.5px">テキスト / ソースコード / PDF / Word / Excel / PowerPoint / 画像 に対応<br>比較専用のツールです（読み込んだファイルを書き換えることはありません）</span></div>
+        <span class="pc-only"><b>比べたいファイルを2つ、ここにドラッグ＆ドロップしてください</b><br>（上の「左」「右」から選ぶこともできます）</span><span class="touch-only"><b>比べたいファイルを2つ選んでください</b><br>（2つまとめて選ぶと、左右に入ります）<br><button type="button" id="hintPick" class="hint-pick"><i data-i="files"></i>ファイルを選ぶ</button></span><br>
+        <span style="font-size:12.5px">Word / Excel / PowerPoint / PDF / 画像 / テキストなどに対応<br>比較専用のツールです。ファイルは外部に送信されず、書き換わることもありません</span></div>
     </div>
     <div class="statusbar" id="textStatus" role="status" aria-live="polite"></div>
   </section>
@@ -129,7 +129,7 @@
       <div class="sep"></div>
       <div class="grp">
         <label><input type="checkbox" id="pvSync" checked>スクロール連動</label>
-        <select id="pvShow" aria-label="表示する側"><option value="both">左右に並べる</option><option value="0">左のみ</option><option value="1">右のみ</option></select>
+        <select id="pvShow" aria-label="表示する側"><option value="both">左右に並べる</option><option value="0">左だけ</option><option value="1">右だけ</option></select>
       </div>
       <div class="grow"></div>
       <div class="grp">
@@ -287,7 +287,7 @@
   <button type="button" data-tab="overlay"><i data-i="layers"></i><span>重ね合わせ</span></button>
   <button type="button" data-tab="menu" aria-haspopup="dialog"><i data-i="menu"></i><span>メニュー</span></button>
 </nav>
-<div id="mSheet" hidden><div class="m-back"></div><div class="m-panel" role="dialog" aria-modal="true" aria-labelledby="mSheetT"><div class="m-head"><span id="mSheetT"></span><button type="button" class="m-close" aria-label="閉じる"><i data-i="x"></i></button></div><div class="m-body"></div></div></div>
+<div id="mSheet" hidden><div class="m-back"></div><div class="m-panel" role="dialog" aria-modal="true" aria-labelledby="mSheetT"><div class="m-grab" aria-hidden="true"></div><div class="m-head"><span id="mSheetT"></span><button type="button" class="m-close" aria-label="閉じる"><i data-i="x"></i></button></div><div class="m-body"></div></div></div>
 
 <div id="modal"><div class="dlg"><h3></h3><div class="body"></div><div class="foot"></div></div></div>
 <div id="busyLive" class="sr-only" role="status" aria-live="polite"></div>

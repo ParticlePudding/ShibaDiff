@@ -35,15 +35,15 @@ const Settings = (() => {
       html: `<div class="settings">
 <h4 id="set-view">表示</h4>
 ${chk('wrap', '長い行を折り返して表示する')}
-${chk('showWs', '空白・タブ・改行を記号で表示する（半角空白 ・／全角空白 □／タブ →／改行 ↵＝CRLF・↓＝LF）')}
-<label class="setrow">行の中の違いの単位 ${sel('unit', [['auto', '自動（英文は単語、和文は文字）'], ['char', '1文字ずつ'], ['word', '単語ずつ']])}</label>
+${chk('showWs', '空白・タブ・改行を記号で表示する（半角 ・／全角 □／タブ →／改行 ↵＝Windows 形式・↓＝そのほか）')}
+<label class="setrow">行の中の違いの単位 ${sel('unit', [['auto', '自動（英語は単語、日本語は1文字ずつ）'], ['char', '1文字ずつ'], ['word', '単語ずつ']])}</label>
 ${chk('numDelta', '数字が変わったとき、差と増減率を表示する（例：+50,000 / +10.0%）')}
 <label class="setrow">文字の大きさ ${sel('fontSize', [['s', '小'], ['m', '標準'], ['l', '大']])}</label>
 <label class="setrow">重ね合わせの解像度 ${sel('ovRes', [['low', '軽量（〜1600px）'], ['std', '標準（〜2400px）'], ['high', '精細（〜4000px）']])}</label>
-<div class="muted" style="margin:2px 0 6px 0">A1・A0 などの大きな図面で効きます。重いときは「軽量」、細い線の違いを見落とすときは「精細」にしてください。</div>
+<div class="muted" style="margin:2px 0 6px 0">A1・A0 などの大きな図面向けの設定です。動作が重いときは「軽量」、細い線の違いを見落とすときは「精細」にしてください。</div>
 <h4 id="set-data">このブラウザに保存するデータ</h4>
 ${chk('persist', '注釈・変更点のコメント・ページの回転を、このブラウザに自動で保存する')}
-<div class="muted" style="margin:2px 0 6px 22px">既定はオフです（共用のPCに個人情報や社外秘のメモが残らないように）。オフのときは、ファイルを閉じる・このページを閉じると、注釈とコメントは消えます（まだ保存していないものがあれば、消える前に確かめます）。残すときは「注釈を保存」でファイルにしてください。</div>
+<div class="muted" style="margin:2px 0 6px 22px">共用の PC に個人情報や社外秘のメモが残らないよう、最初はオフです。オフのときは、ファイルやこの画面を閉じると、書き込みとコメントが消えます（保存していないものがあれば、閉じる前に確認が出ます）。残すときは「注釈を保存」でファイルに保存してください。</div>
 ${txt('author', 'コメントの記入者名', '例：山田（空欄なら記録しません）')}
 <button type="button" id="setData"><i data-i="database"></i>保存されているデータを確認・削除…</button>
 <h4 id="set-about">このツールについて</h4>
@@ -52,7 +52,7 @@ ${txt('author', 'コメントの記入者名', '例：山田（空欄なら記�
 <tr><td>ライセンス</td><td>MIT License</td></tr>
 <tr><td>同梱ライブラリ</td><td>pdf.js ${esc(APP.pdfjs)}（Apache License 2.0）<br>core-js（MIT License。pdf.js に同梱）<br>Lucide アイコン ${esc(APP.lucide || '')}（ISC License）</td></tr>
 <tr><td></td><td><button type="button" id="setLicenses"><i data-i="scale"></i>ライセンス全文を表示…</button></td></tr>
-<tr><td>通信</td><td>外部との通信は行いません（Content-Security-Policy で禁止しています）</td></tr>
+<tr><td>通信</td><td>外部との通信は行いません（ブラウザの仕組み（Content-Security-Policy）で通信を禁止しています）</td></tr>
 </table></div>`,
       buttons: [{ label: '閉じる', primary: true, value: null }],
       onOpen: (m, close) => {

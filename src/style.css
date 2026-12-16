@@ -725,9 +725,9 @@ button:disabled,select:disabled,input:disabled{cursor:not-allowed}
 .m #top{display:none!important}
 .m .tab:not(#tab-folder)>.toolbar{display:none!important}
 .m .pv-head,.m #textStatus,.m #tab-overlay .dk-col,.m #tab-overlay .dk-rail{display:none!important}
-.m.m-both #slots{display:none!important}
-.m body.bars-hidden #slots{display:flex!important}
-.m.m-both body.bars-hidden #slots{display:none!important}
+/* スマホでは、大きなファイル欄は出さない（上のファイル名と、最初の画面の「ファイルを選ぶ」で選ぶ。
+   同じ案内が3つ重なって見えていた（外部の AI の添削 2026-12-16）） */
+.m #slots{display:none!important}
 .m #mTop{align-items:center;gap:6px;padding:6px 8px;padding-top:max(6px,env(safe-area-inset-top));background:#1d2733;flex:none}
 .m #mTop .logo{width:22px;height:22px;flex:none}
 .m-file{flex:1 1 0;min-width:0;display:flex!important;align-items:center;gap:6px;min-height:38px;padding:4px 8px;border-radius:8px;border:1px solid #3b4a5c;background:#26323f;color:#eef2f6;font-size:13px;text-align:left}
@@ -812,6 +812,9 @@ button:disabled,select:disabled,input:disabled{cursor:not-allowed}
   .m-file{min-height:34px}
   #mFab{bottom:calc(52px + env(safe-area-inset-bottom))}
   #mSheet .m-panel{max-height:94dvh}
+  /* 2つとも読み込んだら上のファイル名は隠して、見る場所を広くする（ファイルの操作はメニューの「ファイル」から） */
+  .m.m-both #mTop{display:none!important}
+  .m-grab{padding:5px 0 0}
 }
 /* ヘルプ：短い案内＋折りたたんだ詳しい説明 */
 .hp-steps{margin:4px 0 6px;padding-left:1.6em}
@@ -825,3 +828,21 @@ button:disabled,select:disabled,input:disabled{cursor:not-allowed}
 .hp-more>summary{cursor:pointer;padding:8px 2px;font-weight:600;color:#334}
 .hp-more>div{padding:0 2px 10px;font-size:.95em}
 @media (max-width:600px){.hp-faq td:first-child,.hp-views td:first-child{white-space:normal;min-width:5.5em}}
+.hp-more ul{margin:4px 0;padding-left:1.3em}
+.hp-more li{margin:0 0 4px}
+.hp-views td:first-child,.hp-faq td:first-child{font-weight:600;color:#334}
+@media (max-width:600px){.hp-views td:first-child{white-space:nowrap;min-width:0}.hp-faq td:first-child{min-width:6.5em}}
+
+/* 最初の画面の「ファイルを選ぶ」（指の画面だけ） */
+.hint-pick{display:inline-flex!important;align-items:center;gap:8px;margin:14px 0 4px;min-height:48px;padding:0 22px;border-radius:24px;border:none;background:var(--accent);color:#fff;font-size:15px;font-weight:700}
+.hint-pick .ic{width:20px;height:20px}
+/* シートのつまみ：下へ引くと閉じる */
+.m-grab{display:flex;justify-content:center;padding:8px 0 2px;touch-action:none;cursor:grab}
+.m-grab::before{content:"";width:40px;height:5px;border-radius:3px;background:var(--line)}
+.m-head{touch-action:none}
+#mSheet .m-panel.drag{transition:none}
+/* スマホのメニューでは、比較条件の長い説明（ヘッダー・フッター）は出さない（ヘルプに同じ説明がある） */
+.m-body #oHfNote{display:none}
+.toolbar label.off,.m-check label.off{opacity:.45}
+.m-fl.m-cnt{min-width:4.2em;text-align:center;font-variant-numeric:tabular-nums}
+.m-mode .ic:last-child{width:14px;height:14px;margin-left:-2px;opacity:.7}

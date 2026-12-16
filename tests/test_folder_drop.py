@@ -94,7 +94,7 @@ async def main():
         await drop([inner('納品_v1')], 300)
         await t.wait_for(f"FD.st.names[0] === '納品_v1' && {idle}", 30); await p.wait_for_timeout(300)
         toast = await t.toast()
-        ck('開けないサブフォルダがあっても、残りのファイルは一覧に入り、飛ばしたものを通知する', await t.js("FD.st.files[0].size") == 5 and '読めないものが 1 個' in toast and '旧資料/' in toast, toast)
+        ck('開けないサブフォルダがあっても、残りのファイルは一覧に入り、飛ばしたものを通知する', await t.js("FD.st.files[0].size") == 5 and '読み込めない項目が 1 件' in toast and '旧資料/' in toast, toast)
         await t.js("FileSystemDirectoryHandle.prototype.entries = window.__e; 0")
 
         # ---- 大きなフォルダ：比較の間、画面が止まらない ----

@@ -778,7 +778,7 @@ const OV = (() => {
       };
       v.frame(st.blinkOn);
       out.addEventListener('click', () => { if (!st.hand) st.blinkFrame(); });
-      v.stats = $('#ovBlinkManual').checked ? '画像をクリック（または Space）で左右を切り替えます' : '左右を交互に表示しています（変わった部分がちらつきます）。画像のクリックでも切り替えられます';
+      v.stats = $('#ovBlinkManual').checked ? (TOUCH ? '画像をタップすると左右を切り替えます' : '画像をクリック（または Space）で左右を切り替えます') : `左右を交互に表示しています（変わった部分がちらつきます）。画像の${TOUCH ? 'タップ' : 'クリック'}でも切り替えられます`;
     }
     placeCanvas(out);
     return v;
@@ -1149,7 +1149,7 @@ const OV = (() => {
     const v = st.cur;
     if (!v || !v.noteIds || !v.noteIds.length || !(v.base || (v.side && v.side.res))) { box.innerHTML = ''; return; }
     const res = v.base || v.side.res;
-    box.innerHTML = `<div class="ov-nt-h muted">変更箇所を選ぶと、確認の状態とひとことを付けられます（画像の枠のクリックでも選べます）</div>` +
+    box.innerHTML = `<div class="ov-nt-h muted">変更箇所を選ぶと、確認の状態とひとことを付けられます（画像の枠の${TOUCH ? 'タップ' : 'クリック'}でも選べます）</div>` +
       v.regions.map((g, i) => {
         const cl2 = clueText(regionClue(v, g, res));
         return `<div class="nt-item${i === v.regIdx ? ' cur' : ''}${noteCls(v.noteIds[i])}" data-i="${i}">`
@@ -1229,7 +1229,7 @@ const OV = (() => {
   }
   async function scan() {
     if (st.scanning) { st.scanning = false; return; }
-    if (hasBinary()) return toast('バイナリとして読み込んだファイルは、重ね合わせでは比べられません');
+    if (hasBinary()) return toast('中身を読めない形式のファイルは、重ね合わせで比べられません（PDF か画像を使ってください）');
     if (!ovUsable()) return refuseOv();
     const pl = await pages(0).catch(() => null), pr = await pages(1).catch(() => null);
     if (!pl || !pr) return toast('左右に文書を読み込んでください');
@@ -1500,7 +1500,7 @@ const OV = (() => {
     retint();
   });
   $('#ovBlinkMs').oninput = () => { $('#ovBlinkVal').textContent = (+$('#ovBlinkMs').value / 1000).toFixed(2); startBlink(); };
-  $('#ovBlinkManual').onchange = () => { startBlink(); if (st.mode === 'blink') $('#ovStats').innerHTML = $('#ovBlinkManual').checked ? '画像をクリック（または Space）で左右を切り替えます' : '左右を交互に表示しています（変わった部分がちらつきます）。画像のクリックでも切り替えられます'; };
+  $('#ovBlinkManual').onchange = () => { startBlink(); if (st.mode === 'blink') $('#ovStats').innerHTML = $('#ovBlinkManual').checked ? (TOUCH ? '画像をタップすると左右を切り替えます' : '画像をクリック（または Space）で左右を切り替えます') : `左右を交互に表示しています（変わった部分がちらつきます）。画像の${TOUCH ? 'タップ' : 'クリック'}でも切り替えられます`; };
   $('#ovBlinkToggle').onclick = () => { if (!ovUsable()) return refuseOv(); if (st.blinkFrame) st.blinkFrame(); };
   // OS の「動きを減らす」設定のときは、点滅を自動で始めない（手動の切り替えを初期値にする。チェックを外せば自動にできる）
   if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) $('#ovBlinkManual').checked = true;
@@ -1512,7 +1512,7 @@ const OV = (() => {
     st.dx = Math.round(+$('#ovDx').value || 0); st.dy = Math.round(+$('#ovDy').value || 0);
     const angIn = +$('#ovRot').value || 0;
     st.ang = Math.max(-10, Math.min(10, Math.round(angIn * 100) / 100));
-    if (Math.abs(angIn) > 10) { $('#ovRot').value = st.ang; toast('回転の補正は −10°〜10°の範囲です（傾きの補正用）。90°単位で向きが違う文書は、重ね合わせでは合わせられません', true, 7000); }
+    if (Math.abs(angIn) > 10) { $('#ovRot').value = st.ang; toast('傾きの補正は −10°〜10° までです（90° 回転した文書は合わせられません）', true, 7000); }
     st.align.set(pairKey(), [st.dx, st.dy, st.ang]);
     rcache.clear(); // ページ表示の変更箇所の枠（regionsFor）は位置合わせ量で変わる。覚えた結果を捨てて、次に開いたときに求め直す
     if (st.slots) { if (st.curSlot) redrawSlot(st.curSlot); } else update();
@@ -1524,7 +1524,7 @@ const OV = (() => {
     if (!st.cl || !st.cr) return toast('左右に文書を読み込んでください');
     const [dx, dy, ang] = await withBusy('位置を合わせています…', async () => autoAlign(st.cl, st.cr));
     $('#ovDx').value = dx; $('#ovDy').value = dy; $('#ovRot').value = ang; setOff();
-    toast(`右を X ${dx}px / Y ${dy}px${ang ? ` / 回転 ${ang}°` : ''} 補正しました`);
+    toast(`右の位置を補正しました（横 ${dx}px・縦 ${dy}px${ang ? `・傾き ${ang}°` : ''}）`);
   };
   $('#ovRegPrev').onclick = () => gotoRegion(-1); $('#ovRegNext').onclick = () => gotoRegion(1);
   $('#ovScan').onclick = scan;

@@ -649,7 +649,7 @@ const TV = (() => {
     } else p.scrollLeft = 0;
   }
   function go(i) {
-    if (!st.blocks.length) { toast('差分はありません'); return; }
+    if (!st.blocks.length) { toast('違いはありません'); return; }
     i = Math.max(0, Math.min(st.blocks.length - 1, i));
     st.cur = i;
     if (wrapOn()) { render(); scrollToBlock(i); } else { scrollToBlock(i); render(); }
@@ -660,11 +660,11 @@ const TV = (() => {
       const tv = topV();
       const k = st.blocks.findIndex(b => st.rowToView[b.r0] >= tv); return go(k < 0 ? 0 : k);
     }
-    if (st.cur >= st.blocks.length - 1) { toast('最後の差分です'); return go(st.cur); }
+    if (st.cur >= st.blocks.length - 1) { toast('最後の変更です'); return go(st.cur); }
     go(st.cur + 1);
   }
   function prev() {
-    if (st.cur <= 0) { if (st.cur === 0) toast('最初の差分です'); return go(0); }
+    if (st.cur <= 0) { if (st.cur === 0) toast('最初の変更です'); return go(0); }
     go(st.cur - 1);
   }
 
@@ -1266,7 +1266,7 @@ const TV = (() => {
         : `パッチを出力しました（git形式・${Enc.NAMES[enc]}）。適用: ${S[0].rel ? 'フォルダの直下で ' : ''}git apply / patch -p1`, false, applicable ? undefined : 9000);
     /* パッチは、画面の表示（比較条件）に関わらず、いつも本当の差分から作る（そうしないと git apply で当たらない）。
        「行のずれを合わせない」がオンのときは画面と中身が食い違うので、そのことを知らせる */
-    if (opts().pos) toast('パッチは、画面の表示とは別に「行のずれを合わせた本当の差分」から作っています（そうしないと元のファイルに当てられないため）', false, 9000);
+    if (opts().pos) toast('パッチは元のファイルに当てられるよう、行のずれを合わせた差分で作っています', false, 9000);
   }
   /* レポートの大きさの見込み（MB）。1行あたり、左右の文字数＋タグの分をざっと見込む */
   function estReportMB() {
@@ -1280,7 +1280,7 @@ const TV = (() => {
     if (!S[0] || !S[1]) return toast('左右にファイルを読み込んでください');
     const o = await Report.options('text', 'テキスト比較のレポート', '出力する内容を選んでください。',
       [{ k: 'range', label: '載せる行', type: 'radio', def: bigReport() ? 'ctx' : 'view',
-        choices: [['view', '画面と同じ（差分のみ表示の設定に従う）'], ['all', 'すべての行'], ['ctx', '差分と前後3行だけ']],
+        choices: [['view', '画面と同じ（「違う行だけ表示」の設定に従う）'], ['all', 'すべての行'], ['ctx', '差分と前後3行だけ']],
         // 行数が多いと、すべての行を載せたレポートは数十MBになり、開くのに何分もかかる（4回目のレビューで4人が報告）
         note: bigReport() ? `行数が多いので「差分と前後3行だけ」を選んでいます（すべての行にすると、およそ ${fmtNum(Math.round(estReportMB()))}MB になります）` : '' },
         { k: 'layout', label: '並べ方', type: 'radio', def: 'side', choices: [['side', '左右に並べる'], ['unified', '一列（変更前→変更後の順）']] },
