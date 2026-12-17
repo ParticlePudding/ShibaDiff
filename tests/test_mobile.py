@@ -261,6 +261,23 @@ async def main():
         await t.shot('mobile_landscape')
         t.finish()
 
+    # ---- タブレット（縦・横）もスマホ用の画面（2026-12-17。利用者「スマホと同じ UI じゃダメ？」）----
+    for w, h, nm in ((820, 1180, '縦'), (1180, 820, '横')):
+        async with Tool(O, w, h, mobile=True) as t:
+            ck = t.check
+            ck(f'タブレット{nm}：スマホ用の画面になる', await t.js("document.documentElement.classList.contains('m')") and await t.page.is_visible('#mNav') and not await t.page.is_visible('#top'))
+            await t.load(*PDF)
+            await t.tab('overlay'); await t.wait_for("OV.st.cur && OV.st.cur.regions", 60)
+            view = await t.js("(r => [r.width, r.height])(document.querySelector('#ovView').getBoundingClientRect())")
+            ck(f'タブレット{nm}：重ね合わせは横のパネルを出さず、画面の幅いっぱいに図を出す', view[0] >= w - 2 and not await t.page.is_visible('#ovResPanel'), view)
+            await t.click('#mNav button[data-tab=menu]'); await t.page.wait_for_timeout(400)
+            box = await t.js("(r => [r.left, r.right, r.width])(document.querySelector('#mSheet .m-panel').getBoundingClientRect())")
+            ck(f'タブレット{nm}：メニューは真ん中に読みやすい幅で出す', box[2] <= 601 and abs((box[0] + box[1]) / 2 - w / 2) < 2, box)
+            await t.shot(f'tablet_{w}x{h}')
+            await t.page.keyboard.press('Escape'); await t.page.wait_for_timeout(300)
+            ck(f'タブレット{nm}：Esc で閉じる', not await t.page.is_visible('#mSheet .m-panel'))
+            t.finish()
+
     # ---- PC の狭い窓（601〜760px）は PC 用の画面のまま ----
     async with Tool(O, 700, 800) as t:
         ck = t.check

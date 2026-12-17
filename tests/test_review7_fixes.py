@@ -205,10 +205,12 @@ async def main():
     async with Tool(os.path.join(D, 'out2'), width=820, height=1180, mobile=True) as t:
         await t.load(os.path.join(D, 'ふつう.txt'), os.path.join(D, 'ふつう.txt'))
         await t.wait_idle(800)
-        small = await t.js("""[...document.querySelectorAll('.toolbar button, #tabs button')]
+        # タブレットもスマホ用の画面（2026-12-17）なので、下のタブ・右下の操作の大きさを見る
+        t.check('タブレットもスマホ用の画面になる', await t.js("document.documentElement.classList.contains('m')"))
+        small = await t.js("""[...document.querySelectorAll('.toolbar button, #tabs button, #mNav button, #mFab button, #mTop button')]
           .filter(e => e.offsetParent && e.getBoundingClientRect().height < 40)
           .map(e => [(e.textContent || e.id).trim().slice(0, 10), Math.round(e.getBoundingClientRect().height)])""")
-        t.check('タッチの画面では、ツールバーとタブのボタンが高さ40px以上（以前は26px）', not small, small[:5])
+        t.check('タッチの画面では、操作のボタンが高さ40px以上（以前は26px）', not small, small[:5])
         t.finish()
 
 

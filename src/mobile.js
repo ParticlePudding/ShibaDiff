@@ -8,9 +8,12 @@
    PC 用の操作（ボタン・入力欄）はそのまま残し、シートのボタンはそれを押す。入力欄やパネルの中身は、シートを開いている間だけ
    シートへ移して使い、閉じたら元の場所に戻す（処理はすべて PC 用と同じものが動く） */
 const Mobile = (() => {
-  /* スマホ用の画面にする条件：指で操作する狭い画面（縦持ちは幅 760px 以下、横持ちは高さ 500px 以下）と、幅 600px 以下の画面。
-     PC のブラウザの窓を少し狭くしただけ（601〜760px）なら、今までの PC 用の画面のまま */
-  const mq = matchMedia('(max-width: 600px), (max-width: 760px) and (pointer: coarse), (max-height: 500px) and (pointer: coarse)');
+  /* スマホ用の画面にする条件：指で操作する画面（主な入力が指で、マウスのように上に乗せられないもの。スマホとタブレット）は
+     大きさによらずすべて、それと幅 600px 以下の画面。
+     タブレットも、以前は PC 用の画面にしていたが、縦持ちの重ね合わせで左右のパネルに場所を取られて図が小さくなるなど、
+     指では使いにくかった。利用者の判断（2026-12-17「スマホと同じ UI じゃダメ？」）で、タブレットもこの画面にした。
+     タッチパネル付きのノート PC（主な入力はマウス・タッチパッド）と、PC のブラウザの窓を狭くしただけ（601px 以上）は、PC 用の画面のまま */
+  const mq = matchMedia('(max-width: 600px), (pointer: coarse) and (hover: none)');
   const root = document.documentElement;
   const sheet = $('#mSheet'), body = $('.m-body', sheet), titleEl = $('#mSheetT'), fab = $('#mFab');
   let borrowed = [], syncers = [], lastFocus = null, kind = null;
@@ -54,11 +57,11 @@ const Mobile = (() => {
     };
     const move = e => {
       if (e.pointerId !== pid) return;
-      dy = Math.max(0, e.clientY - y0); panel.style.transform = dy ? `translateY(${dy}px)` : '';
+      dy = Math.max(0, e.clientY - y0); panel.style.setProperty('--dy', dy + 'px');
     };
     const up = e => {
       if (e.pointerId !== pid) return;
-      pid = null; panel.classList.remove('drag'); panel.style.transform = '';
+      pid = null; panel.classList.remove('drag'); panel.style.removeProperty('--dy');
       if (dy > 80 || (dy > 30 && dy / (performance.now() - t0) > 0.5)) close();
     };
     for (const h of [$('.m-grab', sheet), $('.m-head', sheet)]) {
