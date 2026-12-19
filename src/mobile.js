@@ -111,20 +111,29 @@ const Mobile = (() => {
   const pickFile = i => $('input[type=file]', slot(i)).click();
   function fileSheet() {
     open('ファイル', p => {
+      const cards = p.appendChild(el('div', 'm-fcards'));
       for (const i of [0, 1]) {
         const s = S[i];
-        sec(p, `${side(i)}のファイル`);
-        const info = p.appendChild(el('div', 'm-file-info'));
-        info.appendChild(el('b', '', s ? s.name : '未選択'));
-        const meta = $('.slot-info .meta', slot(i)); if (s && meta && meta.textContent) info.appendChild(el('div', 'muted', meta.textContent));
-        const r = row(p);
-        btn(r, '<i data-i="folder-open"></i>', s ? '選び直す' : 'ファイルを選ぶ', () => { close(true); pickFile(i); });
-        if (s) act(r, $('button[data-act="close"]', slot(i)), '閉じる', { icon: false });
-        const enc = $('select[data-act="enc"]', slot(i));
-        if (enc) { const l = row(p, 'm-field'); l.appendChild(el('span', '', '文字コード')); borrow(l, enc); }
+        const c = cards.appendChild(el('div', 'm-fcard' + (s ? '' : ' empty')));
+        c.dataset.side = i;
+        const h = c.appendChild(el('div', 'm-fhead'));
+        h.appendChild(el('span', 'badge', side(i)));
+        const nm = h.appendChild(el('div', 'm-fname'));
+        nm.appendChild(el('b', '', s ? s.name : 'まだ選んでいません'));
+        const meta = $('.slot-info .meta', slot(i)); if (s && meta && meta.textContent) nm.appendChild(el('div', 'muted', meta.textContent));
+        if (s) {
+          const r = c.appendChild(el('div', 'm-fbtns'));
+          btn(r, '<i data-i="folder-open"></i>', '選び直す', () => { close(true); pickFile(i); });
+          const x = act(r, $('button[data-act="close"]', slot(i)), '閉じる', { icon: false });
+          if (x) x.insertAdjacentHTML('afterbegin', '<i data-i="x"></i>');
+          const enc = $('select[data-act="enc"]', slot(i));
+          if (enc && !enc.closest('[hidden]')) { const l = c.appendChild(el('label', 'm-field')); l.appendChild(el('span', '', '文字コード')); borrow(l, enc); }
+        } else {
+          const r = c.appendChild(el('div', 'm-fbtns one'));
+          btn(r, '<i data-i="upload"></i>', 'ファイルを選ぶ', () => { close(true); pickFile(i); }).classList.add('pri');
+        }
       }
-      sec(p, 'まとめて');
-      const r = grid(p);
+      const r = p.appendChild(el('div', 'm-fall'));
       btn(r, '<i data-i="files"></i>', '2つまとめて選ぶ', () => { close(true); pickFile(0); });
       act(r, '#btnSwap', '左右を入れ替え');
       act(r, '#btnClear', 'すべて閉じる');

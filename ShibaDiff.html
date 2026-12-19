@@ -874,6 +874,27 @@ button:disabled,select:disabled,input:disabled{cursor:not-allowed}
    :where で詳しさを 0 にして、ページ表示・重ね合わせの表示領域など、個別に決めている指の動きはそのまま優先させる */
 :where(html.touch) :where(*){touch-action:manipulation}
 
+/* モバイル: ファイルシート（左右のカード＋下の3ボタン） */
+.m-fcards{display:grid;gap:10px;margin-top:8px}
+@media (min-width:560px){.m-fcards{grid-template-columns:1fr 1fr}}
+.m-fcard{display:flex;flex-direction:column;gap:10px;padding:12px;border:1px solid var(--line2);border-left:4px solid #c0504d;border-radius:12px;background:#fff}
+.m-fcard[data-side="1"]{border-left-color:#2f7d3f}
+.m-fcard.empty{border-style:dashed;border-left-style:solid;background:#fafbfc}
+.m-fhead{display:flex;align-items:flex-start;gap:10px;min-width:0}
+.m-fhead .badge{flex:none;border-radius:6px;padding:2px 8px;font-size:12px;font-weight:700;color:#fff;background:#c0504d}
+.m-fcard[data-side="1"] .badge{background:#2f7d3f}
+.m-fname{flex:1;min-width:0;word-break:break-all;line-height:1.4}
+.m-fname b{font-size:15px}
+.m-fcard.empty .m-fname b{font-weight:400;color:var(--muted)}
+.m-fname .muted{font-size:12px;margin-top:2px}
+.m-fbtns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:auto}
+.m-fbtns.one{grid-template-columns:1fr}
+.m-fbtns .m-act,.m-fall .m-act{justify-content:center;min-height:44px}
+.m-act.pri{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+.m-fcard .m-field{margin-top:0}
+.m-fall{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px;padding-top:14px;border-top:1px solid var(--line2)}
+.m-fall .m-act{flex-direction:column;gap:4px;padding:8px 4px;font-size:12.5px;text-align:center;min-height:62px}
+
 </style>
 </head>
 <body>
@@ -9768,20 +9789,29 @@ const Mobile = (() => {
   const pickFile = i => $('input[type=file]', slot(i)).click();
   function fileSheet() {
     open('ファイル', p => {
+      const cards = p.appendChild(el('div', 'm-fcards'));
       for (const i of [0, 1]) {
         const s = S[i];
-        sec(p, `${side(i)}のファイル`);
-        const info = p.appendChild(el('div', 'm-file-info'));
-        info.appendChild(el('b', '', s ? s.name : '未選択'));
-        const meta = $('.slot-info .meta', slot(i)); if (s && meta && meta.textContent) info.appendChild(el('div', 'muted', meta.textContent));
-        const r = row(p);
-        btn(r, '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg>', s ? '選び直す' : 'ファイルを選ぶ', () => { close(true); pickFile(i); });
-        if (s) act(r, $('button[data-act="close"]', slot(i)), '閉じる', { icon: false });
-        const enc = $('select[data-act="enc"]', slot(i));
-        if (enc) { const l = row(p, 'm-field'); l.appendChild(el('span', '', '文字コード')); borrow(l, enc); }
+        const c = cards.appendChild(el('div', 'm-fcard' + (s ? '' : ' empty')));
+        c.dataset.side = i;
+        const h = c.appendChild(el('div', 'm-fhead'));
+        h.appendChild(el('span', 'badge', side(i)));
+        const nm = h.appendChild(el('div', 'm-fname'));
+        nm.appendChild(el('b', '', s ? s.name : 'まだ選んでいません'));
+        const meta = $('.slot-info .meta', slot(i)); if (s && meta && meta.textContent) nm.appendChild(el('div', 'muted', meta.textContent));
+        if (s) {
+          const r = c.appendChild(el('div', 'm-fbtns'));
+          btn(r, '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg>', '選び直す', () => { close(true); pickFile(i); });
+          const x = act(r, $('button[data-act="close"]', slot(i)), '閉じる', { icon: false });
+          if (x) x.insertAdjacentHTML('afterbegin', '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>');
+          const enc = $('select[data-act="enc"]', slot(i));
+          if (enc && !enc.closest('[hidden]')) { const l = c.appendChild(el('label', 'm-field')); l.appendChild(el('span', '', '文字コード')); borrow(l, enc); }
+        } else {
+          const r = c.appendChild(el('div', 'm-fbtns one'));
+          btn(r, '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v12"/><path d="m17 8-5-5-5 5"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/></svg>', 'ファイルを選ぶ', () => { close(true); pickFile(i); }).classList.add('pri');
+        }
       }
-      sec(p, 'まとめて');
-      const r = grid(p);
+      const r = p.appendChild(el('div', 'm-fall'));
       btn(r, '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15 2h-4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8"/><path d="M16.706 2.706A2.4 2.4 0 0 0 15 2v5a1 1 0 0 0 1 1h5a2.4 2.4 0 0 0-.706-1.706z"/><path d="M5 7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 1.732-1"/></svg>', '2つまとめて選ぶ', () => { close(true); pickFile(0); });
       act(r, '#btnSwap', '左右を入れ替え');
       act(r, '#btnClear', 'すべて閉じる');
@@ -9836,10 +9866,9 @@ const Mobile = (() => {
     act(o, '#pvPrint', '印刷 / PDF'); act(o, '#pvReport', 'レポートを保存');
     sec(p, 'ページの回転・注釈の消去');
     const r = grid(p);
-    for (const i of [0, 1]) {
-      act(r, `.pv-col[data-side="${i}"] .pvRot`, `${side(i)}を90°回転`);
-      act(r, `.pv-col[data-side="${i}"] .pvClearAnn`, `${side(i)}の注釈を消去`);
-    }
+    // 2列の並びで、左の列に「左」、右の列に「右」がそろうように、回転・消去を1行ずつ並べる（利用者の指摘 2026-12-19）
+    for (const i of [0, 1]) act(r, `.pv-col[data-side="${i}"] .pvRot`, `${side(i)}を90°回転`);
+    for (const i of [0, 1]) act(r, `.pv-col[data-side="${i}"] .pvClearAnn`, `${side(i)}の注釈を消去`);
   }
   function modes(p) {
     const g = grid(p);

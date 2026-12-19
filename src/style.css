@@ -863,3 +863,24 @@ button:disabled,select:disabled,input:disabled{cursor:not-allowed}
 /* 指で操作する画面では、ダブルタップで画面全体（操作の帯ごと）が拡大されないようにする（利用者の報告 2026-12-19：iPad）。
    :where で詳しさを 0 にして、ページ表示・重ね合わせの表示領域など、個別に決めている指の動きはそのまま優先させる */
 :where(html.touch) :where(*){touch-action:manipulation}
+
+/* モバイル: ファイルシート（左右のカード＋下の3ボタン） */
+.m-fcards{display:grid;gap:10px;margin-top:8px}
+@media (min-width:560px){.m-fcards{grid-template-columns:1fr 1fr}}
+.m-fcard{display:flex;flex-direction:column;gap:10px;padding:12px;border:1px solid var(--line2);border-left:4px solid #c0504d;border-radius:12px;background:#fff}
+.m-fcard[data-side="1"]{border-left-color:#2f7d3f}
+.m-fcard.empty{border-style:dashed;border-left-style:solid;background:#fafbfc}
+.m-fhead{display:flex;align-items:flex-start;gap:10px;min-width:0}
+.m-fhead .badge{flex:none;border-radius:6px;padding:2px 8px;font-size:12px;font-weight:700;color:#fff;background:#c0504d}
+.m-fcard[data-side="1"] .badge{background:#2f7d3f}
+.m-fname{flex:1;min-width:0;word-break:break-all;line-height:1.4}
+.m-fname b{font-size:15px}
+.m-fcard.empty .m-fname b{font-weight:400;color:var(--muted)}
+.m-fname .muted{font-size:12px;margin-top:2px}
+.m-fbtns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:auto}
+.m-fbtns.one{grid-template-columns:1fr}
+.m-fbtns .m-act,.m-fall .m-act{justify-content:center;min-height:44px}
+.m-act.pri{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+.m-fcard .m-field{margin-top:0}
+.m-fall{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px;padding-top:14px;border-top:1px solid var(--line2)}
+.m-fall .m-act{flex-direction:column;gap:4px;padding:8px 4px;font-size:12.5px;text-align:center;min-height:62px}
