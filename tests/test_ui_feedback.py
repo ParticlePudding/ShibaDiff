@@ -108,8 +108,10 @@ async def main():
         ck('透かし重ねで色を付けられる（左の線が赤になる）', px1 > px0 + 1000, f'{px0} → {px1}')
         await t.click('#ovModes button[data-mode=side]'); await t.page.wait_for_timeout(800)
         # v1.5.15 から、ぴったり重なる画像では色の違いのしきい値を下げた（R11 B1）。この組は 9 → 10 箇所になり、
-        # 差分ハイライトと並べて表示で同じ件数になること（FR-OV-24）を確かめる
-        ck('並べて表示でも変更箇所を数える（差分ハイライトと同じ件数）', (await t.ov_stats()).startswith('10 箇所'), (await t.ov_stats())[:20])
+        # 差分ハイライトと並べて表示で同じ件数になること（FR-OV-24）を確かめる。
+        # 2026-12-19 から、数画素ずれただけの所は数えない（FR-OV-33）。この組では「改訂 A→B」で後ろの「尺度 1:2」が右にずれた
+        # 所がそれに当たり 10 → 9 箇所になる（「A→B」の書き換えそのものは別の箇所として数える）
+        ck('並べて表示でも変更箇所を数える（差分ハイライトと同じ件数）', (await t.ov_stats()).startswith('9 箇所'), (await t.ov_stats())[:20])
         blue = "(()=>{const c=document.querySelectorAll('#ovView canvas')[1],d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let r=0;for(let i=0;i<d.length;i+=4) if(d[i]===26&&d[i+1]===115&&d[i+2]===232) r++;return r})()"
         b1 = await t.js(blue); await t.page.uncheck('#ovSideHl'); await t.page.wait_for_timeout(300); b0 = await t.js(blue)
         ck('並べて表示のハイライトを切り替えられる', b1 > 100 and b0 == 0, f'{b1} → {b0}')
