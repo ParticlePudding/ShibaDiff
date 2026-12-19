@@ -65,7 +65,7 @@ async def main():
         await t.load_folders(SM + '00_共通サンプル（形式別）/17_フォルダ比較/旧版フォルダ', SM + '00_共通サンプル（形式別）/17_フォルダ比較/新版フォルダ')
         row = t.page.locator('#fdTable tbody tr', has_text='連絡文.txt'); await row.dblclick()
         await t.wait_for("App.tab === 'text' && !!S[0] && S[0].name === '連絡文.txt'", 20)
-        t.check('フォルダ比較のダブルクリックでテキスト比較を開く', '差分' in await t.status())
+        t.check('フォルダ比較のダブルクリックでテキスト比較を開く', '変更箇所' in await t.status())
 
         # --- 画像とテキスト、壊れたPDF
         await t.load(SM + 'R09_品質管理部_テストエンジニア/拡張子偽装_実はPNG.txt', SM + 'R09_品質管理部_テストエンジニア/BOMなし.txt')

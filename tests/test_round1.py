@@ -14,7 +14,7 @@ async def main():
         await t.shot('4_wrap_ws')
         await t.key('Alt+ArrowDown'); await t.key('Alt+ArrowDown'); await t.page.wait_for_timeout(300); await t.shot('5_wrap_nav')
         st = await t.status()
-        t.check('折り返し表示で差分を移動できる（1→3）', '差分 3 / 6' in st, st[:40])
+        t.check('折り返し表示で差分を移動できる（1→3）', '変更箇所 3 / 6' in st, st[:40])
         t.check('折り返し表示で選択中の差分に印', await t.js("document.querySelectorAll('#wrapView .row.cur').length") > 0)
         await t.click('#btnSettings'); await t.page.uncheck('[data-k=wrap]'); await t.page.uncheck('[data-k=showWs]'); await t.page.keyboard.press('Escape')
         # code with word unit

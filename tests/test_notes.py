@@ -94,7 +94,7 @@ async def main():
         await t.click('[data-tool=marker]')
         ck('マーカーの既定は黄色', await t.js('PV.st.color') == '#fdd835')
         await t.click('[data-tool=rect]')
-        ck('枠の既定は青（印影の赤と見分ける）', await t.js('PV.st.color') == '#1e88e5')
+        ck('枠の既定は緑（印影の赤・追加の青と見分ける）', await t.js('PV.st.color') == '#43a047')
         await t.click('[data-tool=note]')
         svg = t.page.locator('.pv-col[data-side="1"] .pv-page > svg:not(.pv-chg)').first; bb = await svg.bounding_box()
         await t.page.mouse.click(bb['x'] + 100, bb['y'] + 300); await t.page.wait_for_timeout(300)

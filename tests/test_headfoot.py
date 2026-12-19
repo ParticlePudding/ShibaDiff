@@ -92,7 +92,7 @@ async def main():
         ck('PDF：外さないときは、ヘッダー・フッターの違いも差分に出る（6ページ分の版名＋ページ番号）',
            off['行'].get('c', 0) >= 7, off['行'])
         ck('外していないときは、差分の多くがヘッダー・フッターであることを知らせる',
-           '※ 差分' in off['状態'] and 'ヘッダー・フッター' in off['状態'], off['状態'][:120])
+           '※ 違う' in off['状態'] and 'ヘッダー・フッター' in off['状態'], off['状態'][:120])
 
         await t.js("Settings.set('hfSkip','auto')")
         await p.wait_for_timeout(1500)

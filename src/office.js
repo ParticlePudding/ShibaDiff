@@ -22,6 +22,14 @@ const Zip = (() => {
     for (const c of chunks) { out.set(c, o); o += c.length; }
     return out;
   }
+  // CRC-32（ZIP の各項目に記録された、中身が壊れていないかを確かめる値）
+  let CRC_T = null;
+  function crc32(d) {
+    if (!CRC_T) { CRC_T = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; CRC_T[n] = c >>> 0; } }
+    let c = 0xFFFFFFFF;
+    for (let i = 0; i < d.length; i++) c = CRC_T[(c ^ d[i]) & 0xFF] ^ (c >>> 8);
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
   function open(bytes) {
     const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     let eocd = -1;
@@ -37,13 +45,13 @@ const Zip = (() => {
     for (let n = 0; n < count; n++) {
       // 中央ディレクトリ（項目の一覧）が途中で切れている・別のデータになっているときは、読めた分だけで進めずに、壊れているとする
       if (p + 46 > bytes.length || dv.getUint32(p, true) !== 0x02014b50) throw BROKEN();
-      const method = dv.getUint16(p + 10, true);
+      const method = dv.getUint16(p + 10, true), crc = dv.getUint32(p + 16, true);
       const csize = dv.getUint32(p + 20, true), usize = dv.getUint32(p + 24, true);
       const nameLen = dv.getUint16(p + 28, true), extraLen = dv.getUint16(p + 30, true), cmtLen = dv.getUint16(p + 32, true);
       const lho = dv.getUint32(p + 42, true);
       if (p + 46 + nameLen > bytes.length) throw BROKEN();
       const name = td.decode(bytes.subarray(p + 46, p + 46 + nameLen));
-      entries.set(name, { method, csize, usize, lho });
+      entries.set(name, { method, crc, csize, usize, lho });
       p += 46 + nameLen + extraLen + cmtLen;
     }
     const budget = { left: LIMIT.total };
@@ -67,10 +75,16 @@ const Zip = (() => {
           // 無圧縮なら、一覧の「圧縮後」と「展開後」の大きさは同じはず
           if (e.csize !== e.usize) throw BROKEN();
           if (data.length > LIMIT.entry || data.length > budget.left) throw TOO_BIG();
-          budget.left -= data.length; return data;
+          budget.left -= data.length; return check(data);
         }
-        if (e.method === 8) return inflateRaw(data, budget);
+        if (e.method === 8) return check(await inflateRaw(data, budget));
         throw new Error('未対応の圧縮形式: ' + e.method);
+        /* 展開した中身が、記録された大きさ・CRC と合うこと。合わなければ壊れている。
+           壊れた中身が、たまたま XML として読めてしまうと、気づかずに違う文字で比べてしまう（ChatGPT のコードレビュー 4.1） */
+        function check(d) {
+          if (d.length !== e.usize || crc32(d) !== e.crc) throw new Error(`ZIPの中身が壊れています（${name}）`);
+          return d;
+        }
       },
       async text(name) { const d = await this.read(name); return d ? new TextDecoder('utf-8').decode(d) : null; }
     };
@@ -137,7 +151,9 @@ const Office = (() => {
         else if (ln === 'tab') s += '\t';
         else if (ln === 'br' || ln === 'cr') s += '\n';
         // 変更履歴は「すべて承諾した状態」にする：削除（del）と、移動する前の場所（moveFrom）は読まない
-        else if (ln === 'delText' || ln === 'instrText' || ln === 'del' || ln === 'moveFrom' || ln === 'rPr' || ln === 'pPr') continue;
+        // 図形・テキストボックスは mc:AlternateContent の中に、新しい形（Choice）と古い Word 向けの形（Fallback）の2つで同じ文字が入っている。
+        // Choice だけを読む（Fallback も読むと同じ文字が2回出る。Gemini のコードレビュー No.1）
+        else if (ln === 'delText' || ln === 'instrText' || ln === 'del' || ln === 'moveFrom' || ln === 'rPr' || ln === 'pPr' || ln === 'Fallback') continue;
         else if (ln === 'noBreakHyphen') s += '-';
         else walk(c);
       }
@@ -222,7 +238,7 @@ const Office = (() => {
     for (const extra of [['word/footnotes.xml', '脚注'], ['word/endnotes.xml', '文末脚注'], ['word/comments.xml', 'コメント']]) {
       const d = await xmlOf(zip, extra[0]); if (!d) continue;
       if (extra[1] !== 'コメント') count(d);
-      const lines = []; for (const p of all(d, 'p')) { const t = wParaText(p); if (t.trim()) lines.push(t); }
+      const lines = []; for (const p of all(d, 'p')) { if (inFallback(p)) continue; const t = wParaText(p); if (t.trim()) lines.push(t); }
       if (lines.length) { out.push('', `===== ${extra[1]} =====`, ...lines); }
     }
     if (info && (tracked.ins || tracked.del)) info.tracked = tracked;
@@ -312,10 +328,13 @@ const Office = (() => {
      行を1行足すと、その下の数式は参照の番号が1つずつずれる（=C5+D5-E5 → =C6+D6-E6）が、相対位置の形にすると同じになるので、
      「番号がずれただけ」の数式を違いにしないで済む。範囲を広げ忘れた SUM などは、相対位置が変わるので違いとして残る */
   function relFormula(f, r, c) {
-    return mapRefs(f, (abs, name) => abs ? '$' + name : 'C[' + (colIdx(name) - c) + ']', (abs, n) => abs ? '$' + n : 'R[' + (+n - 1 - r) + ']');
+    // 別のシートの番地（=Sheet2!A5）は、このセルの位置とは関係がない。行を足してもそのままなので、相対位置にしない
+    // （相対位置にすると、行を足しただけで「変わった」と出る。Gemini のコードレビュー No.3）
+    return mapRefs(f, (abs, name) => abs ? '$' + name : 'C[' + (colIdx(name) - c) + ']', (abs, n) => abs ? '$' + n : 'R[' + (+n - 1 - r) + ']', true);
   }
   // 数式の中のセル参照（A1・$B$2・A:C・3:5）を、col(絶対の印, 列名)・row(絶対の印, 行番号) の結果で置き換える
-  function mapRefs(f, col, row) {
+  // keepOtherSheet：true なら、別のシートの番地（! の直後）は置き換えない。共有数式の展開（shiftFormula）では、Excel と同じく別のシートの番地もずらす
+  function mapRefs(f, col, row, keepOtherSheet = false) {
     const okCol = name => colIdx(name) < MAX_COL, okRow = n => +n >= 1 && +n <= MAX_ROW;
     const n = f.length; let out = '', i = 0;
     const quoted = q => { // 引用符で囲まれた部分（中の引用符は2つ重ねて書かれる）
@@ -328,7 +347,7 @@ const Office = (() => {
       if (ch === '"' || ch === "'") { quoted(ch); continue; }
       if (ch === '[') { let d = 0, j = i; do { if (f[j] === '[') d++; else if (f[j] === ']') d--; j++; } while (j < n && d > 0); out += f.slice(i, j); i = j; continue; }
       // 参照は、名前や数の途中（英数字・_・.・$ の直後）からは始まらない
-      if (!(i && /[A-Za-z0-9_.$]/.test(f[i - 1]))) {
+      if (!(i && (/[A-Za-z0-9_.$]/.test(f[i - 1]) || (keepOtherSheet && f[i - 1] === '!')))) {
         let m;
         RE_CELL.lastIndex = RE_COLS.lastIndex = RE_ROWS.lastIndex = i;
         if ((m = RE_CELL.exec(f)) && okCol(m[2]) && okRow(m[4])) { out += col(m[1], m[2]) + row(m[3], m[4]); i += m[0].length; continue; }
@@ -339,6 +358,8 @@ const Office = (() => {
     }
     return out;
   }
+  // mc:Fallback（古いソフト向けの、同じ内容の別の書き方）の中か
+  function inFallback(el) { for (let q = el.parentNode; q && q.nodeType === 1; q = q.parentNode) if (q.localName === 'Fallback') return true; return false; }
   async function xlsx(zip, info) {
     const ss = [], keys = []; let keyed = false, fmted = false; // keys：比較用の行（数式を相対位置の形に、数は生の値にしたもの。out と同じ並び）
     /* pos：取り出した行1つごとの「どのシートの何行目か」（out と同じ並び。区切りの行は null）。
@@ -376,6 +397,7 @@ const Office = (() => {
       const xfs = all(sd, 'cellXfs')[0];
       if (xfs) kids(xfs, 'xf').forEach((xf, i) => { dateStyle[i] = dateFmt(+xf.getAttribute('numFmtId')); });
     }
+    let epoch = 25569; // 1970/1/1 の通し番号。1904 年基準のブック（Mac 版 Excel など）は 24107（下で workbook.xml から読む）
     const serialToDate = (v, kind) => {
       const n = parseFloat(v); if (!isFinite(n)) return v;
       const p = x => String(x).padStart(2, '0');
@@ -394,7 +416,7 @@ const Office = (() => {
         const sgn = n < 0 ? '-' : '', t = Math.round(Math.abs(n) * 86400);
         return `${sgn}${p(Math.floor(t / 60))}:${p(t % 60)}`;
       }
-      const ms = Math.round((n - 25569) * 86400000), d = new Date(ms);
+      const ms = Math.round((n - epoch) * 86400000), d = new Date(ms);
       const date = `${d.getUTCFullYear()}/${p(d.getUTCMonth() + 1)}/${p(d.getUTCDate())}`;
       /* 秒を出すかどうか。書式が秒を求めているとき、または書式が秒を隠すのに
          値に秒が残っているときは出す（出さないと、秒だけ違う2つが同じ文字になって差分から消える） */
@@ -425,6 +447,8 @@ const Office = (() => {
     }
     const wb = await xmlOf(zip, 'xl/workbook.xml');
     if (!wb) throw new Error('xl/workbook.xml が見つかりません');
+    // 1904 年基準（workbookPr の date1904）。読まないと日付が 4 年と 1 日ずれる（Gemini のコードレビュー No.11）
+    if (all(wb, 'workbookPr').some(e => /^(1|true)$/i.test(e.getAttribute('date1904') || ''))) epoch = 24107;
     const rels = await relsMap(zip, 'xl/_rels/workbook.xml.rels');
     const out = [];
     for (const sh of all(wb, 'sheet')) {
@@ -447,6 +471,7 @@ const Office = (() => {
         const cells = [], kcells = [];
         for (const c of kids(row, 'c')) {
           const r = c.getAttribute('r'); const ci = r ? colIdx(r) : cells.length;
+          if (ci < 0 || ci >= MAX_COL) continue; // 壊れた番地（ZZZZ1 など）で、何十万個もの空の列を作って固まらないように
           const t = c.getAttribute('t'); const v = kids(c, 'v')[0];
           let val = '', kraw = null;
           if (t === 's') val = v ? (ss[parseInt(v.textContent, 10)] ?? '') : '';
@@ -518,7 +543,7 @@ const Office = (() => {
       out.push(`===== スライド ${n} =====`);
       const sd = await xmlOf(zip, path); if (!sd) continue;
       for (const p of all(sd, 'p')) {
-        if (p.namespaceURI && !/drawingml/.test(p.namespaceURI)) continue;
+        if ((p.namespaceURI && !/drawingml/.test(p.namespaceURI)) || inFallback(p)) continue;
         const t = all(p, 't').map(e => e.textContent).join('');
         if (t.trim()) out.push(t);
       }

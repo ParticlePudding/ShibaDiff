@@ -148,7 +148,8 @@ const PageMatch = (() => {
         let slow = false;
         const tick = k => {
           if (onProgress) onProgress(k, tot);
-          if (visual || n !== m || k < 2 || k >= tot) return false;
+          // ページ数が違うときも、1分を超えそうならやめる（以前はページ数が違うと最後まで調べて、何百ページでも待たせていた。Gemini のコードレビュー No.9）
+          if (visual || k < 2 || k >= tot) return false;
           const el = performance.now() - t0;
           if (el < 1000 && k < 4) return false;
           return el / k * tot > LIMIT_MS ? (st.slowSec = Math.round(el / k * tot / 1000), true) : false;
@@ -166,8 +167,11 @@ const PageMatch = (() => {
     const job = st.busy = { key, p, visual };
     const res = await p;
     if (st.busy === job) st.busy = null;
-    if (res && keyOf() === key) { st.key = key; st.pairs = res.pairs; st.skipped = res.skipped; st.visual = res.visual; st.big = res.big; }
-    return res && res.pairs;
+    /* 自動の（打ち切りのある）計算の途中で「見た目で調べ直す」を押すと、2つが並んで走る。
+       あとから終わった打ち切りの結果で、最後まで調べた結果を上書きしない（Gemini のコードレビュー No.9） */
+    const worse = res && res.skipped && st.key === key && st.pairs && !st.skipped;
+    if (res && keyOf() === key && !worse) { st.key = key; st.pairs = res.pairs; st.skipped = res.skipped; st.visual = res.visual; st.big = res.big; }
+    return worse ? st.pairs : res && res.pairs;
   }
   function invalidate() { st.key = ''; st.pairs = null; st.busy = null; st.skipped = false; st.visual = false; st.big = false; }
   const autoPairs = () => st.key === keyOf() && st.pairs && enabled() ? st.pairs : null;
@@ -270,7 +274,7 @@ const PageMatch = (() => {
       + ` ページ目${a.length > 1 ? `（${a.length} ページ）` : ''}`;
     // 調べていないときは「ありません」とは言わない（スキャンでページ数が同じなら、同じページ番号どうしを組にしているだけ）
     if (pinsOn()) return (add.length || del.length ? [add.length ? `右だけにあるページ：右の ${fmt(add)}` : '', del.length ? `左だけにあるページ：左の ${fmt(del)}` : ''].filter(Boolean).join('<br>') : 'ページの挿入・削除はありません');
-    if (skipped()) return `ページ数が多く、見た目での対応付けに${st.slowSec >= 90 ? `約 ${Math.round(st.slowSec / 60)} 分` : `約 ${st.slowSec} 秒`}かかるため、同じページ番号どうしを組にしています（ページの入れ替え・差し替えは調べていません）`;
+    if (skipped()) return `ページ数が多く、見た目での対応付けに${st.slowSec >= 90 ? `約 ${Math.round(st.slowSec / 60)} 分` : `約 ${st.slowSec} 秒`}かかるため、同じページ番号どうしを組にしています（ページの${add.length || del.length ? '挿入・削除・' : ''}入れ替え・差し替えは調べていません）`;
     if (st.big) return 'ページ数が多すぎるため、ページの対応は調べず、同じページ番号どうしを組にしています';
     if (!add.length && !del.length) return 'ページの挿入・削除はありません' + (st.visual ? '（見た目で確認）' : '');
     const msg = [add.length ? `右だけにあるページ：右の ${fmt(add)}` : '', del.length ? `左だけにあるページ：左の ${fmt(del)}` : ''].filter(Boolean).join('<br>');

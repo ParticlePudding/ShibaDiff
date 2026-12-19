@@ -92,7 +92,7 @@ async def main():
         ck('右下の「次」で次の変更へ', await t.js("TV.st.cur") == cur0 + 1, (cur0, await t.js("TV.st.cur")))
         await t.page.wait_for_timeout(200)
         cnt = await t.page.inner_text('#mFab .m-cnt')
-        ck('右下に今の変更の番号と数（2 / n）', cnt == f"{cur0 + 2} / {await t.js('TV.st.blocks.length')}", cnt)
+        ck('右下に今の変更の番号と数（2 / n）', cnt == f"変更 {cur0 + 2} / {await t.js('TV.st.blocks.length')}", cnt)
         ck('検索欄の案内はスマホ向け', await t.js("document.querySelector('#searchBox').placeholder") == '文字を検索')
         await t.click('#mNav button[data-tab=menu]'); await t.page.wait_for_timeout(400)
         ck('メニューを押すと、下から操作の一覧が出る', await t.page.is_visible('#mSheet .m-panel') and await t.page.inner_text('#mSheetT') == 'メニュー')
@@ -179,7 +179,7 @@ async def main():
         await t.click('#mSheet label:has(#ovTint)'); await t.page.wait_for_timeout(800)
         ck('重ね合わせ：メニューの設定が効く', await t.js("document.querySelector('#ovTint').checked"))
         await t.click('#mSheet label:has(#ovTint)'); await t.page.wait_for_timeout(300)
-        await t.click('#mSheet .m-act:has-text("差分ハイライト")'); await t.page.wait_for_timeout(1200)
+        await t.click('#mSheet .m-act:has-text("違いを色分け")'); await t.page.wait_for_timeout(1200)
         ck('重ね合わせ：閉じると設定はパネルに戻る', await t.js("OV.st.mode === 'diff' && !!document.querySelector('#ovSetPanel #ovTint')"))
         ck('重ね合わせ：最初から全ページを縦に並べてスクロールで送る', await t.js("!!OV.st.slots && Settings.get('ovScroll') === true"))
         w0 = await t.js("document.querySelector('#ovView canvas').getBoundingClientRect().width")
@@ -247,7 +247,12 @@ async def main():
         ck('並べて表示：今のページの先（4ページ先）まで先に描いておく', await t.js("OV.st.slots.slice(0, 5).every(s => s.v && !s.v.lite)"))
         await t.js("document.querySelector('#ovView').scrollTop = document.querySelector('#ovView').scrollHeight")
         await t.wait_for("OV.st.slots[11].v && !OV.st.slots[11].v.lite", 60); await t.page.wait_for_timeout(500)
-        ck('並べて表示：通り過ぎたページも残しておく（戻ったときに描き直さない）', await t.js("!!OV.st.slots[0].v && !OV.st.slots[0].body.querySelector('.ov-ph')"))
+        # 通り過ぎたページは、描いた画素の合計が上限（4800 万画素）に収まる間は残す。超えたら遠いページから仮の枠に戻す
+        # （以前は列の中の絵を数えておらず、何ページでも残していた。Gemini コードレビュー No.7）
+        r = await t.js("[OV._slotPx(), OV.st.slots.slice(5, 11).every(s => s.v && !s.body.querySelector('.ov-ph')), OV.st.slots.filter(s => !s.v).map(s => [...s.body.querySelectorAll('.ov-ph')].map(x => Math.round(x.getBoundingClientRect().height)))]")
+        ck('並べて表示：通り過ぎた近くのページは残しておく（戻ったときに描き直さない）', r[1], r)
+        ck('並べて表示：描いた画素の合計は上限（4800 万画素）以内', r[0] <= 48e6, r[0])
+        ck('並べて表示：手放したページは、ページと同じ大きさの仮の枠になる（左右とも）', all(len(x) == 2 and min(x) > 100 for x in r[2]), r[2])
         ck('並べて表示：変更箇所を調べた結果を示す', await t.js("OV.st.slots.filter(s => s.v && s.v.side && s.v.side.res).length") >= 10)
         t.finish()
 

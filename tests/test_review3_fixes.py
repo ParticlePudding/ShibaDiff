@@ -208,7 +208,7 @@ async def main():
         # ---- 読み上げ用の名前：文字のあるボタンは見えている文字のまま ----
         r = await t.js("['#ovHand', '#tPrev', '#btnSettings', '#tFirst', '#btnSwap'].map(s => document.querySelector(s).getAttribute('aria-label'))")
         ck('文字のあるボタンには aria-label を付けない（見えている名前と食い違わせない）', r[:3] == [None, None, None], r)
-        ck('記号だけのボタンには aria-label を付ける', r[3] == '最初の差分' and r[4] == '左右を入れ替え', r)
+        ck('記号だけのボタンには aria-label を付ける', r[3] == '最初の変更' and r[4] == '左右を入れ替え', r)
 
         # ---- 注釈ファイルの変更点のコメント：別の文書には、確かめてから読み込む ----
         await t.load(f('a.txt'), f('b.txt'))
@@ -283,7 +283,7 @@ async def main():
         ck('フォルダ比較：Home・End で先頭・末尾の行へ', [r1, r2] == ['1_a.txt', '3_c.txt'], [r1, r2])
         await p.keyboard.press('ArrowUp'); await p.keyboard.press('Enter')
         await t.wait_for("App.mode === 'file' && !!S[0] && S[0].name === '2_b.txt'"); await t.wait_idle()
-        ck('フォルダ比較：キーボードだけで選んだ行を Enter で開ける', await t.js("S[1].name") == '2_b.txt' and '差分' in await t.status(), await t.status())
+        ck('フォルダ比較：キーボードだけで選んだ行を Enter で開ける', await t.js("S[1].name") == '2_b.txt' and '変更箇所' in await t.status(), await t.status())
         t.finish(allowed_errors=('PasswordException',))  # パスワードの入力をキャンセルしたときの記録（想定どおり）
         n1 = len(t.results)
 

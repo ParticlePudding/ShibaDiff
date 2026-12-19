@@ -104,7 +104,7 @@ async def main():
         await t.click('#mFab .m-mode'); await t.page.wait_for_timeout(300)
         await t.click('#mSheet .m-act:has-text("透かし")'); await t.page.wait_for_timeout(1200)
         lab = await t.page.inner_text('#mFab .m-pg')
-        ck('重ね合わせ：右下のページ番号は「左1・右1」の形', re.fullmatch(r'左(\d+|—)・右(\d+|—)', lab.strip()) is not None, lab)
+        ck('重ね合わせ：右下のページ番号は「左1・右1」の形', re.fullmatch(r'ページ 左(\d+|—)・右(\d+|—)', lab.strip()) is not None, lab)
         await t.tab('page'); await t.page.wait_for_timeout(1500)
         await t.js("(() => { const x = document.querySelector('#pvShow'); x.value = '1'; x.dispatchEvent(new Event('change')); })()")
         await t.page.wait_for_timeout(800)

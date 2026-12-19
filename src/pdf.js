@@ -115,9 +115,12 @@ const PDF = (() => {
      ベクターの版下・図面は、線や文字の形を描く命令が何百もある。
      4回目のレビューで、アウトライン化した版下を「スキャン」と判定し、ずれの許容 2px が入って
      「目立った変更はありません」と出た（R12）。言い方も「スキャン」で誤解させていた（R12・R16） */
-  async function isScan(doc) {
+  /* no：調べるページ（1 始まり）。読み込んだときは 1 ページ目で文書全体の既定を決め、
+     重ね合わせでは組ごとにそのページを調べ直す（1 ページ目だけスキャンで、後ろが図面の PDF で、
+     図面のページにまでずれの許容が入って小さな変更を見落とさないように。ChatGPT のコードレビュー 4.2） */
+  async function isScan(doc, no = 1) {
     try {
-      const pg = await doc.getPage(1), ops = await pg.getOperatorList();
+      const pg = await doc.getPage(no), ops = await pg.getOperatorList();
       const OPS = globalThis.pdfjsLib.OPS, fn = ops.fnArray;
       let img = 0, draw = 0;
       for (const f of fn) {

@@ -119,7 +119,9 @@ const Mobile = (() => {
         const h = c.appendChild(el('div', 'm-fhead'));
         h.appendChild(el('span', 'badge', side(i)));
         const nm = h.appendChild(el('div', 'm-fname'));
-        nm.appendChild(el('b', '', s ? s.name : 'まだ選んでいません'));
+        // 拡張子の途中（「.pd」と「f」）で改行しないように、拡張子はひとかたまりにする
+        const nb = nm.appendChild(el('b', '', s ? s.name.replace(/(\.[^.]{1,6})$/, '') : 'まだ選んでいません'));
+        if (s && /\.[^.]{1,6}$/.test(s.name)) nb.appendChild(el('span', 'm-ext', s.name.match(/\.[^.]{1,6}$/)[0]));
         const meta = $('.slot-info .meta', slot(i)); if (s && meta && meta.textContent) nm.appendChild(el('div', 'muted', meta.textContent));
         if (s) {
           const r = c.appendChild(el('div', 'm-fbtns'));
@@ -259,22 +261,23 @@ const Mobile = (() => {
   const pageSide = () => { const v = $('#pvShow').value; return v === '1' && S[1] ? 1 : v === '0' && S[0] ? 0 : (S[0] ? 0 : 1); };
   function pageLabel() {
     const c = $(`.pv-col[data-side="${pageSide()}"]`);
-    return `${$('.pvPage', c).value} ${$('.pvTotal', c).textContent.trim()}`;
+    return `ページ ${$('.pvPage', c).value} ${$('.pvTotal', c).textContent.trim()}`;
   }
   function ovLabel() {
     const l = $('#ovLPage'), r = $('#ovRPage');
     // 項目の文字は「2 / 19」の形なので、今のページの番号（最初の数）だけを取る（「—」は組になるページがない）
     const n = x => { const o = x && x.selectedOptions[0], m = o && o.textContent.match(/\d+/); return m ? m[0] : '—'; };
-    return `左${n(l)}・右${n(r)}`;
+    return `ページ 左${n(l)}・右${n(r)}`;
   }
-  // 今いる変更の番号と数（例 3 / 12）。まだ選んでいなければ — / 12
+  /* 今いる変更の番号と数（例「変更 3 / 12」）。まだ選んでいなければ「変更 – / 12」、変更がなければ「変更なし」。
+     「— / 1」だけでは、ページなのか変更なのか分からなかった（デザインレビュー 2026-12-19） */
   function cntLabel() {
-    if (App.tab === 'text') {
-      const st = TV.st, n = st.blocks ? st.blocks.length : 0;
-      return `${st.cur >= 0 && n ? st.cur + 1 : '—'} / ${n}`;
-    }
-    const v = OV.st.cur, n = v && v.regions ? v.regions.length : 0;
-    return `${v && v.regIdx >= 0 && n ? v.regIdx + 1 : '—'} / ${n}`;
+    let cur = -1, n = 0, ready = true;
+    if (App.tab === 'text') { const st = TV.st; n = st.blocks ? st.blocks.length : 0; cur = st.cur; }
+    else { const v = OV.st.cur; ready = !!(v && v.regions); n = ready ? v.regions.length : 0; cur = v ? v.regIdx : -1; }
+    if (!ready) return '変更 調べ中';
+    if (!n) return '変更なし';
+    return `変更 ${cur >= 0 ? cur + 1 : '–'} / ${n}`;
   }
   function buildFab() {
     fab.replaceChildren();
@@ -311,7 +314,7 @@ const Mobile = (() => {
       const m = $('#ovModes button.on'), mode = m ? m.dataset.mode : 'diff';
       const mb = el('button', 'm-fb m-mode'); mb.type = 'button';
       // 表示方法の名前は短くして出す（右下の操作が画面の幅に収まるように）
-      const SHORT = { diff: '差分', overlay: '透かし', swipe: 'スワイプ', blink: '点滅', side: '並べて' };
+      const SHORT = { diff: '色分け', overlay: '透かし', swipe: 'スワイプ', blink: '点滅', side: '並べて' };
       if (m) { const ic = $('svg.ic', m); if (ic) mb.appendChild(ic.cloneNode(true)); mb.appendChild(el('span', '', SHORT[mode] || m.textContent.trim())); }
       // 押すと選べることが分かるように ▾ を付ける
       mb.insertAdjacentHTML('beforeend', '<i data-i="chevron-down"></i>');
@@ -352,7 +355,9 @@ const Mobile = (() => {
     if (!on()) return;
     $$('#mTop .m-file').forEach(b => {
       const i = +b.dataset.side, s = S[i];
-      $('.nm', b).textContent = s ? s.name : 'タップして選ぶ';
+      const nmEl = $('.nm', b); nmEl.textContent = s ? s.name : 'タップして選ぶ';
+      // 入らないときは、末尾を切るのではなく、左右で違う部分（改訂前・改訂後など）が残るように縮める（PC のヘッダーと同じ）
+      if (s && nmEl.scrollWidth > nmEl.clientWidth + 1) nmEl.textContent = App.fitName(s.name, S[1 - i] && S[1 - i].name, nmEl, nmEl.clientWidth - 2);
       b.classList.toggle('empty', !s);
       b.setAttribute('aria-label', `${side(i)}のファイル：${s ? s.name : '未選択'}`);
     });

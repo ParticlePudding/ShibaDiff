@@ -22,7 +22,7 @@ PAIRS = [
 
 
 def blocks(status):
-    m = re.search(r'差分 \S+ / (\d+) 箇所', status)
+    m = re.search(r'変更箇所 \S+ / (\d+)', status)
     return int(m.group(1)) if m else None
 
 

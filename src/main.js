@@ -170,6 +170,11 @@ const App = (() => {
     return m;
   }
   function disposeSide(s) { if (s && s.pdf) { try { s.pdf.destroy(); } catch (e) { } } }
+  /* 読み込みの世代（左・右）。重いファイルを読んでいる間に、別のファイルを落とす・閉じる・入れ替えると、
+     後から読み終えた古いファイルが画面を上書きしていた（Gemini のコードレビュー No.6）。
+     読み終えたときに世代が変わっていたら、その結果は捨てる */
+  const loadGen = [0, 0];
+  const bumpGen = (...sides) => sides.forEach(i => loadGen[i]++);
   // 変更履歴の残る Word 文書を読み込んだときの通知。左右をまとめて読み込んだときは、1つの通知にまとめる（あとの通知で前の通知が消えないように）
   function noticeTracked(sides) {
     const t = sides.filter(i => S[i] && S[i].tracked).map(i => `${i ? '右' : '左'}の「${S[i].name}」（挿入 ${S[i].tracked.ins}・削除 ${S[i].tracked.del}）`);
@@ -179,14 +184,18 @@ const App = (() => {
   async function loadFile(side, file) {
     if (!await confirmForget([side], '別のファイルを読み込む', false)) return;
     dropNotices(side);  // その側の前のファイルについての案内だけを捨てる（反対側の案内は残す）
+    const g = ++loadGen[side];
     try {
-      await withBusy(`${file.name} を読み込み中…`, async () => {
+      const done = await withBusy(`${file.name} を読み込み中…`, async () => {
         const bytes = new Uint8Array(await file.arrayBuffer());
         const s = { name: file.name, size: file.size, mtime: file.lastModified, bytes, key: `${file.name}|${file.size}|${file.lastModified}`, file };
         await prepare(s, side);
+        if (g !== loadGen[side]) { disposeSide(s); return false; }
         disposeSide(S[side]);
         S[side] = s;
+        return true;
       });
+      if (!done) return;
       changed([side]);
       noticeTracked([side]);
     } catch (e) {
@@ -199,6 +208,7 @@ const App = (() => {
   async function loadPair(files, rel) {
     if (!await confirmForget([0, 1], '別のファイルを読み込む', false)) return false;
     dropNotices();  // 左右とも読み込み直すので、前の案内はすべて捨てる
+    const g = [0, 1].map(i => ++loadGen[i]);
     let failed = false; // 読み込めなかったものがあれば、その通知を残す（変更履歴の通知で上書きしない）
     for (let i = 0; i < 2; i++) {
       if (!files[i]) continue;
@@ -207,10 +217,13 @@ const App = (() => {
           const f = files[i], bytes = new Uint8Array(await f.arrayBuffer());
           const s = { name: f.name, size: f.size, mtime: f.lastModified, bytes, key: `${f.name}|${f.size}|${f.lastModified}`, file: f };
           if (rel && rel !== f.name) s.rel = rel;
-          await prepare(s, i); disposeSide(S[i]); S[i] = s;
+          await prepare(s, i);
+          if (g[i] !== loadGen[i]) { disposeSide(s); return; }
+          disposeSide(S[i]); S[i] = s;
         });
       } catch (e) { failed = true; notice(`「${files[i].name}」を読み込めませんでした。${errMsg(e)}`, true, 12000, i); }
     }
+    if (g.some((x, i) => x !== loadGen[i])) { flushNotices(); return false; } // 読んでいる間に、別の操作で左右が替わった
     for (let i = 0; i < 2; i++) if (!files[i]) { disposeSide(S[i]); S[i] = null; }
     // 先に各画面へ「文書が変わった」ことを知らせてから表示を切り替える（逆だと、古い比較結果を新しい文書で描こうとして失敗する）
     const fromFolder = app.mode === 'folder';
@@ -491,7 +504,8 @@ const App = (() => {
     const info = $('.slot-info', el);
     if (!s) { info.innerHTML = '<span class="meta"></span>'; return; }
     let meta = `${KIND[s.kind] || s.kind}`;
-    if (s.rel) meta = `<span title="フォルダの中の場所：${esc(s.rel)}">${esc(s.rel.slice(0, s.rel.lastIndexOf('/') + 1))}</span>・` + meta;
+    // フォルダの中の場所は文字で前に付ける（以前は HTML の <span> を入れたまま esc していて、タグが文字のまま見えていた。Gemini のコードレビュー No.14）
+    if (s.rel && s.rel.includes('/')) meta = s.rel.slice(0, s.rel.lastIndexOf('/') + 1) + '・' + meta;
     if (s.size) meta += `・${fmtSize(s.size)}`;
     if (s.mtime && s.bytes) meta += `・${fmtDate(s.mtime)}`;
     if (s.kind === 'pdf') meta += `・${s.pageCount}ページ`;
@@ -502,7 +516,7 @@ const App = (() => {
     if (s.kind === 'text' || s.kind === 'binary') {
       html += `<select data-act="enc" title="文字コード（変更すると、この文字コードとして読み直します）">${Enc.LIST.map(e => `<option value="${e}"${e === s.enc ? ' selected' : ''}>${Enc.NAMES[e]}</option>`).join('')}</select>`;
     }
-    html += `<span class="meta" title="${esc(meta)}">${esc(meta)}</span><span class="grow"></span>`;
+    html += `<span class="meta" title="${esc((s.rel ? 'フォルダの中の場所：' + s.rel + '\n' : '') + meta)}">${esc(meta)}</span><span class="grow"></span>`;
     html += `<button data-act="close" title="閉じる"><i data-i="x"></i></button>`;
     info.innerHTML = html;
   }
@@ -569,7 +583,7 @@ const App = (() => {
   async function closeSide(side) {
     const s = S[side]; if (!s) return;
     if (!await confirmForget([side], '閉じる')) return;
-    dropNotices(side); flushNotices(); disposeSide(s); S[side] = null; changed([side]);
+    bumpGen(side); dropNotices(side); flushNotices(); disposeSide(s); S[side] = null; changed([side]);
   }
 
   /* ---------- tabs ---------- */
@@ -711,14 +725,14 @@ const App = (() => {
     // 変更点のコメントは左右の組（左のキー||右のキー）に付く。入れ替えると別の組になり、付けたコメントは表示されなくなるので知らせる
     // （消えてはいない。もう一度入れ替えると戻る）
     const had = S[0] && S[1] ? Object.keys(Notes.all()).length : 0;
-    S = [S[1], S[0]]; updateSlot(0); updateSlot(1);
+    bumpGen(0, 1); S = [S[1], S[0]]; updateSlot(0); updateSlot(1);
     $('#busyLive').textContent = `左右を入れ替えました（左 ${S[0] ? S[0].name : 'なし'} ／ 右 ${S[1] ? S[1].name : 'なし'}）`;
     TV.invalidate(); PageMatch.invalidate(); PV.invalidate(0); PV.invalidate(1); OV.invalidate();
     if (had) toast(`左右を入れ替えました（コメント ${had} 件は、元の左右に戻すと再び表示されます）`, false, 7000);
   };
   $('#btnClear').onclick = async () => {
     if (!await confirmForget([0, 1], 'すべて閉じる')) return;
-    dropNotices(); toast(''); S.forEach(disposeSide); S = [null, null]; changed([0, 1]);
+    bumpGen(0, 1); dropNotices(); toast(''); S.forEach(disposeSide); S = [null, null]; changed([0, 1]);
   };
 
   /* ---------- global drag & drop ---------- */
@@ -834,7 +848,7 @@ ${ops}
 <tr><td>重ね合わせが使えない</td><td>左右とも <b>PDF か画像</b>のときだけ使えます。Word や Excel は、一度 PDF に保存してから読み込んでください</td></tr>
 <tr><td>スキャンが少しずれて違いだらけ</td><td>${at('「表示の設定」パネル', 'メニューの「表示の設定」')}で<b>「ずれの許容」</b>を上げるか、<b>「自動位置合わせ」</b>を押してください</td></tr>
 <tr><td>読めない形式がある</td><td>DocuWorks（.xdw）・古い Office（.doc / .xls / .ppt）・TIFF はそのまま読めません。PDF や新しい形式（.docx / .xlsx など）にしてから読み込んでください</td></tr>
-<tr><td>左右を逆に入れた</td><td>${at('上のファイル名の右の ▾ でファイル欄を開き、⇄ で入れ替えます', '上のファイル名を押して「左右を入れ替え」を押します')}</td></tr>
+<tr><td>左右を逆に入れた</td><td>${at('上のファイル名の右の <i data-i="chevron-right"></i>（たたんだファイル欄を開くボタン）でファイル欄を開き、⇄ で入れ替えます', '上のファイル名を押して「左右を入れ替え」を押します')}</td></tr>
 <tr><td>動作が重い</td><td>重ね合わせでは${at('「表示の設定」パネル', 'メニューの「表示の設定」')}の<b>「解像度」</b>を「軽量」にしてください</td></tr>
 <tr><td>文字化けしている</td><td>${at('ファイル欄', '上のファイル名を押した画面')}の<b>「文字コード」</b>を選び直してください</td></tr>
 <tr><td>書き込みを残したい</td><td>ペンや付箋の書き込みは、閉じると消えます。${at('', 'メニューの')}<b>「注釈を保存」</b>でファイルに残すか、<b>「レポート」</b>・<b>「印刷 / PDF」</b>で出力してください</td></tr>
@@ -845,7 +859,7 @@ ${ops}
 ${det('ファイルの読み込み・対応形式', `<ul>
 <li><b>PC</b>：画面の左半分にドロップすると左、右半分にドロップすると右に入ります（2つまとめてドロップも可）。上のファイル名をクリックして選ぶこともでき、選ぶ画面で2つまとめて選ぶと左右に入ります</li>
 <li><b>スマホ・タブレット</b>：上の「左」「右」をタップして選びます（2つまとめて選べます）。ページと重ね合わせは2本指で拡大・縮小できます。フォルダ比較は PC だけで使えます</li>
-${m ? '' : '<li><b>画面を広く使う</b>：左右とも読み込むと、ファイル欄は自動でたたまれます（ファイル名の右の ▾ で開く）。「全画面」でヘッダも隠せます（<kbd>Esc</kbd> で戻る）</li>'}
+${m ? '' : '<li><b>画面を広く使う</b>：左右とも読み込むと、ファイル欄は自動でたたまれます（ファイル名の右の <i data-i="chevron-right"></i> で開く）。「全画面」でヘッダも隠せます（<kbd>Esc</kbd> で戻る）</li>'}
 <li><b>対応形式</b>：PDF、Word（.docx）、Excel（.xlsx）、PowerPoint（.pptx）、画像（PNG / JPEG / GIF / BMP / WebP）、テキスト・CSV・ソースコードなど（文字コードは自動で判定：Shift_JIS / EUC-JP / JIS / UTF-8 / UTF-16）</li>
 <li><b>読めない形式</b>：DocuWorks（.xdw）・古い Office（.doc / .xls / .ppt）・TIFF。PDF や新しい形式にしてから読み込んでください</li>
 <li><b>Word</b>：ヘッダー・フッター・脚注・コメントも比べます。変更履歴が残っているときは知らせて、変更をすべて承諾した状態の文字で比べます</li>
@@ -891,7 +905,7 @@ ${det('重ね合わせ比較', `<ul>
 <li><b>使えるファイル</b>：左右とも PDF か画像のときだけです。Word などは元の見た目と違う表示になるため対象外です。元のアプリで PDF にするか、画像で保存してから読み込んでください</li>
 <li><b>色の見方</b>：赤＝左にだけある（変更前）、青＝右にだけある（変更後）、紫＝形は同じで、色・文字の太さ・わずかな位置だけが違う（色の違いは「色の違いも検出」で切り替え。紙のスキャンでは最初はオフ）。変更箇所は橙色の枠と番号で示します。1画素ほどのずれ・太さの違いや、数画素ずれただけの所は、紫で塗るだけで枠を付けず、件数にも数えません</li>
 <li><b>変更一覧</b>：文字のある PDF どうしなら、枠に重なる文字を「変更前 → 変更後」で添えます（画像・スキャンでは出ません）。レポートにも載ります</li>
-<li><b>見方</b>：差分ハイライト・透かし重ね・スワイプ・点滅・並べて表示。1組ずつ見るか、全ページを縦に並べてスクロールで見るかも選べます${m ? '' : '（ツールバーの <i data-i="file"></i> が1組ずつ、<i data-i="gallery-vertical-end"></i> が全ページ）'}</li>
+<li><b>見方</b>：違いを色分け・透かし重ね・スワイプ・点滅・並べて表示。1組ずつ見るか、全ページを縦に並べてスクロールで見るかも選べます${m ? '' : '（ツールバーの <i data-i="file"></i> が1組ずつ、<i data-i="gallery-vertical-end"></i> が全ページ）'}</li>
 ${m ? '' : '<li><b>パネル</b>：左に「結果」（変更一覧・凡例・全ページ一括チェック）、右に「表示の設定」（感度・位置合わせ・ページの対応）。見出しの ⇆ で反対側へ移し、« » でたためます（配置は覚えます）</li>'}
 <li><b>スキャン</b>：開いたときに自動で位置と傾きを合わせます（「自動位置合わせ」でやり直し）。細かなずれを違いにしたくないときは「ずれの許容」を上げてください</li>
 <li><b>位置合わせ</b>：今のページ（全ページ表示では青い札の付いたページ）の組に効きます。欄の上に「左 n ／ 右 m ページの右を動かします」と出ます。「動かす側」で左・右を選べます</li>
@@ -912,7 +926,7 @@ ${det('プライバシー', '<ul><li>すべての処理はこのブラウザの�
   }
   $('#btnHelp').onclick = () => modal({ title: 'ヘルプ', wide: true, html: helpHtml(typeof Mobile !== 'undefined' && Mobile.on()) });
 
-  Object.assign(app, { resetDrag: () => { dragDepth = 0; }, setMode, showSlots, setFull, loadFile, loadPair, setTab, updateSlot, visualOnly, paperScan, hfLines, hfBand, hfWould, pdfLineAt });
+  Object.assign(app, { resetDrag: () => { dragDepth = 0; }, setMode, showSlots, setFull, loadFile, loadPair, setTab, updateSlot, visualOnly, paperScan, fitName, hfLines, hfBand, hfWould, pdfLineAt });
   return app;
 })();
 

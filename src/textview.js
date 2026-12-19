@@ -944,14 +944,17 @@ const TV = (() => {
   // 区切り文字は側ごとに見る（Excel とそれを書き出した CSV を比べる組では、左右で区切りが違う）
   function dropCols(arr, side) {
     const tb = tableSide(side); if (!tb || !st.skipCols.size) return arr;
-    const joiner = tb.sep;
+    /* CSV は、値を消した行だけ引用符が外れると（"1,200" → 1,200）、消していない行と書き方が変わって、ない違いが出る。
+       また引用符を外したまま , でつなぐと、列の区切りがずれて違う行が同じになる（Gemini のコードレビュー No.2）。
+       CSV は全部の行を同じ書き方で書き直す（区切り・引用符・改行を含む値だけを引用符で囲む） */
+    const csv = tb.sep === ',', quote = v => /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
     return arr.map(l => {
       if (!l || /^===== /.test(l)) return l;
       const c = splitRow(l, tb.sep);
       if (c.length < 2) return l;
       let hit = false;
       for (const i of st.skipCols) if (i < c.length && c[i] !== '') { c[i] = ''; hit = true; }
-      return hit ? c.join(joiner) : l;
+      return csv ? c.map(quote).join(',') : hit ? c.join(tb.sep) : l;
     });
   }
   /* 変わった列の手がかり。返り値：'3列目「小麦」 B12: ○ → ●' のような文の配列 */
@@ -1033,7 +1036,7 @@ const TV = (() => {
       `<span class="grow"></span><button type="button" id="ntCsv" title="変更点の一覧（確認・コメント付き）をCSVに出力"><i data-i="sheet"></i>CSV</button>` +
       // 一覧そのものにも閉じるボタンを置く（ツールバーの「変更点」に戻らなくても閉じられるように。外部の確かめ 2026-12-16）
       `<button type="button" id="ntClose" class="nt-close" title="変更点の一覧を閉じる" aria-label="変更点の一覧を閉じる"><i data-i="x"></i></button></div>` +
-      `<div class="nt-hint muted">差分を選ぶと、ここで「確認済・要確認」とひとことを付けられます。レポートにも載ります。</div>`;
+      `<div class="nt-hint muted">変更箇所を選ぶと、ここで「確認済・要確認」とひとことを付けられます。レポートにも載ります。</div>`;
   }
   const EOL_ID = 't:eol:0';
   function eolItem() {
@@ -1044,7 +1047,7 @@ const TV = (() => {
     if (!notesOn()) return;
     if (!S[0] || !S[1]) { ntPanel.innerHTML = '<div class="nt-empty muted">左右にファイルを読み込むと、差分ごとにコメントを付けられます</div>'; return; }
     const n = st.blocks.length, eol = eolItem();
-    ntPanel.innerHTML = notesHead() + `<div class="nt-list">${n ? Array.from({ length: n }, (_, i) => noteItemHtml(i)).join('') : (eol ? '' : '<div class="nt-empty muted">差分はありません</div>')}${eol}</div>`;
+    ntPanel.innerHTML = notesHead() + `<div class="nt-list">${n ? Array.from({ length: n }, (_, i) => noteItemHtml(i)).join('') : (eol ? '' : '<div class="nt-empty muted">違いはありません</div>')}${eol}</div>`;
     $('#ntCsv', ntPanel).onclick = exportNotesCsv;
     $('#ntClose', ntPanel).onclick = () => { setNotes(false); const b = $('#tNotes'); if (b.offsetParent) b.focus(); };
     const ei = $('.nt-eol', ntPanel);
@@ -1174,7 +1177,7 @@ const TV = (() => {
     } else {
       let dl = 0, il = 0, cl = 0;
       for (const r of st.rows) { if (r.t === 'c') cl++; else if (r.t === 'd') dl++; else if (r.t === 'i') il++; }
-      msg = `差分 <b>${st.cur >= 0 ? st.cur + 1 : '-'} / ${n}</b> 箇所<span>変更 ${fmtNum(cl)}行・左のみ ${fmtNum(dl)}行・右のみ ${fmtNum(il)}行</span>`;
+      msg = `変更箇所 <b>${st.cur >= 0 ? st.cur + 1 : '-'} / ${n}</b><span>変更 ${fmtNum(cl)}行・左のみ ${fmtNum(dl)}行・右のみ ${fmtNum(il)}行</span>`;
       // 移動したかたまりの数（出どころと行き先で2つになるので、組の数にする）
       const nmv = st.moves ? st.moves.size / 2 : 0;
       if (nmv >= 1) msg += `<span title="消えて増えたのではなく、同じ中身が別の場所へ動いたものです。一覧の「⇄ 移動」で相手へ移れます">（うち移動 ${fmtNum(nmv)} 組）</span>`;
@@ -1183,13 +1186,15 @@ const TV = (() => {
       if (hfCount()) msg += `<span title="ページの端にあって毎ページ繰り返される行（版名・ページ番号・部署名など）です。行の対応付けからも外しているので、差分の箇所には数えません。［比較条件］の「ヘッダー・フッター」で戻せます">（ヘッダー・フッターの ${fmtNum(hfCount())} 行は、比較から外しています）</span>`;
       /* 外していないときでも、差分の多くがヘッダー・フッターなら知らせる（この機能は6人から要望されたもので、
          既定は「比較する」のままにしているため、気づかないと使われない） */
-      else { const h = hfDiffRows(); if (h.n >= 5 && h.n * 5 >= h.tot) msg += `<span style="color:#b45309" title="版名・ページ番号・部署名のように毎ページ繰り返される行です">※ 差分 ${fmtNum(h.tot)} 行のうち ${fmtNum(h.n)} 行はヘッダー・フッターです（［比較条件］の「ヘッダー・フッター」で外せます）</span>`; }
+      else { const h = hfDiffRows(); if (h.n >= 5 && h.n * 5 >= h.tot) msg += `<span style="color:#b45309" title="版名・ページ番号・部署名のように毎ページ繰り返される行です">※ 違う ${fmtNum(h.tot)} 行のうち ${fmtNum(h.n)} 行はヘッダー・フッターです <button type="button" id="hfOnBtn" class="mini">ヘッダー・フッターを外す</button></span>`; }
       const nn = noNLSide();
       if (nn >= 0) msg += `<span style="color:#b45309">（末尾の改行の有無も異なります：${nn ? '右' : '左'}は改行なしで終わる）</span>`;
       if ([0, 1].some(i => S[i].kind === 'binary' && S[i].bytes && S[i].bytes.length > Enc.DUMP_MAX)) msg += `<span>（バイナリは先頭 ${fmtSize(Enc.DUMP_MAX)} だけを表示・比較しています。それより後ろの違いは数に含みません）</span>`;
     }
     $('#textStatus').innerHTML = `${msg}${wideMsg}${opts().pos ? '<span style="color:#b45309">　※ 同じ行番号どうしで比較しています（行のずれは合わせていません）</span>' : ''}<span class="grow"></span><span>左: ${esc(sideInfo(S[0]))}</span><span>右: ${esc(sideInfo(S[1]))}</span>`;
     const go = $('#goOverlay'); if (go) go.onclick = () => App.setTab('overlay');
+    // その場で外せるようにする（読んでから［比較条件］を探しに行く手間をなくす。デザインレビュー 2026-12-19）
+    const hb = $('#hfOnBtn'); if (hb) hb.onclick = () => { $('#oHf').value = 'auto'; Settings.set('hfSkip', 'auto'); toast('ヘッダー・フッターを自動で見つけて外しました（［比較条件］で戻せます）'); };
   }
 
   /* ---- export ---- */
@@ -1266,7 +1271,7 @@ const TV = (() => {
     // 失敗したときに、何も起きないまま終わらせない（4回目のレビューで、12万行のファイルで
     // 通知もエラーもなく、ダウンロードも始まらなかったと R10 が報告）
     try { p = unified(); } catch (e) { console.error(e); return toast(`パッチを作れませんでした（${e && e.name || 'エラー'}）。ファイルが大きすぎる可能性があります`, true, 9000); }
-    if (!p) return toast('差分がないため出力するものはありません');
+    if (!p) return toast('違いがないため出力するものはありません');
     // 両方が同じ日本語の文字コードなら、その文字コードで書き出す（元ファイルに当てられるように）
     const e0 = S[0].kind === 'text' ? S[0].enc : 'utf-8', e1 = S[1].kind === 'text' ? S[1].enc : 'utf-8';
     let enc = e0 === e1 && /^(shift_jis|euc-jp|iso-2022-jp)$/.test(e0) ? e0 : 'utf-8';
@@ -1294,7 +1299,7 @@ const TV = (() => {
     if (!S[0] || !S[1]) return toast('左右にファイルを読み込んでください');
     const o = await Report.options('text', 'テキスト比較のレポート', '出力する内容を選んでください。',
       [{ k: 'range', label: '載せる行', type: 'radio', def: bigReport() ? 'ctx' : 'view',
-        choices: [['view', '画面と同じ（「違う行だけ表示」の設定に従う）'], ['all', 'すべての行'], ['ctx', '差分と前後3行だけ']],
+        choices: [['view', '画面と同じ（「違う行だけ表示」の設定に従う）'], ['all', 'すべての行'], ['ctx', '違う行と前後3行だけ']],
         // 行数が多いと、すべての行を載せたレポートは数十MBになり、開くのに何分もかかる（4回目のレビューで4人が報告）
         note: bigReport() ? `行数が多いので「差分と前後3行だけ」を選んでいます（すべての行にすると、およそ ${fmtNum(Math.round(estReportMB()))}MB になります）` : '' },
         { k: 'layout', label: '並べ方', type: 'radio', def: 'side', choices: [['side', '左右に並べる'], ['unified', '一列（変更前→変更後の順）']] },
@@ -1344,7 +1349,7 @@ const TV = (() => {
     let cl = 0, dl = 0, il = 0; for (const r of st.rows) { if (r.t === 'c') cl++; else if (r.t === 'd') dl++; else if (r.t === 'i') il++; }
     const co = opts();
     const HFCOND = { auto: 'ヘッダー・フッターを自動で見つけて比較から外す', mm: `ヘッダー・フッターを上端 ${Settings.get('hfTop')}mm・下端 ${Settings.get('hfBottom')}mm${+Settings.get('hfLeft') ? `・左端 ${Settings.get('hfLeft')}mm` : ''}${+Settings.get('hfRight') ? `・右端 ${Settings.get('hfRight')}mm` : ''} で比較から外す` };
-    const cond = [co.ws === 'change' ? '空白の量を無視' : co.ws === 'all' ? '空白を無視' : '', co.ignoreCase ? '大小文字無視' : '', co.blank ? '空行無視' : '', co.zen ? '全角半角無視' : '', co.pos ? '行のずれを合わせない（同じ行番号どうし）' : '', (co.pos ? '' : HFCOND[co.hf]) || '', st.skipCols.size ? `比較しない列 ${[...st.skipCols].sort((x, y) => x - y).map(i => `${i + 1}列目`).join('・')}` : '', co.fold ? '差分のみ表示' : ''].filter(Boolean).join('、') || 'なし（完全一致で比較）';
+    const cond = [co.ws === 'change' ? '空白の量を無視' : co.ws === 'all' ? '空白を無視' : '', co.ignoreCase ? '大小文字無視' : '', co.blank ? '空行無視' : '', co.zen ? '全角半角無視' : '', co.pos ? '行のずれを合わせない（同じ行番号どうし）' : '', (co.pos ? '' : HFCOND[co.hf]) || '', st.skipCols.size ? `比較しない列 ${[...st.skipCols].sort((x, y) => x - y).map(i => `${i + 1}列目`).join('・')}` : '', co.fold ? '違う行だけ表示' : ''].filter(Boolean).join('、') || 'なし（完全一致で比較）';
     const [h0, h1] = o.files ? await Promise.all([Report.sha256(S[0].bytes), Report.sha256(S[1].bytes)]) : ['', ''];
     // 画面の状態表示に出していることのうち、受け取った人が知らないと読み違えるもの
     const extra = [];
@@ -1420,7 +1425,7 @@ tr.fold td{background:#eef3fb;color:#4c6a96;text-align:center;font-family:sans-s
       })()}</td><td class="b">${cutRows(x, 0)}</td><td class="a">${cutRows(x, 1)}</td><td>${nst[x.st]}</td><td>${esc(x.text).replace(/\n/g, '<br>')}${x.text && (x.by || x.at) ? `<div class="by">${esc(x.by)}${x.by ? '・' : ''}${x.at ? fmtDate(x.at) : ''}</div>` : ''}</td></tr>`).join('') + '</tbody></table><h2>比較結果</h2>';
     const html = `<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>比較レポート - ${esc(S[0].name)} / ${esc(S[1].name)}</title><style>${css}</style></head><body>
 <h1>比較レポート</h1>
-<div class="meta">作成日時: ${fmtDate(Date.now())}　<b>差分 ${st.blocks.length} 箇所</b>（変更 ${cl} 行・左のみ ${dl} 行・右のみ ${il} 行）${noNLSide() >= 0 ? `　<b style="color:#b45309">末尾の改行の有無も異なります（${noNLSide() ? '右' : '左'}は改行なしで終わる）</b>` : ''}${extra.map(t => `<br>※ ${esc(t)}`).join('')}${o.cond ? `${extra.length ? '<br>' : '　'}比較条件: ${esc(cond)}<br>
+<div class="meta">作成日時: ${fmtDate(Date.now())}　<b>変更箇所 ${st.blocks.length}</b>（変更 ${cl} 行・左のみ ${dl} 行・右のみ ${il} 行）${noNLSide() >= 0 ? `　<b style="color:#b45309">末尾の改行の有無も異なります（${noNLSide() ? '右' : '左'}は改行なしで終わる）</b>` : ''}${extra.map(t => `<br>※ ${esc(t)}`).join('')}${o.cond ? `${extra.length ? '<br>' : '　'}比較条件: ${esc(cond)}<br>
 <span class="legend">${uni ? '<span>− 変更前・左だけにある行（赤）</span><span>＋ 変更後・右だけにある行（青）</span><span>変わった文字：変更前＝取り消し線、変更後＝下線</span>' : '<span>＊ 変更（変更前＝赤・取り消し線、変更後＝青・下線）</span><span>− 左だけにある行（赤）</span><span>＋ 右だけにある行（青）</span>'}</span>` : ''}</div>
 ${noteTable}
 ${uni ? `<table class="files"><tr><th>左</th><td>${info(S[0], h0)}</td></tr><tr><th>右</th><td>${info(S[1], h1)}</td></tr></table>

@@ -4,10 +4,11 @@ const PV = (() => {
   const wrap = $('#pvWrap'), cols = $$('.pv-col', wrap);
   const COLORS = ['#e53935', '#1e88e5', '#43a047', '#fb8c00', '#8e24aa', '#212121', '#fdd835'];
   const st = {
+    // 枠の既定は緑：印影の赤と見分け、追加（右）を表す青ともぶつからないように（デザインレビュー 2026-12-19。以前は青）
     tool: 'select', color: '#e53935', width: +store.get('pv:width', 2), zoom: store.get('pv:zoom', 'fitw'),
     rot: [0, 0], sides: [null, null], ann: [{}, {}], sel: null, dirty: [true, true], expect: [null, null],
     // 道具ごとの色（マーカーは黄色の蛍光ペン、枠は印影の赤と見分けやすい青、付箋は黄色）
-    toolColor: Object.assign({ pen: '#e53935', marker: '#fdd835', rect: '#1e88e5', note: '#fdd835' }, store.get('pv:toolColor', {})),
+    toolColor: Object.assign({ pen: '#e53935', marker: '#fdd835', rect: '#43a047', note: '#fdd835' }, store.get('pv:toolColor', {})),
     undo: [], redo: []
   };
   const scrollEl = side => $('.pv-scroll', cols[side]);
@@ -150,7 +151,9 @@ const PV = (() => {
     return +st.zoom * 96 / 72;
   }
   let observers = [null, null];
+  const buildGen = [0, 0]; // ページを読んでいる間にファイルが替わったら、古い組み立てをやめる（Gemini のコードレビュー No.13）
   async function build(side) {
+    const g = ++buildGen[side];
     st.dirty[side] = false;
     const col = cols[side], sc = scrollEl(side);
     if (observers[side]) observers[side].disconnect();
@@ -161,7 +164,8 @@ const PV = (() => {
     if (!S[side]) { sc.innerHTML = `<div class="pv-empty">${side ? '右' : '左'}のファイルが読み込まれていません<br>上の欄${TOUCH ? 'をタップして選んで' : 'にドロップして'}ください</div>`; return; }
     let pages;
     try { pages = await S[side].getPages(); }
-    catch (e) { sc.innerHTML = `<div class="pv-empty">ページを表示できません: ${esc(e.message || String(e))}</div>`; return; }
+    catch (e) { if (g !== buildGen[side]) return; sc.innerHTML = `<div class="pv-empty">ページを表示できません: ${esc(e.message || String(e))}</div>`; return; }
+    if (g !== buildGen[side]) return;
     loadAnn(side);
     const sd = st.sides[side] = { pages, slots: [], z: 1 };
     const frag = document.createDocumentFragment();

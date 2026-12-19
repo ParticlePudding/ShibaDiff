@@ -2,7 +2,7 @@
 const OV = (() => {
   const view = $('#ovView');
   const st = {
-    mode: 'diff', l: 0, r: 0, dx: 0, dy: 0, ang: 0, resF: 1, zoom: 'fit', regions: [], regIdx: -1, cache: new Map(), alignMsg: new Map(), notPaper: false,
+    mode: 'diff', l: 0, r: 0, dx: 0, dy: 0, ang: 0, resF: 1, zoom: 'fit', regions: [], regIdx: -1, cache: new Map(), alignMsg: new Map(), notPaper: new Map(), pageChk: new Set(), tolUser: false,
     blink: 0, blinkOn: false, hand: false, dirty: true, out: null, base: null, cl: null, cr: null, scanning: false, gen: 0,
     align: new Map() // ページの組み合わせごとの位置合わせ量 "l:r" -> [dx, dy]
   };
@@ -11,7 +11,35 @@ const OV = (() => {
      v1.5.14 までは「画像ファイルか、文字のない PDF」を一律スキャン扱いにしていたため、
      画面の取り込み・版下・ベクター図面でも 2px のずれを許してしまい、1px のずれ・小さな文字・色の違いを
      見落としていた（4回目のレビューで R02・R07・R10・R12 が報告。要件 FR-OV-06 にも反していた） */
-  const scanMode = () => !st.notPaper && [0, 1].some(i => App.paperScan(S[i]));
+  // 文書として紙の取り込みか（ずれの許容・解像度の既定を決める）
+  const scanMode = () => [0, 1].some(i => App.paperScan(S[i]));
+  /* ページの組ごとに、紙の取り込みとして比べるか。文書が紙の取り込みでも、次の組は紙ではないとして、ずれを許さずに比べる。
+     - 'vector'：そのページは線や文字を図形で描いている（1 ページ目だけ紙を取り込んだ PDF の、後ろの図面のページなど。ChatGPT のコードレビュー 4.2）
+     - 'exact' ：自動の位置合わせが X0・Y0・回転0 で、インクも十分にある（画面から書き出した画像。R16）
+     以前は最初の組で「紙ではない」と分かると、文書全体のずれの許容を 0 にしていた。
+     白紙に近い表紙がたまたま 0 になると、後ろの紙のページまで位置合わせをしなくなった（Gemini のコードレビュー No.5） */
+  const pairScan = key => scanMode() && !st.notPaper.has(key);
+  // 組ごとの「ずれの許容」。紙ではない組は 0。利用者がつまみを動かしたら、どの組もその値
+  const tolFor = key => (pairScan(key) || st.tolUser) ? (+$('#ovTolPx').value || 0) : 0;
+  async function checkPages(key, l, r) {
+    if (!scanMode() || st.pageChk.has(key)) return;
+    st.pageChk.add(key);
+    const sides = [[0, l], [1, r]].filter(([i, n]) => S[i] && S[i].paperScan && n >= 0);
+    // 紙を取り込んだ側が、どちらも PDF で、そのページが図形で描かれているときだけ（JPEG などの画像は、ページを調べられない）
+    if (!sides.length || sides.some(([i]) => S[i].kind !== 'pdf')) return;
+    const v = await Promise.all(sides.map(([i, n]) => PDF.isScan(S[i].pdf, n + 1)));
+    if (!v.some(Boolean)) st.notPaper.set(key, 'vector');
+  }
+  // ページの中にインク（白でない所）が十分あるか。白紙に近いページは、ずれがなくても自動の位置合わせが 0 になる
+  function inked(cv) {
+    const w = 120, h = Math.max(1, Math.round(cv.height / cv.width * w));
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const x = c.getContext('2d', { willReadFrequently: true }); x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.drawImage(cv, 0, 0, w, h);
+    const d = x.getImageData(0, 0, w, h).data; let n = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] < 600) n++;
+    c.width = c.height = 0;
+    return n / (w * h) > 0.02;
+  }
   // 見た目だけで比べる組か（文字で比べられない）。言葉の使い分けに使う
   const visualPair = () => [0, 1].some(i => App.visualOnly(S[i]));
   const pairKey = () => `${st.l}:${st.r}`;
@@ -70,8 +98,10 @@ const OV = (() => {
     const pg = pgL || pgR; if (!pg || !pg.h || !h) return { top: 0, bot: 0, left: 0, right: 0 };
     const k = h / pg.h;
     const b0 = App.hfBand(0), b1 = App.hfBand(1);
-    return { top: Math.max(b0.top, b1.top) * k, bot: Math.max(b0.bottom, b1.bottom) * k,
-      left: Math.max(b0.left || 0, b1.left || 0) * k, right: Math.max(b0.right || 0, b1.right || 0) * k };
+    const pt = { top: Math.max(b0.top, b1.top), bot: Math.max(b0.bottom, b1.bottom), left: Math.max(b0.left || 0, b1.left || 0), right: Math.max(b0.right || 0, b1.right || 0) };
+    // mm：結果の注意に、入力と同じ単位で出すため（px で出して、入れた 20mm と結びつかなかった。デザインレビュー 2026-12-19）
+    const mm = v => Math.round(v * 25.4 / 72 * 10) / 10;
+    return { top: pt.top * k, bot: pt.bot * k, left: pt.left * k, right: pt.right * k, mm: { top: mm(pt.top), bot: mm(pt.bot), left: mm(pt.left), right: mm(pt.right) } };
   }
 
   function fillSelect(sel, n, v) {
@@ -180,12 +210,12 @@ const OV = (() => {
     const b = lumData(cr, W, H, o.dx, o.dy, o.ang, col ? cb : null); await sleep(0);
     // ずれの許容（px）：スキャン画像は既定で2px、CADやWordから作ったPDFは0px（小さな変更を見落とさないため）
     // 許容幅は「標準（2400px）での px」として扱い、解像度に合わせて換算する（どの解像度でも同じ実寸の幅になるように）
-    const tolSet = +$('#ovTolPx').value || 0, tol = tolSet > 0;
+    const tolSet = o.tol !== undefined ? o.tol : (+$('#ovTolPx').value || 0), tol = tolSet > 0;
     const rad = tol ? Math.max(1, Math.round(tolSet * (o.tolF || o.resF))) : 0;
     // スキャン画像は2段階のしきい値で比べる：片側に「はっきり濃い」画素（STRONG 未満）があり、
     // 反対側の近く（許容幅の中）に「薄くても」インク（WEAK 未満）が1つもないときだけ差分にする。
     // 縮小や回転で細い線が薄くなっても、消えたとは判定しない（大きな図面のスキャンで誤検出が多発するのを防ぐ）
-    const scan = scanMode() && tol && !photoPair(cl, cr) && !exactPair(cl, cr, [o.dx, o.dy, o.ang]), STRONG = 170, WEAK = Math.min(250, STRONG + thr);
+    const scan = (o.scan !== undefined ? o.scan : scanMode()) && tol && !photoPair(cl, cr) && !exactPair(cl, cr, [o.dx, o.dy, o.ang]), STRONG = 170, WEAK = Math.min(250, STRONG + thr);
     // 両方にインクがある画素（相手側も INK より濃い）は、濃さの差が 1.5 倍を超えたときだけ差分にする。
     // 同じ文字でも、細い線（明朝体の横線など、太さ1画素ほど）の縁の濃さは描くたびにわずかに揺れることがあり（差は 60〜70 ほど）、
     // 既定のしきい値（60）をわずかに超えて「変わっていない文字に枠が出る」ため。片側にしかない線・文字は、これまでどおりのしきい値で拾う
@@ -203,7 +233,8 @@ const OV = (() => {
       drawR(x, sq, o.dx, o.dy, o.ang);
       const d = x.getImageData(0, 0, W, H).data, m = new Uint8Array(W * H);
       // 回転させたときの縁は半透明になるので、しっかり覆われている所だけを「比べられる」とする
-      for (let i = 0, j = 0; j < m.length; i += 4, j++) m[j] = d[i + 3] > 250 ? 1 : 0;
+      // 右をずらして左の外へはみ出した所も、左の画像がないので比べられない（右にだけあると出てしまう。Gemini のコードレビュー No.4）
+      for (let i = 0, j = 0; j < m.length; i += 4, j++) m[j] = d[i + 3] > 250 && j % W < cl.width && j < W * cl.height ? 1 : 0;
       /* 縁から rad+1 画素は、ずれの許容が「反対側のない所」を覗いてしまうため、ここも比較から外す。
          横・縦の2回に分けて縮める（まとめて見ると画素数×許容幅の2乗になり、大きな画像で待たされる） */
       const er = rad + 1;
@@ -710,7 +741,8 @@ const OV = (() => {
     if (res.shrinkNote) notes.push(res.shrinkNote);
     // 検査範囲（ヘッダー・フッターの帯）を外して比べていることを、結果に出す（黙って狭めない）
     if (res.band && (res.band.top >= 1 || res.band.bot >= 1 || res.band.left >= 1 || res.band.right >= 1)) {
-      const bb = res.band, parts = [['上端', bb.top], ['下端', bb.bot], ['左端', bb.left], ['右端', bb.right]].filter(q => q[1] >= 1).map(q => `${q[0]} ${Math.round(q[1])}px`);
+      const bb = res.band, mmv = bb.mm || {}, parts = [['上端', 'top'], ['下端', 'bot'], ['左端', 'left'], ['右端', 'right']].filter(q => bb[q[1]] >= 1)
+        .map(q => mmv[q[1]] != null ? `${q[0]} ${mmv[q[1]]}mm` : `${q[0]} ${Math.round(bb[q[1]])}px`);
       notes.push(`検査範囲を狭めています：${parts.join('・')} は比べていません`
         + `（ヘッダー・フッターを外す設定）。全体を比べるには、右の「検査範囲」を「ページ全体」にしてください`);
     } else if (Settings.get('hfSkip') !== 'off' && !visualPair()) {
@@ -718,8 +750,6 @@ const OV = (() => {
         + '「検査範囲」を「端の幅で外す」にすると、指定した mm で外せます');
     }
     // 「戻して比べています」と書くと、そのあと利用者が許容を 3px に上げても文言が食い違う（R02 B5 と同じ指摘）
-    if (st.notPaper) notes.push('ぴったり重なる画像（紙の取り込みではない）と分かったので、ずれの許容を 0 に戻しました。'
-      + '紙を取り込んだ文書で細かなずれを拾いすぎるときは、「ずれの許容」を増やしてください');
     if (res.spread) notes.push('画像全体に細かな違い（圧縮のノイズ・描き直しなど）があり、ひとつながりになるため、'
       + 'はっきり変わった部分（色を塗った部分が密に集まった所）だけに枠を付けています。細かな違いは色の塗りで確かめてください');
     if (res.moved) notes.push(`位置のずれ・文字の太さの違いだけの ${res.moved} か所は、紫で示し、変更には数えていません`);
@@ -756,13 +786,14 @@ const OV = (() => {
     const key = `${l}:${r}`;
     let off = [0, 0, 0], autoMsg = '';
     // 一度合わせた組に戻ったときも、同じ説明を出す（消えると、位置合わせが外れたのかと不安になる。R13 が報告）
+    if (cl && cr) { await checkPages(key, l, r); if (stale()) return null; }
     if (st.align.has(key)) { off = st.align.get(key); autoMsg = st.alignMsg.get(key) || ''; }
-    else if (cl && cr && scanMode() && photoPair(cl, cr)) {
+    else if (cl && cr && pairScan(key) && photoPair(cl, cr)) {
       st.align.set(key, off);
       autoMsg = '<br><span class="muted">写真のような画像のため、自動の位置合わせはしていません（ずれているときは「自動位置合わせ」を押してください）</span>';
       st.alignMsg.set(key, autoMsg);
     }
-    else if (cl && cr && scanMode()) {
+    else if (cl && cr && pairScan(key)) {
       off = st.slots ? await autoAlign(cl, cr) : await withBusy('スキャン画像の位置を合わせています…', () => autoAlign(cl, cr));
       if (stale()) return null;
       st.align.set(key, off);
@@ -773,23 +804,19 @@ const OV = (() => {
          （5回目のレビューで R16 が「差異は見つかりませんでした」と断言されたと報告。
           ずれの許容を 0 にすると、同じ組で 2 箇所・1,819 画素の差が出ることを確認）。
          最初の組で分かった時点で、ずれの許容を 0 に戻し、その理由を画面に出す */
-      if (!st.notPaper && off[0] === 0 && off[1] === 0 && !off[2] && +$('#ovTolPx').value > 0) {
-        st.notPaper = true;
-        $('#ovTolPx').value = 0; $('#ovTolVal').textContent = '0';
-        st.cache.clear(); rcache.clear(); staleScan();
-        setTimeout(() => { if (App.tab === 'overlay') update(); }, 0);
-      }
+      if (off[0] === 0 && off[1] === 0 && !off[2] && inked(cl) && inked(cr)) st.notPaper.set(key, 'exact');
       const jpegOnly = S.every(s => s && s.kind === 'image') && S.some(s => s.lossy);
       const fmt = S.some(s => s && /jpeg/.test(s.mime || '')) ? 'JPEG' : '劣化のある WebP';
-      autoMsg = `<br><span class="muted">${jpegOnly ? `${fmt} は写真や紙の取り込みに使う形式のため、ずれを許して` : '紙を取り込んだ画像のため、'}自動で位置合わせしました（X ${off[0]} / Y ${off[1]}px${off[2] ? ` / 回転 ${off[2]}°` : ''}）`
+      if (!st.notPaper.has(key)) autoMsg = `<br><span class="muted">${jpegOnly ? `${fmt} は写真や紙の取り込みに使う形式のため、ずれを許して` : '紙を取り込んだ画像のため、'}自動で位置合わせしました（X ${off[0]} / Y ${off[1]}px${off[2] ? ` / 回転 ${off[2]}°` : ''}）`
         + `${jpegOnly ? '。画面から書き出した図なら、「ずれの許容」を 0 にすると小さな違いも拾えます' : ''}</span>`;
       st.alignMsg.set(key, autoMsg);
     }
     /* 「ずれの許容」を 0 から 3px に上げても「ずれを許さずに比べています」と出たままだった
        （5回目のレビューで R02 が報告）。いまの許容を文言に反映する */
-    if (!autoMsg && cl && cr && !scanMode() && visualPair()) {
-      const tol = +$('#ovTolPx').value;
-      autoMsg = '<br><span class="muted">ぴったり重なる画像として、'
+    if (!autoMsg && cl && cr && !pairScan(key) && (visualPair() || st.notPaper.has(key))) {
+      const tol = tolFor(key), why = st.notPaper.get(key);
+      autoMsg = '<br><span class="muted">' + (why === 'vector' ? 'このページは線や文字を図形で描いた（紙の取り込みではない）ため、'
+        : why === 'exact' ? 'この組はぴったり重なる画像（紙の取り込みではない）として、' : 'ぴったり重なる画像として、')
         + (tol > 0 ? `${tol}px までのずれを許して比べています（細かな違いも拾うには「ずれの許容」を 0 にしてください）`
           : 'ずれを許さずに比べています（位置がずれているときは「自動位置合わせ」を押してください）')
         + '</span>';
@@ -798,12 +825,13 @@ const OV = (() => {
     let res = null;
     if (cl && cr && (st.mode === 'diff' || sideNeedsDiff())) {
       const bd = bandPx(pgL, pgR, cl.height), thr = thrVal(), faint = $('#ovFaint').checked;
-      const dk = [thr, faint, dx, dy, ang, resF, tolF, bd.top, bd.bot, bd.left, bd.right, colorCheck(), $('#ovTolPx').value].join(':');
+      const ptol = tolFor(key), pscan = pairScan(key);
+      const dk = [thr, faint, dx, dy, ang, resF, tolF, bd.top, bd.bot, bd.left, bd.right, colorCheck(), ptol, pscan].join(':');
       res = diffCached(cl, cr, dk);
       if (!res && o.noDiff) return { l, r, cl, cr, dx, dy, ang, res: null, lite: true, autoMsg, scale, resF, both: !!(pl && pr),
         pgW: (pgL || pgR) ? (pgL || pgR).w : 0, pgH: (pgL || pgR) ? (pgL || pgR).h : 0 };
       if (!res) {
-        res = await diffImage(cl, cr, thr, faint, { dx, dy, ang, resF, tolF, bandTop: bd.top, bandBot: bd.bot, bandLeft: bd.left, bandRight: bd.right });
+        res = await diffImage(cl, cr, thr, faint, { dx, dy, ang, resF, tolF, tol: ptol, scan: pscan, bandTop: bd.top, bandBot: bd.bot, bandLeft: bd.left, bandRight: bd.right });
         res.band = bd;
         if (stale()) return null;
         diffKeep(cl, cr, dk, res);
@@ -906,7 +934,7 @@ const OV = (() => {
         c.strokeStyle = '#fff'; c.lineWidth = Math.max(2, kr / 6); c.beginPath();
         c.moveTo(x - kr * 0.25, ky - kr * 0.45); c.lineTo(x - kr * 0.6, ky); c.lineTo(x - kr * 0.25, ky + kr * 0.45);
         c.moveTo(x + kr * 0.25, ky - kr * 0.45); c.lineTo(x + kr * 0.6, ky); c.lineTo(x + kr * 0.25, ky + kr * 0.45); c.stroke();
-        c.font = 'bold 22px sans-serif'; c.fillStyle = tint ? colL : 'rgba(192,80,77,.9)'; c.fillText('◀ 左', Math.max(8, x - 80), 30); c.fillStyle = tint ? colR : 'rgba(58,143,74,.9)'; c.fillText('右 ▶', Math.min(W2 - 70, x + 12), 30);
+        c.font = 'bold 22px sans-serif'; c.fillStyle = tint ? colL : 'rgba(180,35,24,.9)'; c.fillText('◀ 左', Math.max(8, x - 80), 30); c.fillStyle = tint ? colR : 'rgba(11,87,176,.9)'; c.fillText('右 ▶', Math.min(W2 - 70, x + 12), 30);
       };
       v.drawSwipe();
       // 境界は全ページ共通（どのページで動かしても、表示中のページすべてに反映）
@@ -934,7 +962,7 @@ const OV = (() => {
         c.fillStyle = '#fff'; c.fillRect(0, 0, W2, H2);
         if (on) drawR(c, cr, dx, dy, ang); else c.drawImage(cl, 0, 0);
         shadeBand(c, v);
-        c.font = 'bold 26px sans-serif'; c.fillStyle = on ? 'rgba(58,143,74,.95)' : 'rgba(192,80,77,.95)';
+        c.font = 'bold 26px sans-serif'; c.fillStyle = on ? 'rgba(11,87,176,.95)' : 'rgba(180,35,24,.95)';
         c.fillText(on ? '右' : '左', 14, 34);
       };
       v.frame(st.blinkOn);
@@ -1090,15 +1118,21 @@ const OV = (() => {
   // 見えていないページの描画は捨てる（メモリを使いすぎないように）。仮の枠に戻す
   function releaseSlot(s) {
     if (!s.v) return;
-    const els = [...s.body.children];
+    // 並べて表示では、ページは左右の列（.pcol）の中にある。列の中の絵を見る
+    // （列そのものを見ていて、大きさが取れず、仮の枠が壊れていた。Gemini のコードレビュー No.7）
+    const els = [...s.body.children].map(el => el.classList.contains('pcol') ? (el.querySelector('canvas, .ov-ph') || el) : el);
+    for (const c of $$('canvas', s.body)) { const w = c.width, h = c.height; c.dataset.w = c.dataset.w || w; c.dataset.h = c.dataset.h || h; }
     const ph = els.map(el => { const x = document.createElement('div'); x.className = 'ov-ph'; x.textContent = '描画中…'; x.dataset.w = el.width || el.dataset.w; x.dataset.h = el.height || el.dataset.h; x.dataset.scale = el.dataset.scale; placeCanvas(x, el.dataset.half === '1'); return x; });
+    // 描いた画素のメモリをすぐ手放す（要素を外しただけでは、ガベージコレクションまで残る）
+    for (const c of $$('canvas', s.body)) c.width = c.height = 0;
     s.body.replaceChildren(...ph); s.v = null;
   }
   /* 描いたページは、画面から離れてもすぐには捨てない（戻ったときに「描画中…」で待たされないように。
      スマホの並べて表示で、スクロールのたびに読み込みが起きると報告された）。
      描いた画素の合計が KEEP_PX を超えたら、今のページから遠いものから仮の枠に戻す。画面の近くのページは捨てない */
-  const KEEP_PX = 48e6;
-  const slotPx = s => [...s.body.children].reduce((n, c) => n + (c.width ? c.width * c.height : 0), 0);
+  let KEEP_PX = 48e6;
+  // 並べて表示では、絵は列（.pcol）の中にあるので、中まで数える（直下だけ数えて常に 0 になり、メモリを手放さなかった。Gemini No.7）
+  const slotPx = s => $$('canvas', s.body).reduce((n, c) => n + c.width * c.height, 0);
   function trimSlots() {
     if (!st.slots) return;
     const c = st.curSlot ? st.curSlot.k : 0;
@@ -1259,7 +1293,7 @@ const OV = (() => {
      （利用者の要望 2026-12-19。以前はページの中で最初の箇所に戻っていた） */
   let seek = 0;
   function gotoRegion(d) {
-    if (st.mode !== 'diff' && st.mode !== 'side') return toast('前・次の変更は「差分ハイライト」と「並べて表示」で使えます');
+    if (st.mode !== 'diff' && st.mode !== 'side') return toast('前・次の変更は「違いを色分け」と「並べて表示」で使えます');
     const v = st.cur, n = v && v.regions ? v.regions.length : 0;
     if (n) {
       const to = v.regIdx < 0 ? (d > 0 ? 0 : n - 1) : v.regIdx + d;
@@ -1390,14 +1424,18 @@ const OV = (() => {
     const W = renderWidth(pl[p.l], pr[p.r]), fk = fileKeys();
     const a = await renderAt(0, p.l, W), b = await renderAt(1, p.r, W);
     const key = `${p.l}:${p.r}`;
+    await checkPages(key, p.l, p.r); if (stop() || fk !== fileKeys()) return null;
     let off = st.align.get(key);
     if (!off) {
-      off = scanMode() && !photoPair(a, b) ? await autoAlign(a, b) : [0, 0, 0]; if (stop()) return null;
+      off = pairScan(key) && !photoPair(a, b) ? await autoAlign(a, b) : [0, 0, 0]; if (stop()) return null;
       if (fk !== fileKeys()) return null; // 途中でファイルが変わった：位置合わせの結果を、新しいファイルの組に残さない
-      if (scanMode()) st.align.set(key, off);
+      if (pairScan(key)) {
+        if (off[0] === 0 && off[1] === 0 && !off[2] && inked(a) && inked(b)) st.notPaper.set(key, 'exact');
+        st.align.set(key, off);
+      }
     }
     const bdS = bandPx(pl[p.l], pr[p.r], a.height);
-    const res = await diffImage(a, b, thrVal(), $('#ovFaint').checked, { dx: off[0], dy: off[1], ang: off[2], resF: resFactor(pl[p.l], pr[p.r]), tolF: tolFactor(pl[p.l], pr[p.r]), bandTop: bdS.top, bandBot: bdS.bot, bandLeft: bdS.left, bandRight: bdS.right });
+    const res = await diffImage(a, b, thrVal(), $('#ovFaint').checked, { dx: off[0], dy: off[1], ang: off[2], resF: resFactor(pl[p.l], pr[p.r]), tolF: tolFactor(pl[p.l], pr[p.r]), tol: tolFor(key), scan: pairScan(key), bandTop: bdS.top, bandBot: bdS.bot, bandLeft: bdS.left, bandRight: bdS.right });
     return { ...p, kind: 'pair', regs: res.regions.length, pct: res.ink ? res.changed / res.ink * 100 : 0, res, off };
   }
   /* ---- ページ表示・注釈タブ用：ページの組の変更箇所を、各ページの座標（pt）で返す ---- */
@@ -1534,7 +1572,7 @@ const OV = (() => {
     if (!pl || !pr) return toast('左右に文書を読み込んでください');
     const o = await Report.options('overlay', '重ね合わせ比較のレポート',
       '出力する内容を選び、下のボタンで載せるページを選んでください。<br><span class="muted">追加・削除されたページは、どちらを選んでも載せます。変更のないページは一覧にだけ載せます（「すべてのページ」を選ぶと画像も載せます）。ページ数が多いと時間がかかります。</span>',
-      [{ k: 'layout', label: '画像の並べ方', type: 'radio', def: 'diff', choices: [['diff', '差分画像（重ねた画像）'], ['side', '左右に並べる'], ['both', '差分画像＋左右に並べる']] },
+      [{ k: 'layout', label: '画像の並べ方', type: 'radio', def: 'diff', choices: [['diff', '色分けした画像（重ねた画像）'], ['side', '左右に並べる'], ['both', '色分けした画像＋左右に並べる']] },
         Report.qualityField,
         { k: 'files', label: 'ファイル情報（SHA-256）', type: 'check', def: true },
         { k: 'cond', label: '比較条件', type: 'check', def: true },
@@ -1568,7 +1606,7 @@ const OV = (() => {
           if (o.layout !== 'side') {
             const cv = document.createElement('canvas'); cv.width = res.W; cv.height = res.H;
             const c = cv.getContext('2d'); c.putImageData(res.img, 0, 0); drawBoxesOn(c, res.regions, -1, ids);
-            parts.push(`<figure><img src="${Report.jpeg(cv, maxW)}" alt=""><figcaption>差分画像：赤＝左にだけある（削除・変更前）、青＝右にだけある（追加・変更後）、紫＝形は同じ（色・太さ・わずかな位置だけが違う。色以外は変更に数えない）、橙の枠＝変更箇所。変化量 ${r.pct.toFixed(2)}%${offTxt}</figcaption></figure>`);
+            parts.push(`<figure><img src="${Report.jpeg(cv, maxW)}" alt=""><figcaption>色分けした画像：赤＝左にだけある（削除・変更前）、青＝右にだけある（追加・変更後）、紫＝形は同じ（色・太さ・わずかな位置だけが違う。色以外は変更に数えない）、橙の枠＝変更箇所。変化量 ${r.pct.toFixed(2)}%${offTxt}</figcaption></figure>`);
             cv.width = cv.height = 0;
           }
           if (o.layout !== 'diff') {
@@ -1950,7 +1988,7 @@ const OV = (() => {
   $('#ovHfShade').onchange = () => { Settings.set('ovHfShade', $('#ovHfShade').checked); update(); };
   $('#ovColor').onchange = () => { staleScan(); st.cache && rcache.clear(); update(); };
   let tolT = 0;
-  $('#ovTolPx').oninput = () => { staleScan(); $('#ovTolVal').textContent = $('#ovTolPx').value; clearTimeout(tolT); tolT = setTimeout(update, 150); };
+  $('#ovTolPx').oninput = () => { st.tolUser = true; staleScan(); $('#ovTolVal').textContent = $('#ovTolPx').value; clearTimeout(tolT); tolT = setTimeout(update, 150); };
   const setOff = () => {
     const sg = offSign();
     st.dx = sg * Math.round(+$('#ovDx').value || 0) || 0; st.dy = sg * Math.round(+$('#ovDy').value || 0) || 0;
@@ -1970,7 +2008,10 @@ const OV = (() => {
   $('#ovAuto').onclick = async () => {
     if (!ovUsable()) return refuseOv();
     if (!st.cl || !st.cr) return toast('左右に文書を読み込んでください');
+    // 合わせている間にページやファイルが替わったら、古いページの結果を今の組に入れない（Gemini のコードレビュー No.13）
+    const pk = pairKey(), fk = fileKeys();
     const [dx, dy, ang] = await withBusy('位置を合わせています…', async () => autoAlign(st.cl, st.cr));
+    if (pk !== pairKey() || fk !== fileKeys()) return;
     const sg = offSign();
     $('#ovDx').value = sg * dx || 0; $('#ovDy').value = sg * dy || 0; $('#ovRot').value = sg * ang || 0; setOff();
     toast(`${moveL() ? '左' : '右'}の位置を補正しました（横 ${sg * dx || 0}px・縦 ${sg * dy || 0}px${ang ? `・傾き ${sg * ang}°` : ''}）`);
@@ -2056,7 +2097,7 @@ const OV = (() => {
     st.gen++; st.scanning = false; // 実行中の描画・位置合わせ・一括チェックは捨てる（前のファイルの結果を残さないように）
     st.l = 0; st.r = 0; st.cache.clear(); st.dirty = true; $('#ovScanRes').innerHTML = '';
     // ファイルが変わったら位置合わせ量を必ず0に戻す
-    st.align.clear(); st.dx = 0; st.dy = 0; st.ang = 0; st.notPaper = false; showOffset();
+    st.align.clear(); st.dx = 0; st.dy = 0; st.ang = 0; st.notPaper.clear(); st.pageChk.clear(); st.tolUser = false; showOffset();
     // 「1px程度のずれを無視」はスキャン画像のときだけ既定でON（CADやWordから作ったPDFでは小さな変更を見落とさないようOFF）
     $('#ovTolPx').value = scanMode() ? 2 : 0; $('#ovTolVal').textContent = $('#ovTolPx').value;
     // 紙のスキャン（文字のないPDF）は、紙の地色や印刷のムラを拾わないよう色の比較を既定でオフ。画像・文字のあるPDFはオン
@@ -2080,5 +2121,6 @@ const OV = (() => {
     if (e.key === ' ' && st.mode === 'blink' && st.blinkFrame) { st.blinkFrame(); return true; }
     return false;
   }
-  return { activate, deactivate, invalidate, onKey, st, regionsFor, usable: ovUsable, setPages: (l, r) => { st.l = l; st.r = r; } };
+  return { activate, deactivate, invalidate, onKey, st, regionsFor, usable: ovUsable, setPages: (l, r) => { st.l = l; st.r = r; },
+    _slotPx: () => st.slots ? st.slots.filter(x => x.v).reduce((n, x) => n + slotPx(x), 0) : 0, _trim: trimSlots, _keep: v => { KEEP_PX = v; } };
 })();
