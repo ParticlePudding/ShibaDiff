@@ -617,19 +617,27 @@ const OV = (() => {
     if (!v) return liveViews().forEach(drawSide);
     const sd = v.side; if (!sd) return;
     const hl = $('#ovSideHl').checked && sd.res, boxes = $('#ovBoxes').checked && sd.res;
+    /* 変更箇所に色を付けた画像は、今のページの分だけ覚えておく。枠の選択・確認の状態を変えるたびに
+       全画素を塗り直していたため、並べて表示では押してから反映まで待たされた（利用者の報告 2026-12-19） */
+    const ck = hl ? sd.res : null, cache = hl && sd.hlCache && sd.hlCache.res === ck ? sd.hlCache : null;
+    const ims = [];
     sd.canvases.forEach((cv, k) => {
       const c = cv.getContext('2d');
-      c.fillStyle = '#fff'; c.fillRect(0, 0, cv.width, cv.height);
-      if (k === 0) c.drawImage(v.cl, 0, 0); else drawR(c, v.cr, v.dx, v.dy, v.ang);
-      if (hl) {
-        const im = c.getImageData(0, 0, cv.width, cv.height), d = im.data, m = sd.res.mask, want = k + 1;
-        const col = k ? [26, 115, 232] : [229, 50, 45];
-        for (let j = 0; j < m.length; j++) if (m[j] === want) { const q = j * 4; d[q] = col[0]; d[q + 1] = col[1]; d[q + 2] = col[2]; }
-        else if (m[j] === 3) { const q = j * 4; d[q] = (d[q] + 156) >> 1; d[q + 1] = (d[q + 1] + 54) >> 1; d[q + 2] = (d[q + 2] + 181) >> 1; } // 色の変化：その色を残して紫を混ぜる
-        c.putImageData(im, 0, 0);
+      if (cache) c.putImageData(cache.ims[k], 0, 0);
+      else {
+        c.fillStyle = '#fff'; c.fillRect(0, 0, cv.width, cv.height);
+        if (k === 0) c.drawImage(v.cl, 0, 0); else drawR(c, v.cr, v.dx, v.dy, v.ang);
+        if (hl) {
+          const im = c.getImageData(0, 0, cv.width, cv.height), d = im.data, m = sd.res.mask, want = k + 1;
+          const col = k ? [26, 115, 232] : [229, 50, 45];
+          for (let j = 0; j < m.length; j++) if (m[j] === want) { const q = j * 4; d[q] = col[0]; d[q + 1] = col[1]; d[q + 2] = col[2]; }
+          else if (m[j] === 3) { const q = j * 4; d[q] = (d[q] + 156) >> 1; d[q + 1] = (d[q + 1] + 54) >> 1; d[q + 2] = (d[q + 2] + 181) >> 1; } // 色の変化：その色を残して紫を混ぜる
+          c.putImageData(im, 0, 0); ims.push(im);
+        }
       }
       if (boxes) drawBoxesOn(c, v.regions, v.regIdx, v.noteIds);
     });
+    if (!cache) sd.hlCache = hl && v === st.cur && ims.length === 2 ? { res: ck, ims } : null;
   }
   const pctText = p => p < 0.01 ? '0.01%未満' : (p >= 100 ? '100' : p >= 10 ? p.toFixed(1) : p.toFixed(2)) + '%';
   /* 左右のページの大きさが大きく違うときの注意。同じ幅に縮めて重ねるので、中身の倍率がずれて全面が差になる
@@ -887,12 +895,15 @@ const OV = (() => {
   const drawSwipes = () => liveViews().forEach(v => v.drawSwipe && v.drawSwipe());
   // 今のページ（パネルの結果・位置合わせ・前後の変更の対象）を切り替える
   function setCurrent(v) {
+    // 色付けを覚えておくのは今のページだけ（メモリを使いすぎないように）
+    if (st.cur && st.cur !== v && st.cur.side) st.cur.side.hlCache = null;
     st.cur = v;
     st.l = v.l; st.r = v.r; st.dx = v.dx; st.dy = v.dy; st.ang = v.ang; st.scale = v.scale; st.resF = v.resF;
     st.cl = v.cl; st.cr = v.cr; st.out = v.out; st.base = v.base; st.side = v.side; st.regions = v.regions; st.regIdx = v.regIdx;
     showOffset();
     $('#ovStats').innerHTML = v.stats;
     renderOvNotes();
+    takeWant(v);
   }
   function selectPages(pl, pr) {
     fillSelect($('#ovLPage'), pl ? pl.length : 0, st.l); fillSelect($('#ovRPage'), pr ? pr.length : 0, st.r);
@@ -1185,15 +1196,47 @@ const OV = (() => {
     const n = v && v.regions ? v.regions.length : 0;
     if (n && v.regIdx >= 0) $('#busyLive').textContent = `変更箇所 ${v.regIdx + 1} / ${n}`;
   }
+  /* 前・次の変更：このページの最後（最初）まで来たら、変更のある次（前）のページへ移り、その最初（最後）の箇所を選ぶ。
+     片側だけのページ（追加・削除）にも止まる。最後のページの最後の箇所（最初のページの最初の箇所）で止まる
+     （利用者の要望 2026-12-19。以前はページの中で最初の箇所に戻っていた） */
+  let seek = 0;
   function gotoRegion(d) {
-    const v = st.cur;
-    if ((st.mode !== 'diff' && st.mode !== 'side') || !v || !v.regions.length) return toast('このページに変更箇所はありません');
-    const n = v.regions.length, to = v.regIdx + d;
-    if (v.regIdx >= 0 && (to >= n || to < 0)) {
-      const more = Math.max($('#ovLPage').options.length, $('#ovRPage').options.length) > 2 ? '。ほかのページの変更は、ページを送るか「全ページの差分を調べる」で確かめてください' : '';
-      toast(d > 0 ? `このページの変更箇所はここまでです（最初の箇所に戻りました）${more}` : `このページの最初の変更箇所です（最後の箇所に移りました）${more}`, false, 5000);
+    if (st.mode !== 'diff' && st.mode !== 'side') return toast('前・次の変更は「差分ハイライト」と「並べて表示」で使えます');
+    const v = st.cur, n = v && v.regions ? v.regions.length : 0;
+    if (n) {
+      const to = v.regIdx < 0 ? (d > 0 ? 0 : n - 1) : v.regIdx + d;
+      if (to >= 0 && to < n) return selectRegion(v, to, true);
     }
-    selectRegion(v, (to + n) % n, true);
+    return seekPage(d);
+  }
+  async function seekPage(d) {
+    const pairs = allPairs(); if (!pairs.length) return;
+    const my = ++seek, k0 = pairIndex(pairs);
+    let shown = false;
+    const tm = setTimeout(() => { if (my === seek) { shown = true; $('#busyLive').textContent = '変更のあるページを探しています…'; toast(d > 0 ? '次の変更を探しています…' : '前の変更を探しています…'); } }, 400);
+    try {
+      for (let j = k0 + d; j >= 0 && j < pairs.length; j += d) {
+        const p = pairs[j];
+        if (p.l < 0 || p.r < 0) return arrive(p, d, true);
+        const info = await regionsFor(p.l, p.r);
+        if (my !== seek) return;
+        if (info && info.regions.length) return arrive(p, d, false);
+      }
+      if (my === seek) toast(d > 0 ? 'これが最後の変更箇所です' : 'これが最初の変更箇所です', false, 3500);
+    } finally { clearTimeout(tm); if (shown && my === seek) $('#busyLive').textContent = ''; }
+  }
+  function arrive(p, d, one) {
+    st.wantReg = one ? null : { l: p.l, r: p.r, last: d < 0 };
+    st.l = p.l; st.r = p.r; go();
+    if (one) toast(p.l < 0 ? `右の ${p.r + 1} ページは右だけにあるページです（追加）` : `左の ${p.l + 1} ページは左だけにあるページです（削除）`, false, 3500);
+  }
+  // ページを移ってきたとき、そのページの最初（前へ戻ったときは最後）の変更箇所を選ぶ
+  function takeWant(v) {
+    const w = st.wantReg; if (!w || v.l !== w.l || v.r !== w.r) return;
+    if (v.lite || (st.mode === 'side' && v.side && !v.side.res)) return;   // まだ変更箇所を調べていない（調べ終えたら、もう一度来る）
+    st.wantReg = null;
+    const n = v.regions ? v.regions.length : 0; if (!n) return;
+    requestAnimationFrame(() => { if (st.cur === v) selectRegion(v, w.last ? n - 1 : 0, true); });
   }
 
   // 変更箇所を選ぶ（枠を太くし、「結果」パネルの入力欄をその箇所にする）。scroll なら表示位置も合わせる
@@ -1266,7 +1309,8 @@ const OV = (() => {
   const noteCls = id => { const nv = Notes.get(id); return !nv ? '' : nv.st === 'ok' ? ' nt-ok' : nv.st === 'ask' ? ' nt-ask' : ' nt-c'; };
   Notes.on(id => {
     if (App.tab !== 'overlay') return;
-    drawBoxes();
+    // 確認の状態を変えた箇所のあるページだけを描き直す（全ページを描き直すと、押してから反映まで待たされる）
+    if (id) liveViews().filter(x => x.noteIds && x.noteIds.includes(id)).forEach(x => drawBoxes(x)); else drawBoxes();
     const v = st.cur, box = $('#ovNotes');
     if (!v || !box) return;
     const i = id ? v.noteIds.indexOf(id) : -1;

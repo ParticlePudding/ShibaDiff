@@ -40,7 +40,15 @@ const Notes = (() => {
     const o = load(k), cur = o[id] || { st: '', text: '', at: 0, by: '', label: '' };
     const v = { ...cur, ...patch, at: Date.now(), by: Settings.get('author') || cur.by || '' };
     if (!v.st && !v.text) delete o[id]; else o[id] = v;
-    save(k); subs.forEach(f => f(id));
+    save(k); notify(id);
+  }
+  /* 知らせる先（枠の描き直しなど）は、押したボタンの見た目が変わってから、まとめて呼ぶ。
+     その場で呼ぶと、描き直しが終わるまでボタンが反応しないように見えた（利用者の報告 2026-12-19） */
+  let pend = null;
+  function notify(id) {
+    if (pend) { pend.add(id); return; }
+    pend = new Set([id]);
+    requestAnimationFrame(() => setTimeout(() => { const ids = pend; pend = null; ids.forEach(x => subs.forEach(f => f(x))); }, 0));
   }
   // 注釈ファイルからの読み込み（今の組に足す。同じ id は読み込んだ方を使う）
   function merge(obj) { const k = pairKey(); if (!k) return 0; const o = load(k), c = clean(obj); Object.assign(o, c); save(k); subs.forEach(f => f(null)); return Object.keys(c).length; }
