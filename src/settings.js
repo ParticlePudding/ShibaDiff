@@ -8,7 +8,9 @@ const Settings = (() => {
     /* ヘッダー・フッターを比較から外すか。'off'＝外さない（既定。比較ツールが黙って違いを隠さないため）/
        'auto'＝毎ページ繰り返される端の行を見つけて外す / 'mm'＝上端・下端から指定した mm を外す。
        テキスト比較と重ね合わせで同じ設定を使う（タブごとに入れ直さなくてよいように） */
-    hfSkip: 'off', hfTop: 20, hfBottom: 20
+    hfSkip: 'off', hfTop: 20, hfBottom: 20,
+    /* 重ね合わせを開いたら、全ページの差分を自動で調べる（1分を超えそうなら途中で尋ねる） */
+    ovAutoScan: true
   };
   const cur = Object.assign({}, DEF, store.get('settings', {}));
   const subs = [];

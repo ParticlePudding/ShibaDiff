@@ -949,6 +949,8 @@ html.m .pd{padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px
 html.m .pd-panel{width:100%;max-height:none;border-radius:0}
 @media (min-width:700px){html.m .pd{padding:24px;align-items:center}html.m .pd-panel{width:min(620px,100%);max-height:100%;border-radius:14px}}
 
+.ov-auto{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:12.5px;color:var(--muted)}
+
 </style>
 </head>
 <body>
@@ -1162,6 +1164,7 @@ html.m .pd-panel{width:100%;max-height:none;border-radius:0}
             </div>
             <h4>全ページ一括チェック</h4>
             <button id="ovScan"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/><path d="m16 16-1.9-1.9"/></svg><span class="lbl">全ページの差分を調べる</span></button>
+            <label class="ov-auto" title="短く済むとき（1分以内の見込み）は自動で調べ、長くかかりそうなら途中で尋ねます"><input type="checkbox" id="ovAutoScan">開いたら自動で調べる</label>
             <div id="ovScanRes" style="margin-top:6px"></div>
           </div>
         </aside>
@@ -1883,7 +1886,9 @@ const Settings = (() => {
     /* ヘッダー・フッターを比較から外すか。'off'＝外さない（既定。比較ツールが黙って違いを隠さないため）/
        'auto'＝毎ページ繰り返される端の行を見つけて外す / 'mm'＝上端・下端から指定した mm を外す。
        テキスト比較と重ね合わせで同じ設定を使う（タブごとに入れ直さなくてよいように） */
-    hfSkip: 'off', hfTop: 20, hfBottom: 20
+    hfSkip: 'off', hfTop: 20, hfBottom: 20,
+    /* 重ね合わせを開いたら、全ページの差分を自動で調べる（1分を超えそうなら途中で尋ねる） */
+    ovAutoScan: true
   };
   const cur = Object.assign({}, DEF, store.get('settings', {}));
   const subs = [];
@@ -7832,6 +7837,7 @@ const OV = (() => {
     setCurrent(v);
     startBlink();
     mapCur();
+    planScan();
   }
 
   /* ---- 全ページ表示：全ページを縦に並べ、見えているページだけを描く ---- */
@@ -7840,6 +7846,7 @@ const OV = (() => {
   function dropSlots() { if (io) { io.disconnect(); io = null; } st.slots = null; st.curSlot = null; heading = null; }
   const pairLabel = p => `左 ${p.l < 0 ? '—' : p.l + 1} ／ 右 ${p.r < 0 ? '—' : p.r + 1}`;
   async function buildScroll(pl, pr, gen) {
+    planScan();
     const pairs = pl && pr ? await pagePairs(pl, pr) : (pl || pr).map((_, i) => ({ l: pl ? i : -1, r: pr ? i : -1 }));
     if (gen !== st.gen) return;
     if (st.mode === 'blink') st.blinkOn = false;
@@ -8240,7 +8247,23 @@ const OV = (() => {
     }
     return rcache.get(key);
   }
-  async function scan() {
+  /* ---- 全ページの差分を自動で調べる ----
+     左右を読み込んで重ね合わせを開いたら、裏で全ページの差分を調べ始める。
+     始めの2組を調べた時間から全体の時間を見積もり、1分を超えそうなら、そこで止めて続けるかを尋ねる
+     （利用者の要望 2026-12-19「ページ数が少ないときは自動で走り、多ければ確認を取る。1分待たされるとイライラするので、そこが基準」）。
+     見積もりはページ数ではなく実際にかかった時間で行う（ページの大きさ・解像度・端末の速さで大きく変わるため） */
+  st.autoSec = 60;   // 自動で調べてよい時間（秒）。試験では短くして、尋ねる流れを確かめる
+  let planned = null, declinedAt = null;   // declinedAt：「あとで」と答えたファイルの組（その組では、もう尋ねない）
+  function planScan() {
+    const key = String(st.gen0);
+    if (!Settings.get('ovAutoScan')) return;
+    if (planned === key || st.scanning || declinedAt === key || !S[0] || !S[1] || !ovUsable() || hasBinary()) return;
+    planned = key;
+    setTimeout(() => { if (planned === key && String(st.gen0) === key && !st.scanning && App.tab === 'overlay') scan({ auto: true }); }, 800);
+  }
+  const minText = sec => (sec < 90 ? `約 ${Math.max(1, Math.round(sec / 10) * 10)} 秒` : `約 ${Math.round(sec / 60)} 分`);
+  async function scan(opt = {}) {
+    if (opt instanceof Event) opt = {};
     if (st.scanning) { st.scanning = false; return; }
     if (hasBinary()) return toast('中身を読めない形式のファイルは、重ね合わせで比べられません（PDF か画像を使ってください）');
     if (!ovUsable()) return refuseOv();
@@ -8248,17 +8271,40 @@ const OV = (() => {
     if (!pl || !pr) return toast('左右に文書を読み込んでください');
     const res = $('#ovScanRes'), btn = $('#ovScan');
     st.scanning = true; $('.lbl', btn).textContent = '中止'; res.innerHTML = '';
-    const pairs = await pagePairs(pl, pr), rows = [];
-    for (let k = 0; k < pairs.length && st.scanning; k++) {
-      res.innerHTML = `<span class="muted">調べています… ${k + 1} / ${pairs.length}</span>`;
+    const my = st.scanId = (st.scanId || 0) + 1, alive = () => st.scanning && st.scanId === my;
+    const pairs = await pagePairs(pl, pr), rows = [], gen0 = st.gen0;
+    const nBoth = pairs.filter(p => p.l >= 0 && p.r >= 0).length;
+    let t0 = performance.now(), done = 0, asked = !opt.auto, declined = 0;
+    for (let k = 0; k < pairs.length && alive(); k++) {
+      res.innerHTML = `<span class="muted">${opt.auto ? '全ページを自動で調べています' : '調べています'}… ${k + 1} / ${pairs.length}</span>`;
       // 進み具合は横の欄のいちばん下に出るので、1枚目のときに見える所まで送る（1280×720 で隠れていた。R14 が報告）
-      if (!k) res.scrollIntoView({ block: 'nearest' });
-      const r = await analyzePair(pl, pr, pairs[k], () => !st.scanning);
-      if (!r || !st.scanning) break;
+      if (!k && !opt.auto) res.scrollIntoView({ block: 'nearest' });
+      const p = pairs[k], both = p.l >= 0 && p.r >= 0;
+      const r = await analyzePair(pl, pr, p, () => !alive());
+      if (!r || !alive() || st.gen0 !== gen0) break;
       delete r.res; rows.push(r);
+      if (both) done++;
+      // 自動のとき：2組（または3秒）調べたところで全体の時間を見積もり、1分を超えそうなら尋ねる
+      const el = (performance.now() - t0) / 1000;
+      if (!asked && both && (done >= 2 || el >= 3) && done < nBoth) {
+        asked = true;
+        const total = el / done * nBoth, rest = el / done * (nBoth - done);
+        if (total > st.autoSec) {
+          const go = await modal({ title: '全ページの差分を調べますか？', html: `全 ${nBoth} 組のページを調べると、あと${minText(rest)}かかる見込みです。<br><span class="muted">調べている間も、画面の操作はできます。あとで「全ページの差分を調べる」から始めることもできます。</span>`, buttons: [{ label: 'あとで', value: false }, { label: '続けて調べる', primary: true, value: true }] });
+          if (!alive() || st.gen0 !== gen0) break;
+          if (!go) { declined = total; declinedAt = String(gen0); st.scanning = false; break; }
+          t0 = performance.now() - el * 1000;
+        }
+      }
       await sleep(0);
     }
+    if (st.scanId !== my) return;   // 新しい一括チェックが始まった（この結果は古い組のもの）
     const stopped = !st.scanning; st.scanning = false; $('.lbl', btn).textContent = '全ページの差分を調べる';
+    if (st.gen0 !== gen0) { res.innerHTML = ''; return; }
+    if (declined) {
+      res.innerHTML = `<span class="muted">時間がかかるため、全ページの差分は自動では調べませんでした（全部で${minText(declined)}の見込み）。「全ページの差分を調べる」で始められます</span>`;
+      return;
+    }
     const mx = Math.max(1, ...rows.map(r => r.pct));
     const changedPages = rows.filter(r => r.regs > 0).length, adds = rows.filter(r => r.kind === 'add').length, dels = rows.filter(r => r.kind === 'del').length;
     const pg = v => v < 0 ? '<span class="muted">—</span>' : v + 1;
@@ -8273,9 +8319,11 @@ const OV = (() => {
       tr.tabIndex = 0; tr.title = 'このページの組を表示'; tr.onclick = () => open(tr);
       tr.onkeydown = e => { if ((e.key === 'Enter' || e.key === ' ') && !e.ctrlKey && !e.altKey && !e.metaKey) { e.preventDefault(); e.stopPropagation(); open(tr); } };
     });
-    // 結果は画面の下のほうに出るので、見える所まで送り、読み上げにも伝える
-    res.scrollIntoView({ block: 'nearest' });
-    $('#busyLive').textContent = `${stopped ? '途中で中止しました。' : '全ページを調べました。'}変更ありのページ ${changedPages} / ${rows.filter(r => r.kind === 'pair').length}${adds ? `、追加されたページ ${adds}` : ''}${dels ? `、削除されたページ ${dels}` : ''}`;
+    // 結果は画面の下のほうに出るので、見える所まで送り、読み上げにも伝える（自動のときは、見ている所を動かさない）
+    if (!opt.auto) res.scrollIntoView({ block: 'nearest' });
+    const said = `${stopped ? '途中で中止しました。' : '全ページを調べました。'}変更ありのページ ${changedPages} / ${rows.filter(r => r.kind === 'pair').length}${adds ? `、追加されたページ ${adds}` : ''}${dels ? `、削除されたページ ${dels}` : ''}`;
+    $('#busyLive').textContent = said;
+    if (opt.auto && !stopped) toast(said + '（一覧は「結果」の欄）', false, 5000);
   }
 
   /* ---- レポート：全ページの差分画像（枠と番号付き）と変更箇所の一覧 ---- */
@@ -8524,7 +8572,9 @@ const OV = (() => {
     if (dBack && dBack.isConnected) try { dBack.focus(); } catch (e) { }
   }
   function pinsChanged(msg) {
-    $('#ovScanRes').innerHTML = '';   // 一括チェックの結果は古い組のものなので消す
+    $('#ovScanRes').innerHTML = '';   // 一括チェックの結果は古い組のものなので消す（短く済むなら、新しい組で自動で調べ直す）
+    if (st.scanning) st.scanning = false;
+    planned = null;
     $('#ovMatchInfo').innerHTML = matchInfoHtml();
     document.dispatchEvent(new Event('pagepins'));
     if (mapOn) pmap.build();
@@ -8717,6 +8767,8 @@ const OV = (() => {
   };
   $('#ovRegPrev').onclick = () => gotoRegion(-1); $('#ovRegNext').onclick = () => gotoRegion(1);
   $('#ovScan').onclick = scan;
+  $('#ovAutoScan').checked = Settings.get('ovAutoScan') !== false;
+  $('#ovAutoScan').onchange = () => { Settings.set('ovAutoScan', $('#ovAutoScan').checked); if ($('#ovAutoScan').checked) { planned = null; declinedAt = null; if (App.tab === 'overlay' && !$('#ovScanRes').textContent.trim()) planScan(); } };
   const resSel = $('#ovRes'); resSel.value = Settings.get('ovRes');
   resSel.onchange = () => Settings.set('ovRes', resSel.value);
   /* 検査範囲：テキスト比較の「比較条件」の「ヘッダー・フッター」と同じ設定。
@@ -10032,7 +10084,7 @@ ${m ? '' : '<li><b>パネル</b>：左に「結果」（変更一覧・凡例・
 <li><b>ページの対応</b>：途中でページが増えた・減ったときも、似たページどうしを自動で組にします。スキャンで左右のページ数が同じときは、同じページ番号どうしを組にします。ページを入れ替えたときは「見た目で対応を調べ直す」を押してください（ページ数が同じで、まだ調べていないときだけ出ます）</li>
 <li><b>前・次の変更</b>：そのページの最後の変更まで来たら、変更のある次のページへ移ります（変更のないページは飛ばし、追加・削除されたページには止まります）。最後のページの最後の変更で止まります</li>
 <li><b>ページを手で合わせる</b>：自動の組がずれているときは、${m ? 'メニューの「ページを手で合わせる」' : '上の「ページを合わせる」'}で左右のページの一覧を出し、ページを反対側の同じ内容のページの行へドラッグします${m ? '（少し長押ししてから動かします）' : ''}。左右を順に押しても合わせられます。挿入されたページの直後を1回合わせれば、後ろのページもまとめて合います。合わせた組は一覧の × で外せます</li>
-<li><b>全ページの差分を調べる</b>：変更・追加・削除のあるページを一覧にします。「レポート」で画像付きの HTML に出力できます</li>
+<li><b>全ページの差分を調べる</b>：変更・追加・削除のあるページを一覧にします。「レポート」で画像付きの HTML に出力できます。開いたときに自動で調べ始め、1分を超えそうなときは続けるかを尋ねます（「開いたら自動で調べる」で切り替え）</li>
 ${m ? '' : '<li><b>キー・マウス</b>：ホイール＝縦、<kbd>Shift</kbd>+ホイール＝横、<kbd>Ctrl</kbd>+ホイール＝拡大・縮小。「移動」（<kbd>H</kbd>）ではドラッグで動かします。<kbd>PageUp</kbd> / <kbd>PageDown</kbd>（<kbd>←</kbd> <kbd>→</kbd>）でページ送り、<kbd>N</kbd> で次の変更、点滅の手動の切り替えは画像のクリックか <kbd>Space</kbd></li>'}
 </ul>`)}
 ${m ? '' : det('フォルダ比較', `<ul>

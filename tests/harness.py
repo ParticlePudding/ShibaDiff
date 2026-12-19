@@ -47,7 +47,8 @@ CHROME = os.environ.get('CHROME_PATH') or ('/usr/bin/google-chrome' if os.path.e
 
 
 class Tool:
-    def __init__(self, out_dir, width=1440, height=900, mobile=False):
+    def __init__(self, out_dir, width=1440, height=900, mobile=False, auto_scan=False):
+        self.auto_scan = auto_scan  # 重ね合わせの全ページ自動チェック（既定は切る：ほかの試験の操作とぶつからないように）
         self.out_dir = out_dir; os.makedirs(out_dir, exist_ok=True)
         self.w, self.h, self.mobile = width, height, mobile
         self.errors = []
@@ -63,6 +64,7 @@ class Tool:
         self.page.on('pageerror', lambda e: self.errors.append(f'pageerror: {e}'))
         self.page.on('dialog', lambda d: (self.errors.append(f'DIALOG({d.type}): {d.message}'), asyncio.ensure_future(d.dismiss())))
         await self.page.goto(TOOL)
+        if not self.auto_scan: await self.page.evaluate("Settings.set('ovAutoScan', false); document.querySelector('#ovAutoScan').checked = false")
         await self.page.evaluate("window.showSaveFilePicker = undefined; window.print = () => { window.__printed = document.querySelectorAll('#printArea img').length; }")
         return self
 
