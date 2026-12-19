@@ -63,7 +63,10 @@ async def large_sheet(t):
         await t.wait_for("/箇所|差異|目立った/.test(document.querySelector('#ovStats').textContent) && !document.querySelector('#busy').classList.contains('on')", 120)
         s = await t.ov_stats(); cw = await t.js("document.querySelector('#ovView canvas').width")
         t.check(f'A0スキャン（{res}）：描画の幅が {width}px 前後', abs(cw - width) <= 10, cw)
-        if res != 'high':  # 精細はスキャンのわずかなずれまで拾うため、箇所の数は確かめない
+        # 追加した四角は画像の 2500〜2750 × 1500〜1650 px（4681 × 3311 px のうち）＝ 横 53.4〜58.8%・縦 45.3〜49.8%
+        fr = await t.ov_frames()
+        t.check(f'A0スキャン（{res}）：追加した四角の場所に枠が付く（見落とさない）', t.covered(fr, 56.1, 47.6), fr)
+        if res != 'high':  # 精細はスキャンのわずかなずれまで拾うため、箇所の数は確かめない（見落としがないことは上で確かめる）
             t.check(f'A0スキャン（{res}）：細い線を誤検出せず、追加した四角の1箇所だけ', s.startswith('1 箇所'), s[:30])
         lt = max(await t.js("window.__lt") or [0])
         t.check(f'A0スキャン（{res}）：画面が2秒以上固まらない', lt < 2000, f'最長 {lt}ms')

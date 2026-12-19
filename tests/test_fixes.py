@@ -52,7 +52,14 @@ async def main():
         await t.click('#pvPrint'); await t.page.click('.dlg .foot button:has-text("右のみ")')
         await t.wait_for("window.__printed !== undefined", 30)
         n = await t.js("window.__printed")
-        t.check('印刷用の画像を作った', n is not None and n >= 1, n)
+        np_ = await t.js("PV.st.sides[1].pages.length")
+        t.check('印刷用の画像を、右のページ数と同じだけ作った', n == np_, (n, np_))
+        # 枠の既定の色は緑（#43a047）。表の画像には緑を使っていないので、緑の画素があれば枠が描き込まれている
+        g = await t.js("""(() => { const im = document.querySelector('#printArea img'); if (!im || !im.naturalWidth) return -1;
+            const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; const x = c.getContext('2d'); x.drawImage(im, 0, 0);
+            const d = x.getImageData(0, 0, c.width, c.height).data; let n = 0;
+            for (let i = 0; i < d.length; i += 4) if (d[i] < 110 && d[i + 1] > 130 && d[i + 2] < 110) n++; return n; })()""")
+        t.check('印刷用の画像に注釈（緑の枠）を描き込んでいる', g > 200, g)
 
         # --- HTMLレポート
         await t.tab('text'); rp = await t.download('#tReport'); html = open(rp, encoding='utf-8').read()

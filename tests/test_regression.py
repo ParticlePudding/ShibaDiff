@@ -38,6 +38,10 @@ async def main():
 
         await t.tab('overlay')
         t.check('重ね合わせ（PNG）で変更箇所を検出', '箇所の変更を検出' in await t.ov_stats())
+        # 件数の文言だけでなく、場所も確かめる（RevA と RevB の画素の差が大きい 3 か所：横・縦の %）
+        fr = await t.ov_frames()
+        t.check('重ね合わせ（PNG）：変わった 3 か所すべてに枠が付く', all(t.covered(fr, x, y) for x, y in ((42.3, 36.8), (24.2, 57.3), (78.0, 95.8))), fr)
+        t.check('重ね合わせ（PNG）：変わっていない右上の余白には枠が付かない', not t.covered(fr, 92, 8, 0.5), fr)
         await t.load(C + '10_PDF_テキスト/見積書_初回.pdf', C + '10_PDF_テキスト/見積書_再提出.pdf'); await t.page.wait_for_timeout(1500)
         s = await t.ov_stats()
         t.check('重ね合わせ（PDF）で3箇所を検出', s.startswith('3 箇所'), s[:40])

@@ -47,12 +47,13 @@ CHROME = os.environ.get('CHROME_PATH') or ('/usr/bin/google-chrome' if os.path.e
 
 
 class Tool:
-    def __init__(self, out_dir, width=1440, height=900, mobile=False, auto_scan=False, ov_scroll=None):
+    def __init__(self, out_dir, width=1440, height=900, mobile=False, auto_scan=False, ov_scroll=None, dpr=1):
+        # dpr：画面の拡大率（devicePixelRatio）。Retina・Windows の 200% 表示を試すときは 2
         # 重ね合わせの表示方法。None なら画面の既定（全ページ表示）。PC の古い試験は1ページ表示を前提にしているので False を既定にする
         self.ov_scroll = ov_scroll if ov_scroll is not None else (None if mobile else False)
         self.auto_scan = auto_scan  # 重ね合わせの全ページ自動チェック（既定は切る：ほかの試験の操作とぶつからないように）
         self.out_dir = out_dir; os.makedirs(out_dir, exist_ok=True)
-        self.w, self.h, self.mobile = width, height, mobile
+        self.w, self.h, self.mobile, self.dpr = width, height, mobile, dpr
         self.errors = []
         self.results = []
 
@@ -60,7 +61,7 @@ class Tool:
         self._p = await async_playwright().start()
         self.browser = await self._p.chromium.launch(executable_path=CHROME, args=['--no-sandbox'])
         self.ctx = await self.browser.new_context(viewport={'width': self.w, 'height': self.h}, accept_downloads=True,
-                                                  device_scale_factor=1, has_touch=self.mobile, is_mobile=self.mobile)
+                                                  device_scale_factor=self.dpr, has_touch=self.mobile, is_mobile=self.mobile)
         self.page = await self.ctx.new_page()
         if self.ov_scroll is False:
             await self.ctx.add_init_script("try { if (!localStorage.getItem('doccmp:settings')) localStorage.setItem('doccmp:settings', JSON.stringify({ovScroll: false, ver: 2})); } catch (e) {}")
@@ -92,9 +93,13 @@ class Tool:
 
     async def wait_for(self, expr, timeout=120):
         """CSPで eval が禁止されているため、Python側でポーリングする"""
+        # 配列を返す式は、空の配列 [] が Python では偽になり、「準備できたが 0 件」を「まだ」と取り違えて待ち続ける。
+        # 取り違えを防ぐため、配列が返ったらすぐ止める（!!(...) や .length で書く）
         t0 = time.time()
         while time.time() - t0 < timeout:
-            if await self.page.evaluate(expr): return
+            v = await self.page.evaluate(expr)
+            if isinstance(v, list): raise TypeError(f'wait_for の式が配列を返しました（空の配列は偽になります）。!!(...) で包んでください: {expr}')
+            if v: return
             await asyncio.sleep(0.1)
         raise TimeoutError(expr)
 
@@ -163,6 +168,18 @@ class Tool:
 
     async def js(self, expr):
         return await self.page.evaluate(expr)
+
+    # 重ね合わせで今のページに付いた枠を、ページの幅・高さに対する % で返す（[x, y, w, h] の並び）
+    OV_FRAMES = """(() => { const c = OV.st.cur, r = c && c.res; if (!r) return null;
+      return (c.regions || []).map(z => [+(z.x/r.W*100).toFixed(1), +(z.y/r.H*100).toFixed(1), +(z.w/r.W*100).toFixed(1), +(z.h/r.H*100).toFixed(1)]); })()"""
+
+    async def ov_frames(self):
+        return await self.page.evaluate(self.OV_FRAMES)
+
+    @staticmethod
+    def covered(frames, x, y, m=1.5):
+        """(x, y)（%）がどれかの枠の中にあるか。枠は近い変更をまとめるので、数ではなく位置で確かめる"""
+        return any(zx - m <= x <= zx + zw + m and zy - m <= y <= zy + zh + m for zx, zy, zw, zh in (frames or []))
 
     async def ov_stats(self):
         return (await self.page.inner_text('#ovStats')).replace('\n', ' ')

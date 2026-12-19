@@ -8,7 +8,7 @@
 ・重ね合わせは最初から全ページ表示（ページ送りよりスクロールで送る。2026-12-15 の要望）
 ・左右とも読み込んだら、ファイル欄は1行。文書を下へ読み進めると上下の帯を隠し、上へ戻すと出す
 PC（マウスの画面）は今までどおり"""
-import asyncio, sys, os
+import asyncio, re, sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from harness import Tool, OUT as O, SAMPLES
 
@@ -69,7 +69,7 @@ async def main():
 
         # 2つまとめて選ぶと左右に入る
         await t.page.set_input_files('.slot[data-side="0"] input[type=file]', list(WORD))
-        await t.wait_for("S[0] && S[1] && TV.st.blocks", 60)
+        await t.wait_for("!!(S[0] && S[1] && TV.st.blocks)", 60)
         ck('2つまとめて選ぶと左右に入る', await t.js("[S[0].name, S[1].name]") == [os.path.basename(WORD[0]), os.path.basename(WORD[1])], await t.js("[S[0] && S[0].name, S[1] && S[1].name]"))
         await t.page.wait_for_timeout(800)
         ck('狭い画面では、最初から長い行を折り返す', await t.js("Settings.get('wrap') === true") and await t.page.is_visible('#wrapView'))
@@ -161,10 +161,12 @@ async def main():
         # 重ね合わせ：表示の設定は最初はたたむ。2本指で拡大
         await t.load(*PDF)
         if await t.js('App.tab') != 'overlay': await t.tab('overlay')
-        await t.wait_for("OV.st.cur && OV.st.cur.regions", 60); await t.page.wait_for_timeout(500)
+        await t.wait_for("!!(OV.st.cur && OV.st.cur.regions)", 60); await t.page.wait_for_timeout(500)
         ck('重ね合わせ：パネルは出さず、表示を画面いっぱいに使う', not await t.page.is_visible('#ovSetPanel') and not await t.page.is_visible('#ovResPanel'))
         ck('重ね合わせ：右下に表示方法・前後の変更・一覧', await t.page.is_visible('#mFab .m-mode') and await t.page.is_visible('#mFab button[aria-label=次の変更]') and '一覧' in await t.page.inner_text('#mFab'))
-        ck('重ね合わせ：右下に変更の番号（n / m）', '/' in await t.page.inner_text('#mFab .m-cnt'), await t.page.inner_text('#mFab .m-cnt'))
+        cnt = (await t.page.inner_text('#mFab .m-cnt')).strip()
+        m = re.fullmatch(r'変更 (\d+|–) / (\d+)', cnt); nreg = await t.js("OV.st.cur.regions.length")
+        ck('重ね合わせ：右下に変更の番号（変更 n / m。m は枠の数と同じ、n は m 以下）', bool(m) and int(m.group(2)) == nreg >= 1 and (m.group(1) == '–' or 1 <= int(m.group(1)) <= int(m.group(2))), cnt)
         await t.click('#mFab button:has-text("一覧")'); await t.page.wait_for_timeout(400)
         ck('重ね合わせ：結果のシートに変更箇所の結果', await t.js("!!document.querySelector('#mSheet #ovStats')") and await t.page.is_visible('#mSheet #ovScan'))
         await t.click('#mSheet .m-close'); await t.page.wait_for_timeout(300)
@@ -261,7 +263,7 @@ async def main():
         ck = t.check
         ck('横持ち：スマホ用の画面になる', await t.js("document.documentElement.classList.contains('m')") and await t.page.is_visible('#mNav'))
         await t.load(*PDF)
-        await t.tab('overlay'); await t.wait_for("OV.st.cur && OV.st.cur.regions", 60)
+        await t.tab('overlay'); await t.wait_for("!!(OV.st.cur && OV.st.cur.regions)", 60)
         ck('横持ち：右下の操作が画面の中', await t.js("(r => r.right <= innerWidth && r.bottom <= innerHeight && r.width > 0)(document.querySelector('#mFab').getBoundingClientRect())"))
         await t.shot('mobile_landscape')
         t.finish()
@@ -272,7 +274,7 @@ async def main():
             ck = t.check
             ck(f'タブレット{nm}：スマホ用の画面になる', await t.js("document.documentElement.classList.contains('m')") and await t.page.is_visible('#mNav') and not await t.page.is_visible('#top'))
             await t.load(*PDF)
-            await t.tab('overlay'); await t.wait_for("OV.st.cur && OV.st.cur.regions", 60)
+            await t.tab('overlay'); await t.wait_for("!!(OV.st.cur && OV.st.cur.regions)", 60)
             view = await t.js("(r => [r.width, r.height])(document.querySelector('#ovView').getBoundingClientRect())")
             ck(f'タブレット{nm}：重ね合わせは横のパネルを出さず、画面の幅いっぱいに図を出す', view[0] >= w - 2 and not await t.page.is_visible('#ovResPanel'), view)
             await t.click('#mNav button[data-tab=menu]'); await t.page.wait_for_timeout(400)

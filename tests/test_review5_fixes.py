@@ -172,7 +172,7 @@ async def main():
         got = []
         for _ in range(3):
             await t.js("OV.invalidate()"); await t.tab('text'); await t.tab('overlay')
-            await t.wait_for("/箇所/.test(document.querySelector('#ovStats').textContent) && OV.st.cur && OV.st.cur.regions", 60)
+            await t.wait_for("!!(/箇所/.test(document.querySelector('#ovStats').textContent) && OV.st.cur && OV.st.cur.regions)", 60)
             got.append(await t.js("JSON.stringify(OV.st.cur.regions.map(g => [g.x, g.y, g.w, g.h]))"))
         ck('同じ PDF の組は、何度比べても同じ変更箇所になる', len(set(got)) == 1 and got[0] != '[]', [len(json.loads(g)) for g in got])
         hashes = await t.js("""(async () => { const pg = (await S[0].getPages())[0], out = [];

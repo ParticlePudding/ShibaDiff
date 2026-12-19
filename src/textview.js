@@ -287,17 +287,30 @@ const TV = (() => {
       return { k, idx, end };
     };
   }
-  // Excel の変更行：比較用の行で同じとみなしたセル（番号がずれただけの数式、ROW() の通し番号）の中の違いには、印を付けない
+  /* 表の変更行で、違いがあっても印を付けないセル：
+     ・Excel：比較用の行で同じとみなしたセル（番号がずれただけの数式、ROW() の通し番号）
+     ・Excel・CSV・TSV：「比較しない列」（CSV・TSV では外した列の値にも印が付いていた。テストケースのレビュー 2026-12-19）
+     cd の位置は、行の文字（コードポイント）の位置 */
   function keyedCd(r, cd) {
-    const [KA, KB] = st.keyed || [];
-    if (!KA || !KB || !S[0].cmpKeys || !S[1].cmpKeys) return cd;
-    const ca = L(0)[r.a].split('\t'), cb = L(1)[r.b].split('\t'), ka = KA[r.a].split('\t'), kb = KB[r.b].split('\t');
-    if (ca.length !== cb.length || ka.length !== ca.length || kb.length !== cb.length) return cd;
-    const spans = (cells, mask) => { const out = []; let p = 0; cells.forEach((c, i) => { const n = Array.from(c).length; if (mask[i]) out.push([p, p + n]); p += n + 1; }); return out; };
-    const mask = ca.map((c, i) => c !== cb[i] && ka[i] === kb[i]);
+    const [KA, KB] = st.keyed || [], tb = tableSide(0) || tableSide(1);
+    const keyed = !!(KA && KB && S[0].cmpKeys && S[1].cmpKeys);
+    if (!keyed && !(st.skipCols.size && tb)) return cd;
+    const sep = keyed ? '\t' : tb.sep, la = L(0)[r.a], lb = L(1)[r.b];
+    const va = splitRow(la, sep), vb = splitRow(lb, sep);
+    const ka = keyed ? KA[r.a].split('\t') : null, kb = keyed ? KB[r.b].split('\t') : null;
+    const keyOk = keyed && ka.length === va.length && kb.length === vb.length;
+    if (va.length !== vb.length) return cd;
+    const mask = va.map((c, i) => c !== vb[i] && (st.skipCols.has(i) || (keyOk && ka[i] === kb[i])));
     if (!mask.some(Boolean)) return cd;
+    // セルの文字の範囲（引用符の中の区切りは、セルの区切りにしない）
+    const spans = line => { const ch = Array.from(line), out = []; let st0 = 0, q = false;
+      for (let k = 0; k < ch.length; k++) { if (sep !== '\t' && ch[k] === '"') q = !q; else if (ch[k] === sep && !q) { out.push([st0, k]); st0 = k + 1; } }
+      out.push([st0, ch.length]); return out; };
+    const pa = spans(la), pb = spans(lb);
+    if (pa.length !== mask.length || pb.length !== mask.length) return cd;
+    const sa = pa.filter((_, i) => mask[i]), sb = pb.filter((_, i) => mask[i]);
     const cut = (ranges, sp) => { const out = []; for (let [s, e] of ranges) { for (const [a, b] of sp) { if (b <= s || a >= e) continue; if (a > s) out.push([s, Math.min(a, e)]); s = Math.max(s, b); if (s >= e) break; } if (s < e) out.push([s, e]); } return out; };
-    const sa = spans(ca, mask), sb = spans(cb, mask), inside = (q, sp) => sp.some(([a, b]) => q >= a && q <= b);
+    const inside = (q, sp) => sp.some(([a, b]) => q >= a && q <= b);
     return { ...cd, a: cut(cd.a, sa), b: cut(cd.b, sb), pa: cd.pa.filter(q => !inside(q, sa)), pb: cd.pb.filter(q => !inside(q, sb)) };
   }
   // 比較用の行では同じだが、文字は違う行の数（＝数式の番号ずれだけの行）
@@ -967,9 +980,11 @@ const TV = (() => {
     if (ca.length !== cb.length || ca.length < 2) return [];   // 列の数が違う行は、どの列とも言えない
     const hdr = headerFor(0, r.a) || headerFor(1, r.b);
     const pa = S[0] && S[0].cellPos ? S[0].cellPos[r.a] : null;
-    const out = [];
+    const out = [], norm = normalizer(opts());
     for (let i = 0; i < ca.length && out.length < 6; i++) {
-      if (ca[i] === cb[i]) continue;
+      // 比較しない列と、比較条件（空白・大小文字・全角半角）で同じになるセルは、変わった列として挙げない
+      // （「大文字・小文字を区別しない」でも xyz → XYZ の列が出ていた。テストケースのレビュー 2026-12-19）
+      if (ca[i] === cb[i] || st.skipCols.has(i) || norm(ca[i]) === norm(cb[i])) continue;
       const nm = hdr && hdr[i] ? hdr[i].trim() : '';
       const addr = pa && pa.row ? `${colLetter(i)}${pa.row}` : '';
       const cut = x => { const v = (x || '').replace(/ ‹[^›]*›/g, '').trim(); return v.length > 22 ? v.slice(0, 22) + '…' : (v || '（空）'); };
