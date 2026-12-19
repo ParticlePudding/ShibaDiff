@@ -1,7 +1,9 @@
 """重ね合わせ：ページを手で合わせる（利用者の要望 2026-12-19「改版により途中ページ挿入があったときに、位置合わせを簡単にできる機能が欲しい」）
 ・文字のない図面（スキャン）でページ数が同じだと、自動では対応を調べず、同じページ番号どうしを組にする。
   途中に1ページ挿入され、最後の1ページが消えた改版では、挿入より後ろがすべて1ページずれる
-・［ページを合わせる］→ 左右を別々に送って同じページを出し →［この2ページを合わせる］で、その組を固定し、後ろもまとめて合わせ直す
+・［ページを合わせる］で左右のページの一覧を出し、ページを反対側の同じページの行へドラッグする（または左・右と順に押す）と、その組を固定し、後ろもまとめて合わせ直す
+  （利用者の要望 2026-12-19「操作が直感的じゃない。ドラッグ＆ドロップで合わせたい」）。スマホは長押ししてからドラッグ
+・並べて表示では、片側だけのページをその側に置き、反対側は空き枠にする（利用者の要望 2026-12-19）
 ・合わせた組は一覧に出て、外せる。ページ表示（連動）も同じ組を使う
 ・組み立ての規則（PageMatch._merge）：ピンの間は、信頼できる自動の組を使い、残りは前から順に組にする"""
 import asyncio, sys, os
@@ -46,38 +48,50 @@ async def main():
         await t.load(A, B); await t.tab('overlay'); await t.page.wait_for_timeout(1500)
         info = await t.page.inner_text('#ovMatchInfo')
         ck('最初は同じページ番号どうしの組（調べていない）', 'ページ数が同じ' in info, info)
-        await t.click('#ovPairBtn'); await t.page.wait_for_timeout(600)
-        ck('［ページを合わせる］で操作バーが出る', await t.page.is_visible('#ovPairBar'))
-        ck('合わせている間は左右を別々に送る', not await t.js("$('#ovLink').checked"))
-        for _ in range(3): await t.click('#ovPairBar [data-pb="l"][data-d="1"]'); await t.page.wait_for_timeout(250)
-        for _ in range(4): await t.click('#ovPairBar [data-pb="r"][data-d="1"]'); await t.page.wait_for_timeout(250)
-        await t.wait_idle(300)
-        ck('バーに今のページが出る', (await t.page.inner_text('#pbL')).startswith('4 /') and (await t.page.inner_text('#pbR')).startswith('5 /'),
-           [await t.page.inner_text('#pbL'), await t.page.inner_text('#pbR')])
-        ck('表示もそのページ', await t.js("[OV.st.l, OV.st.r]") == [3, 4])
-        await t.shot('pagepin_bar')
-        await t.click('#pbPin'); await t.page.wait_for_timeout(1200)
+        await t.click('#ovPairBtn'); await t.page.wait_for_timeout(1500)
+        ck('［ページを合わせる］で左右のページの一覧が出る', await t.page.is_visible('#pairDlg') and await t.js("document.querySelectorAll('#pairDlg .pd-row').length") == 8)
+        await t.js("document.querySelector('#pairDlg .pd-cell[data-side=\"1\"][data-i=\"4\"]').scrollIntoView({block: 'center'})"); await t.page.wait_for_timeout(800)
+        ck('縮小画像を描く', await t.js("document.querySelectorAll('#pairDlg canvas.ok').length") >= 4)
+        await t.shot('pagepin_dialog')
+        # 右5ページ目（右の4番目の次）を、左4ページ目の行へマウスでドラッグする
+        src = await t.page.locator('#pairDlg .pd-cell[data-side="1"][data-i="4"]').bounding_box()
+        dst = await t.page.locator('#pairDlg .pd-row[data-l="3"]').bounding_box()
+        await t.page.mouse.move(src['x'] + src['width'] / 2, src['y'] + 30); await t.page.mouse.down()
+        for k in range(1, 11):
+            await t.page.mouse.move(src['x'] + src['width'] / 2, src['y'] + 30 + (dst['y'] + dst['height'] / 2 - src['y'] - 30) * k / 10); await t.page.wait_for_timeout(30)
+        ck('ドラッグ中は運ぶ先の行を示す', await t.js("!!document.querySelector('#pairDlg .pd-row.pd-target[data-l=\"3\"]')"))
+        await t.page.mouse.up(); await t.page.wait_for_timeout(1200)
         pairs = await t.js("JSON.stringify(PageMatch.ready().map(p => [p.l, p.r]))")
         ck('合わせると、挿入の後ろもずれが直る', pairs == '[[0,0],[1,1],[2,2],[-1,3],[3,4],[4,5],[5,6],[6,7],[7,-1]]', pairs)
-        ck('バーが消え、連動が戻る', not await t.page.is_visible('#ovPairBar') and await t.js("$('#ovLink').checked"))
+        ck('一覧の行も組み直す', await t.js("[...document.querySelectorAll('#pairDlg .pd-row')].map(r => r.dataset.l + ':' + r.dataset.r).join(' ')") == '0:0 1:1 2:2 -1:3 3:4 4:5 5:6 6:7 7:-1')
+        ck('合わせた行に印', await t.js("!!document.querySelector('#pairDlg .pd-row.pinned[data-l=\"3\"][data-r=\"4\"]')"))
+        await t.page.keyboard.press('Escape'); await t.page.wait_for_timeout(500)
+        ck('Esc で閉じる', not await t.page.is_visible('#pairDlg'))
         info = await t.page.inner_text('#ovMatchInfo')
         ck('合わせた組と、片側だけのページが出る', '左 4 ＝ 右 5' in info and '右の 4 ページ目' in info and '左の 8 ページ目' in info, info)
         # 連動で送ると、合わせた組の順に進む
+        await t.page.select_option('#ovLPage', '3'); await t.page.wait_for_timeout(800)
+        ck('左4を選ぶと右5', await t.js("[OV.st.l, OV.st.r]") == [3, 4], await t.js("[OV.st.l, OV.st.r]"))
         await t.click('#ovLNext'); await t.page.wait_for_timeout(800)
         ck('次へで 左5・右6', await t.js("[OV.st.l, OV.st.r]") == [4, 5], await t.js("[OV.st.l, OV.st.r]"))
         # ページ表示（連動）も同じ組を使う
         ck('ページ表示も同じ組（左5 → 右6）', await t.js("PageMatch.other(0, 4, 8)") == 5)
-        # Esc でやめられる
-        await t.click('#ovPairBtn'); await t.page.wait_for_timeout(400)
-        await t.page.keyboard.press('Escape'); await t.page.wait_for_timeout(400)
-        ck('Esc で合わせるのをやめる', not await t.page.is_visible('#ovPairBar') and await t.js("$('#ovLink').checked"))
+        # 並べて表示：片側だけのページは、その側に置く（反対側は空き枠）
+        await t.click('#ovModes button[data-mode="side"]'); await t.js("OV.st.l = -1; OV.st.r = 3; $('#ovRPage').value = '3'; $('#ovRPage').dispatchEvent(new Event('change'))"); await t.page.wait_for_timeout(1500)
+        pos = await t.js("(() => { const cv = document.querySelector('#ovView canvas'), b = document.querySelector('#ovView .ov-blank'), v = document.querySelector('#ovView').getBoundingClientRect(); return cv && b ? [cv.getBoundingClientRect().left > v.left + v.width / 2 - 20, b.getBoundingClientRect().left < v.left + v.width / 2, b.textContent] : null; })()")
+        ck('並べて表示：右だけのページは右に置き、左は空ける', pos and pos[0] and pos[1] and '左にはない' in pos[2], pos)
+        await t.click('#ovModes button[data-mode="diff"]'); await t.page.wait_for_timeout(800)
         # 外す
         await t.click('#ovMatchInfo [data-unpin="3"]'); await t.page.wait_for_timeout(800)
         ck('外すと同じページ番号どうしに戻る', await t.js("PageMatch.pins().length") == 0 and await t.js("PageMatch.other(0, 4, 8)") == 4)
         # 入れ替えると、ピンは使わない（別の組なので）
-        await t.click('#ovPairBtn'); await t.click('#ovPairBar [data-pb="r"][data-d="1"]'); await t.page.wait_for_timeout(300)
-        await t.click('#pbPin'); await t.page.wait_for_timeout(600)
-        ck('ピンがある', len(await t.js("PageMatch.pins()")) == 1)
+        # 押して合わせる：左を押してから右を押す
+        await t.click('#ovPairBtn'); await t.page.wait_for_timeout(1200)
+        await t.click('#pairDlg .pd-cell[data-side="0"][data-i="1"]'); await t.page.wait_for_timeout(200)
+        ck('押すと選んだことを示す', 'を選びました' in await t.page.inner_text('#pdMsg'))
+        await t.click('#pairDlg .pd-cell[data-side="1"][data-i="2"]'); await t.page.wait_for_timeout(600)
+        ck('押して合わせられる', await t.js("JSON.stringify(PageMatch.pins())") == '[{"l":1,"r":2}]', await t.js("JSON.stringify(PageMatch.pins())"))
+        await t.click('#pdClose'); await t.page.wait_for_timeout(300)
         await t.js("$('#btnSwap').click()"); await t.page.wait_for_timeout(1000)
         ck('左右を入れ替えるとピンは使わない', len(await t.js("PageMatch.pins()")) == 0)
         t.finish()
@@ -85,18 +99,34 @@ async def main():
     async with Tool(O, 390, 844, mobile=True) as t:
         ck = t.check
         await t.load(A, B); await t.tab('overlay'); await t.page.wait_for_timeout(1200)
-        await t.click('#mNav button[data-tab="menu"]')
-        await t.page.wait_for_timeout(500)
-        await t.page.get_by_role('button', name='ページを手で合わせる').click(); await t.page.wait_for_timeout(800)
-        ck('スマホ：メニューから合わせる操作バーを出せる', await t.page.is_visible('#ovPairBar'))
-        bb = await t.page.locator('#ovPairBar').bounding_box()
-        ck('スマホ：操作バーが画面に収まる', bb and bb['x'] >= 0 and bb['x'] + bb['width'] <= 390 and bb['y'] + bb['height'] <= 844, bb)
-        pin = await t.page.locator('#pbPin').bounding_box()
-        ck('スマホ：ボタンは指で押せる大きさ', pin and pin['height'] >= 40, pin)
+        await t.click('#mNav button[data-tab="menu"]'); await t.page.wait_for_timeout(500)
+        await t.page.get_by_role('button', name='ページを手で合わせる').click(); await t.page.wait_for_timeout(1500)
+        ck('スマホ：メニューから一覧を出せる', await t.page.is_visible('#pairDlg'))
+        bb = await t.page.locator('#pairDlg .pd-panel').bounding_box()
+        ck('スマホ：画面いっぱいに出す', bb and bb['width'] >= 389 and bb['height'] >= 800, bb)
+        await t.js("document.querySelector('#pairDlg .pd-cell[data-side=\"1\"][data-i=\"4\"]').scrollIntoView({block: 'center'})"); await t.page.wait_for_timeout(800)
         await t.shot('pagepin_mobile')
-        await t.click('#ovPairBar [data-pb="r"][data-d="1"]'); await t.page.wait_for_timeout(400)
-        await t.click('#pbPin'); await t.page.wait_for_timeout(800)
-        ck('スマホ：合わせられる', len(await t.js("PageMatch.pins()")) == 1)
+        # 指で長押ししてからドラッグ（右5を左4の行へ）
+        src = await t.page.locator('#pairDlg .pd-cell[data-side="1"][data-i="4"]').bounding_box()
+        dst = await t.page.locator('#pairDlg .pd-row[data-l="3"]').bounding_box()
+        cdp = await t.page.context.new_cdp_session(t.page)
+        x, y0, y1 = src['x'] + src['width'] / 2, src['y'] + 30, dst['y'] + dst['height'] / 2
+        await cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x, 'y': y0}]})
+        await t.page.wait_for_timeout(500)
+        for k in range(1, 11):
+            await cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': x, 'y': y0 + (y1 - y0) * k / 10}]}); await t.page.wait_for_timeout(30)
+        await cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []}); await t.page.wait_for_timeout(1000)
+        ck('スマホ：長押ししてドラッグで合わせられる', await t.js("JSON.stringify(PageMatch.pins())") == '[{"l":3,"r":4}]', await t.js("JSON.stringify(PageMatch.pins())"))
+        # 長押しせずに動かすと、一覧のスクロール（合わせない）
+        src = await t.page.locator('#pairDlg .pd-cell[data-side="1"][data-i="6"]').bounding_box()
+        x, y0 = src['x'] + src['width'] / 2, src['y'] + 30
+        await cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x, 'y': y0}]})
+        for k in range(1, 11):
+            await cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': x, 'y': y0 + 20 * k}]}); await t.page.wait_for_timeout(16)
+        await cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []}); await t.page.wait_for_timeout(600)
+        # （試験用の指の操作では、1回目の後のスワイプでは一覧が動かないため、スクロールしたかは見ない。
+        #   セルの上から始めたスワイプでスクロールすることは、別途、最初のスワイプで確かめた）
+        ck('スマホ：すぐ動かしてもドラッグを始めず、合わせない', len(await t.js("PageMatch.pins()")) == 1 and not await t.js("!!document.querySelector('.pd-ghost') || document.querySelector('#pairDlg').classList.contains('dragging')"))
         t.finish()
 
 

@@ -775,6 +775,18 @@ const OV = (() => {
     const { cl, cr, dx, dy, ang } = d;
     if (!cl || !cr) {
       const pair = document.createElement('div'); pair.className = 'pair';
+      /* 並べて表示では、片側だけのページもその側に置き、反対側は空けておく
+         （真ん中に1枚だけ置くと、左右どちらのページか分かりにくい。利用者の報告 2026-12-19） */
+      if (st.mode === 'side' && d.both) {
+        const c = cl || cr, x = mkCanvas(c.width, c.height, d.scale); x.getContext('2d').drawImage(c, 0, 0); placeCanvas(x, true);
+        const blank = document.createElement('div'); blank.className = 'ov-ph ov-blank';
+        blank.dataset.w = c.width; blank.dataset.h = c.height; blank.dataset.scale = d.scale;
+        blank.textContent = cl ? '右にはないページ（削除）' : '左にはないページ（追加）'; placeCanvas(blank, true);
+        for (const e of cl ? [x, blank] : [blank, x]) { const col = document.createElement('div'); col.className = 'pcol'; col.appendChild(e); pair.appendChild(col); }
+        v.el = pair;
+        v.stats = cl ? '<b>左だけにあるページです</b><br><span class="muted">右では削除されています</span>' : '<b>右だけにあるページです</b><br><span class="muted">右で追加されたページです</span>';
+        return v;
+      }
       for (const c of [cl, cr]) if (c) { const x = mkCanvas(c.width, c.height, d.scale); x.getContext('2d').drawImage(c, 0, 0); placeCanvas(x, false); pair.appendChild(x); }
       v.el = pair;
       v.stats = d.both ? (cl ? '<b>左だけにあるページです</b><br><span class="muted">右では削除されています</span>' : '<b>右だけにあるページです</b><br><span class="muted">右で追加されたページです</span>') : '片側のみ読み込まれています';
@@ -928,7 +940,6 @@ const OV = (() => {
     const pl = await pages(0).catch(() => null), pr = await pages(1).catch(() => null);
     if (gen !== st.gen) return;
     selectPages(pl, pr);
-    if (pairing) pairLabels();
     if (!pl && !pr) { dropSlots(); st.cur = null; view.innerHTML = EMPTY; $('#ovStats').textContent = '—'; return; }
     if (st.scroll) return buildScroll(pl, pr, gen);
     if (st.mode === 'blink') st.blinkOn = false; // 左から表示する
@@ -966,7 +977,7 @@ const OV = (() => {
       // まだ描いていないページは、ページの大きさの仮の枠で場所を取っておく
       const pgL = pl && p.l >= 0 ? pl[p.l] : null, pgR = pr && p.r >= 0 ? pr[p.r] : null, pg = pgL || pgR;
       const W = renderWidth(pgL, pgR), sc = W / Math.max(pgL ? pgL.w : 0, pgR ? pgR.w : 0);
-      const n = (pgL && pgR) ? (half ? 2 : 1) : 1;
+      const n = half && pl && pr ? 2 : 1;   // 並べて表示では、片側だけのページも左右2枠（反対側は空ける）
       for (let i = 0; i < n; i++) {
         const ph = document.createElement('div'); ph.className = 'ov-ph'; ph.textContent = '描画中…';
         ph.dataset.w = Math.round(pg.w * sc); ph.dataset.h = Math.round(pg.h * sc); ph.dataset.scale = sc;
@@ -1509,64 +1520,181 @@ const OV = (() => {
     go();
   }
 
-  /* ---------- ページを手で合わせる ----------
+  /* ---------- ページを手で合わせる（ドラッグ＆ドロップ） ----------
      改版で途中にページが挿入・削除され、自動の対応付けが外れたときに使う。
-     ［ページを合わせる］を押すと、左右を別々に送れるようになり、上に小さな操作バーが出る。
-     同じ内容のページを左右に出して［この2ページを合わせる］を押すと、その組を固定する（PageMatch のピン）。
-     後ろのページもその組に続けて合わせ直すので、挿入されたページの直後を1回合わせれば、以降のずれはまとめて直る */
-  const pbar = $('#ovPairBar');
-  let pairing = null;
-  const npages = () => [$('#ovLPage').options.length - 1, $('#ovRPage').options.length - 1];   // 先頭は「—」
-  function pairLabels() {
-    const [nl, nr] = npages();
-    $('#pbL').textContent = `${st.l + 1} / ${nl}`; $('#pbR').textContent = `${st.r + 1} / ${nr}`;
-    const ps = PageMatch.ready(), now = ps && ps.find(p => p.l === st.l && p.r === st.r);
-    $('#pbPin').disabled = st.l < 0 || st.r < 0;
-    $('#pbState').textContent = now ? (now.pin ? 'この2ページは手で合わせ済みです' : 'この2ページはすでに組になっています') : '';
+     ［ページを合わせる］で、左右のページの縮小画像を組ごとに1行ずつ並べた画面を出す。
+     ページを、反対側の同じ内容のページの行へドラッグすると、その2ページを組にする（PageMatch のピン）。
+     後ろのページもその組に続けて合わせ直すので、挿入されたページの直後を1回合わせれば、以降のずれはまとめて直る。
+     ドラッグのほか、「片側のページを押す → 反対側のページを押す」でも合わせられる（キーボード・ドラッグしにくい環境向け）。
+     指では、少し長押ししてからドラッグする（すぐ動かすと一覧のスクロールになる） */
+  const dlg = $('#pairDlg'), dlist = $('.pd-list', dlg);
+  let dOpen = false, dPages = null, dSel = null, dBack = null, dGen = 0, dIo = null;
+  const thumbs = new Map();   // 'side:idx' → 描いた縮小画像（開き直しても描き直さない）
+  const sideName = i => (i ? '右' : '左');
+  function dPairs() {
+    const ps = PageMatch.ready(); if (ps) return ps;
+    const [pl, pr] = dPages, n = pl.length, m = pr.length;
+    return Array.from({ length: Math.max(n, m) }, (_, i) => ({ l: i < n ? i : -1, r: i < m ? i : -1 }));
   }
-  function startPair() {
+  function cellHtml(side, idx, p) {
+    if (idx < 0) return `<div class="pd-cell empty" data-side="${side}"><span>${side ? '右にはない（削除）' : '左にはない（追加）'}</span></div>`;
+    return `<button type="button" class="pd-cell" data-side="${side}" data-i="${idx}" aria-label="${sideName(side)}の ${idx + 1} ページ"><canvas data-side="${side}" data-i="${idx}"></canvas><span class="pd-n">${sideName(side)} ${idx + 1}</span></button>`;
+  }
+  function renderPairs(flash) {
+    const top = dlist.scrollTop; dGen++;
+    if (dIo) dIo.disconnect();
+    const ps = dPairs();
+    dlist.innerHTML = ps.map((p, k) => {
+      const mid = p.pin ? `<span class="pd-link pin" title="手で合わせた組"><i data-i="link-2"></i><button type="button" class="pd-unpin" data-unpin="${p.l}" title="この組の指定を外す" aria-label="左 ${p.l + 1} と右 ${p.r + 1} の指定を外す"><i data-i="x"></i></button></span>`
+        : p.l >= 0 && p.r >= 0 ? '<span class="pd-link" title="組になっています">＝</span>' : '<span class="pd-link none"></span>';
+      return `<div class="pd-row${p.pin ? ' pinned' : ''}${p.l < 0 || p.r < 0 ? ' one' : ''}" role="listitem" data-k="${k}" data-l="${p.l}" data-r="${p.r}">${cellHtml(0, p.l)}${mid}${cellHtml(1, p.r)}</div>`;
+    }).join('');
+    dlist.scrollTop = top;
+    const my = dGen;
+    dIo = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { dIo.unobserve(e.target); drawThumb(e.target, my); } }), { root: dlist, rootMargin: '400px 0px' });
+    $$('canvas', dlist).forEach(c => dIo.observe(c));
+    if (flash) { const r = $(`.pd-row[data-l="${flash.l}"][data-r="${flash.r}"]`, dlist); if (r) { r.classList.add('flash'); r.scrollIntoView({ block: 'nearest' }); } }
+    syncSel();
+  }
+  async function drawThumb(cv, my) {
+    const side = +cv.dataset.side, i = +cv.dataset.i, key = side + ':' + i;
+    let t = thumbs.get(key);
+    if (!t) {
+      const pg = dPages[side][i]; if (!pg) return;
+      t = document.createElement('canvas');
+      try { await pg.draw(t, 160 / pg.w); } catch (e) { return; }
+      thumbs.set(key, t);
+    }
+    if (my !== dGen || !cv.isConnected) return;
+    cv.width = t.width; cv.height = t.height; cv.getContext('2d').drawImage(t, 0, 0);
+    cv.classList.add('ok');
+  }
+  function syncSel() {
+    $$('.pd-cell.sel', dlist).forEach(c => c.classList.remove('sel'));
+    if (dSel) { const c = $(`.pd-cell[data-side="${dSel.side}"][data-i="${dSel.i}"]`, dlist); if (c) c.classList.add('sel'); }
+    $('#pdMsg').textContent = dSel ? `${sideName(dSel.side)} ${dSel.i + 1} を選びました。${sideName(1 - dSel.side)}の同じ内容のページを押すと合わせます` : '';
+    $('#pdClear').hidden = !PageMatch.pins().length;
+  }
+  function doPin(side, i, j) {
+    const l = side ? j : i, r = side ? i : j, [pl, pr] = dPages;
+    if (!PageMatch.pin(l, r, pl.length, pr.length)) return;
+    dSel = null;
+    pinsChanged();
+    renderPairs({ l, r });
+    $('#pdMsg').textContent = `左 ${l + 1} と右 ${r + 1} を合わせました。後ろのページもこの組に続けて合わせ直しました`;
+  }
+  // 押して合わせる：片側を選び、反対側を押す
+  function tapCell(c) {
+    const side = +c.dataset.side, i = +c.dataset.i;
+    if (dSel && dSel.side !== side) return doPin(dSel.side, dSel.i, i);
+    dSel = dSel && dSel.side === side && dSel.i === i ? null : { side, i };
+    syncSel();
+  }
+  async function openPairs() {
     if (!S[0] || !S[1]) return toast('左右にファイルを読み込んでから使ってください');
     if (!ovUsable()) return refuseOv();
-    if (pairing) return endPair(true);
-    pairing = { link: $('#ovLink').checked, scroll: st.scroll };
-    $('#ovLink').checked = false;
-    const [nl, nr] = npages();
-    if (st.l < 0) st.l = PageMatch.other(1, st.r, nl);
-    if (st.r < 0) st.r = PageMatch.other(0, st.l, nr);
-    pbar.hidden = false; setOn($('#ovPairBtn'), true);
-    st.scroll = false;   // 合わせている間は1ページずつ表示する
-    update();
+    const pl = await pages(0).catch(() => null), pr = await pages(1).catch(() => null);
+    if (!pl || !pr) return;
+    await ensureMatch().catch(() => null);
+    if (dPages && (dPages[0] !== pl || dPages[1] !== pr)) thumbs.clear();
+    dPages = [pl, pr]; dSel = null; dBack = document.activeElement;
+    dlg.hidden = false; dOpen = true; setOn($('#ovPairBtn'), true);
+    renderPairs();
+    // 今見ている組の行から見せる
+    const r = $(`.pd-row[data-l="${st.l}"]`, dlist) || $(`.pd-row[data-r="${st.r}"]`, dlist); if (r) r.scrollIntoView({ block: 'center' });
+    $('.pd-x', dlg).focus();
   }
-  // redraw：false なら描き直さない（続けて描き直すとき・ファイルが変わったとき）
-  function endPair(redraw) {
-    if (!pairing) return;
-    $('#ovLink').checked = pairing.link; st.scroll = pairing.scroll; pairing = null;
-    pbar.hidden = true; setOn($('#ovPairBtn'), false);
-    if (redraw) update();
+  function closePairs() {
+    if (!dOpen) return;
+    dOpen = false; dlg.hidden = true; dSel = null; drag = null; setOn($('#ovPairBtn'), false);
+    if (dIo) { dIo.disconnect(); dIo = null; }
+    dlist.innerHTML = ''; dGen++;
+    if (dBack && dBack.isConnected) try { dBack.focus(); } catch (e) { }
   }
   function pinsChanged(msg) {
     $('#ovScanRes').innerHTML = '';   // 一括チェックの結果は古い組のものなので消す
     $('#ovMatchInfo').innerHTML = matchInfoHtml();
     document.dispatchEvent(new Event('pagepins'));
     if (mapOn) pmap.build();
+    // 今のページを新しい組に合わせる（左のページを基準に）
+    const ps = PageMatch.ready(); if (ps && $('#ovLink').checked) { const p = ps.find(q => q.l === st.l && st.l >= 0) || ps.find(q => q.r === st.r); if (p) { st.l = p.l; st.r = p.r; } }
     if (msg) toast(msg, false, 6000);
     update();
   }
-  $('#ovPairBtn').onclick = () => startPair();
-  $('#pbCancel').onclick = () => endPair(true);
-  pbar.addEventListener('click', e => {
-    const b = e.target.closest('[data-pb]'); if (!b) return;
-    const [nl, nr] = npages(), d = +b.dataset.d;
-    if (b.dataset.pb === 'l') st.l = Math.max(0, Math.min(nl - 1, st.l + d)); else st.r = Math.max(0, Math.min(nr - 1, st.r + d));
-    update();
+  $('#ovPairBtn').onclick = () => (dOpen ? closePairs() : openPairs());
+  $('.pd-x', dlg).onclick = closePairs; $('#pdClose').onclick = closePairs;
+  dlg.addEventListener('click', e => {
+    if (e.target === dlg) return closePairs();
+    const u = e.target.closest('[data-unpin]');
+    if (u) { PageMatch.unpin(+u.dataset.unpin); pinsChanged(); renderPairs(); $('#pdMsg').textContent = '指定を外しました'; return; }
+    if (e.target.closest('#pdClear')) { PageMatch.clearPins(); pinsChanged(); renderPairs(); $('#pdMsg').textContent = '手で合わせた組をすべて外しました'; }
   });
-  $('#pbPin').onclick = () => {
-    const [nl, nr] = npages(), l = st.l, r = st.r;
-    if (!PageMatch.pin(l, r, nl, nr)) return;
-    endPair(false);
-    pinsChanged(`左 ${l + 1} ページと右 ${r + 1} ページを合わせました。後ろのページもこの組に続けて合わせます`);
-  };
-  document.addEventListener('keydown', e => { if (pairing && e.key === 'Escape' && App.tab === 'overlay') { e.preventDefault(); endPair(true); } });
+  dlg.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); return dSel ? (dSel = null, syncSel()) : closePairs(); }
+    const c = e.target.closest && e.target.closest('.pd-cell[data-i]');
+    if (c && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); tapCell(c); }
+  });
+
+  // ---- ドラッグ ----
+  let drag = null;
+  const rowAt = (x, y) => { const el = document.elementFromPoint(x, y); return el && el.closest && el.closest('.pd-row'); };
+  function beginDrag() {
+    drag.on = true; clearTimeout(drag.t);
+    const c = drag.c, b = c.getBoundingClientRect(), g = drag.ghost = c.cloneNode(true);
+    const src = $('canvas', c), dst = $('canvas', g); if (src && dst && src.width) { dst.width = src.width; dst.height = src.height; dst.getContext('2d').drawImage(src, 0, 0); }
+    g.classList.add('pd-ghost'); g.style.width = b.width + 'px'; g.style.left = (drag.x - b.width / 2) + 'px'; g.style.top = (drag.y - 30) + 'px';
+    document.body.appendChild(g); c.classList.add('dragging'); dlg.classList.add('dragging');
+    dSel = null; syncSel();
+    $('#pdMsg').textContent = `${sideName(drag.side)} ${drag.i + 1} を、${sideName(1 - drag.side)}の同じ内容のページの行へ運んでください`;
+    if (navigator.vibrate) try { navigator.vibrate(15); } catch (e) { }
+    autoScroll();
+  }
+  function moveDrag(x, y) {
+    drag.x = x; drag.y = y;
+    const g = drag.ghost; g.style.left = (x - g.offsetWidth / 2) + 'px'; g.style.top = (y - 30) + 'px';
+    const r = rowAt(x, y), ok = r && +r.dataset[drag.side ? 'l' : 'r'] >= 0 && +r.dataset[drag.side ? 'r' : 'l'] !== drag.i ? r : null;
+    if (drag.target !== ok) { if (drag.target) drag.target.classList.remove('pd-target'); drag.target = ok; if (ok) ok.classList.add('pd-target'); }
+  }
+  function autoScroll() {
+    if (!drag || !drag.on) return;
+    const b = dlist.getBoundingClientRect(), y = drag.y, edge = 56;
+    const v = y < b.top + edge ? -Math.ceil((b.top + edge - y) / 4) : y > b.bottom - edge ? Math.ceil((y - b.bottom + edge) / 4) : 0;
+    if (v) { dlist.scrollTop += v; moveDrag(drag.x, drag.y); }
+    requestAnimationFrame(autoScroll);
+  }
+  function endDrag(drop) {
+    const d = drag; drag = null; if (!d) return;
+    clearTimeout(d.t);
+    if (d.ghost) d.ghost.remove();
+    d.c.classList.remove('dragging'); dlg.classList.remove('dragging');
+    if (d.target) d.target.classList.remove('pd-target');
+    if (!d.on) { if (drop) tapCell(d.c); return; }
+    if (drop && d.target) doPin(d.side, d.i, +d.target.dataset[d.side ? 'l' : 'r']);
+    else $('#pdMsg').textContent = '';
+  }
+  dlist.addEventListener('pointerdown', e => {
+    const c = e.target.closest('.pd-cell[data-i]'); if (!c || e.button > 0 || e.target.closest('[data-unpin]')) return;
+    drag = { c, side: +c.dataset.side, i: +c.dataset.i, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, on: false, touch: e.pointerType !== 'mouse', id: e.pointerId };
+    if (drag.touch) { const d = drag; d.t = setTimeout(() => { if (drag === d && !d.on) beginDrag(); }, 300); }
+    else e.preventDefault();   // マウスでは文字の選択を始めない
+  });
+  document.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    if (!drag.on) {
+      const far = Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) > (drag.touch ? 10 : 5);
+      if (!far) return;
+      if (drag.touch) { clearTimeout(drag.t); drag = null; return; }   // 長押しの前に動いた：一覧のスクロール
+      drag.x = e.clientX; drag.y = e.clientY; beginDrag();
+    }
+    moveDrag(e.clientX, e.clientY);
+  });
+  document.addEventListener('pointerup', e => { if (drag && e.pointerId === drag.id) endDrag(true); });
+  document.addEventListener('pointercancel', e => { if (drag && e.pointerId === drag.id) endDrag(false); });
+  // 指でドラッグしている間は、一覧をスクロールさせない
+  document.addEventListener('touchmove', e => { if (drag && drag.on) e.preventDefault(); }, { passive: false });
+  dlist.addEventListener('contextmenu', e => { if (e.target.closest('.pd-cell')) e.preventDefault(); });
+  // ドラッグのあとの click（ボタンの既定動作）は使わない（押して合わせるは pointerup で扱う）
+  dlist.addEventListener('click', e => { if (e.target.closest('.pd-cell[data-i]') && e.detail) e.preventDefault(); });
 
   /* ---------- ページの一覧（ページマップ）：縮小画像に変更箇所の位置を重ねて出す ---------- */
   const mapBtn = $('#ovMapBtn'), mapEl = $('#ovMap');
@@ -1738,7 +1866,7 @@ const OV = (() => {
   Notes.on(() => { if (mapOn && App.tab === 'overlay') pmap.refreshNotes(); });
   st.gen0 = 0;
   function invalidate() {
-    endPair(false);
+    closePairs(); thumbs.clear();
     dropSlots(); st.cur = null; st.gen0++; rcache.clear();
     // ファイルが変わったら、前の組の結果（件数・一覧）は出さない（新しい組の結果が出るまで「比較しています」）
     $('#ovStats').innerHTML = '<span class="muted">比較しています…</span>'; $('#ovNotes').innerHTML = '';

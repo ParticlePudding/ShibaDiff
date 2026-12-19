@@ -894,33 +894,60 @@ button:disabled,select:disabled,input:disabled{cursor:not-allowed}
 .m-fcard .m-field{margin-top:0}
 .m-fall{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px;padding-top:14px;border-top:1px solid var(--line2)}
 .m-fall .m-act{flex-direction:column;gap:4px;padding:8px 4px;font-size:12.5px;text-align:center;min-height:62px}
-/* 重ね合わせ：ページを手で合わせる操作バーと、合わせた組の一覧 */
+/* 重ね合わせ：合わせた組の一覧 */
 .ov-wrap{position:relative}
-.ov-pairbar{position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:40;width:max-content;max-width:calc(100% - 16px);box-sizing:border-box;padding:8px 10px;border-radius:12px;background:#1d2733;color:#eef2f6;box-shadow:0 6px 24px rgba(0,0,0,.35);font-size:13px}
-.ov-pairbar[hidden]{display:none}
-.ov-pairbar .pb-msg{margin:0 2px 6px;line-height:1.4}
-.ov-pairbar #pbState{display:block;color:#8fd19e;font-size:12px}
-.ov-pairbar #pbState:empty{display:none}
-.ov-pairbar .pb-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
-.ov-pairbar .pb-side{display:inline-flex;align-items:center;gap:2px}
-.ov-pairbar .pb-side b{min-width:4.2em;text-align:center;font-variant-numeric:tabular-nums}
-.ov-pairbar .pb-side .badge-l,.ov-pairbar .pb-side .badge-r{border-radius:4px;padding:1px 6px;font-size:11px;font-weight:700;color:#fff;background:#c0504d;margin-right:2px}
-.ov-pairbar .pb-side .badge-r{background:#2f7d3f}
-.ov-pairbar button{min-height:32px;min-width:32px;border-radius:8px;border:1px solid #3b4a5c;background:#26323f;color:#eef2f6;display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:2px 8px}
-.ov-pairbar .pb-pin{background:var(--accent);border-color:var(--accent);font-weight:700}
-.ov-pairbar .pb-pin:disabled{opacity:.45}
-html.touch .ov-pairbar button{min-height:40px;min-width:40px}
-html.m .ov-pairbar{top:auto;bottom:calc(76px + env(safe-area-inset-bottom,0px));width:calc(100% - 16px)}
-html.m .ov-pairbar .pb-ctl{justify-content:space-between}
-html.m .ov-pairbar .pb-side{flex:1 1 45%;justify-content:space-between}
-html.m .ov-pairbar .pb-pin{flex:1 1 auto}
-html.m .ov-pairbar .pb-msg{font-size:12.5px}
 .ov-pins{margin-top:6px;display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px}
 .ov-pins>b{font-weight:600;color:var(--text);margin-right:2px}
 .ov-pin{display:inline-flex;align-items:center;gap:2px;padding:1px 2px 1px 8px;border:1px solid var(--line2);border-radius:999px;background:#fff;color:var(--text)}
 .ov-pin button{border:none;background:none;padding:2px;min-width:22px;min-height:22px;display:inline-flex;align-items:center;justify-content:center}
 .ov-pin .ic{width:14px;height:14px}
-@media (min-width:700px){html.m .ov-pairbar{width:min(560px,calc(100% - 16px))}}
+
+/* 並べて表示：片側だけのページの、反対側の空き枠 */
+.ov-blank{background:repeating-linear-gradient(45deg,rgba(255,255,255,.06) 0 10px,rgba(255,255,255,.12) 10px 20px);border:2px dashed rgba(255,255,255,.35);box-shadow:none;opacity:1;color:#d6dbe1;box-sizing:border-box}
+/* ページを合わせる（ドラッグ＆ドロップ） */
+.pd{position:fixed;inset:0;z-index:1000;background:rgba(10,15,20,.45);display:flex;align-items:center;justify-content:center;padding:16px}
+.pd[hidden]{display:none}
+.pd-panel{background:#fff;color:var(--text);border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.35);width:min(620px,100%);max-height:min(860px,100%);display:flex;flex-direction:column;overflow:hidden}
+.pd-head{display:flex;align-items:center;justify-content:space-between;padding:12px 14px 4px;font-size:16px}
+.pd-x{border:none;background:none;min-width:40px;min-height:40px;display:inline-flex;align-items:center;justify-content:center;border-radius:8px}
+.pd-help{margin:0;padding:0 16px 8px;font-size:13px;line-height:1.55;color:var(--muted)}
+html:not(.touch) .pd-touch{display:none}
+.pd-cols{display:grid;grid-template-columns:1fr 54px 1fr;padding:6px 16px;border-top:1px solid var(--line2);border-bottom:1px solid var(--line2);font-size:12px;font-weight:700;background:#f6f8fa}
+.pd-cols>span{display:flex;align-items:center;justify-content:center;gap:6px}
+.pd-cols .badge-l,.pd-cols .badge-r{border-radius:4px;padding:1px 6px;font-size:11px;color:#fff;background:#c0504d}
+.pd-cols .badge-r{background:#2f7d3f}
+.pd-list{flex:1;min-height:120px;overflow-y:auto;padding:8px 12px;touch-action:pan-y;overscroll-behavior:contain}
+.pd-row{display:grid;grid-template-columns:1fr 54px 1fr;align-items:center;gap:0;padding:6px 4px;border-radius:10px;border:2px solid transparent}
+.pd-row+.pd-row{margin-top:2px}
+.pd-row.pinned{background:#eef5ff}
+.pd-row.flash{animation:pdflash 1.2s ease}
+@keyframes pdflash{0%{background:#cfe2ff}100%{background:#eef5ff}}
+.pd-row.pd-target{border-color:var(--accent);background:#e3edff}
+.pd-cell{justify-self:center;display:flex;flex-direction:column;align-items:center;gap:3px;padding:4px;border:1px solid var(--line2);border-radius:8px;background:#fff;cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;font:inherit;color:inherit}
+.pd-cell canvas{width:84px;height:119px;background:#f1f3f5;border:1px solid #dde2e7;display:block}
+.pd-cell canvas.ok{height:auto;max-height:150px;background:#fff}
+.pd-cell .pd-n{font-size:12px;font-weight:700}
+.pd-cell[data-side="0"] .pd-n{color:#b23a36}
+.pd-cell[data-side="1"] .pd-n{color:#2f7d3f}
+.pd-cell:hover{border-color:var(--accent)}
+.pd-cell.sel{outline:3px solid var(--accent);outline-offset:1px}
+.pd-cell.dragging{opacity:.35}
+.pd-cell.empty{cursor:default;width:94px;min-height:120px;justify-content:center;border-style:dashed;background:#fafbfc;color:var(--muted);font-size:12px;text-align:center}
+.pd-ghost{position:fixed;z-index:1100;pointer-events:none;opacity:.9;box-shadow:0 10px 30px rgba(0,0,0,.35);transform:rotate(-2deg);border-color:var(--accent)}
+.pd.dragging,.pd.dragging *{cursor:grabbing!important}
+.pd-link{justify-self:center;display:flex;flex-direction:column;align-items:center;gap:2px;color:#8a929c;font-size:18px}
+.pd-link.pin{color:var(--accent)}
+.pd-link .ic{width:20px;height:20px}
+.pd-unpin{border:1px solid var(--line2);background:#fff;border-radius:999px;min-width:30px;min-height:30px;display:inline-flex;align-items:center;justify-content:center;padding:0}
+.pd-unpin .ic{width:14px;height:14px}
+.pd-foot{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 14px;border-top:1px solid var(--line2)}
+.pd-foot #pdMsg{flex:1 1 100%;font-size:13px;color:var(--accent);min-height:0}
+.pd-foot #pdMsg:empty{display:none}
+.pd-foot button{min-height:40px;padding:4px 14px;border-radius:8px;border:1px solid var(--line2);background:#fff}
+.pd-foot #pdClose{margin-left:auto;background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+html.m .pd{padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px);align-items:stretch}
+html.m .pd-panel{width:100%;max-height:none;border-radius:0}
+@media (min-width:700px){html.m .pd{padding:24px;align-items:center}html.m .pd-panel{width:min(620px,100%);max-height:100%;border-radius:14px}}
 
 </style>
 </head>
@@ -1118,15 +1145,6 @@ html.m .ov-pairbar .pb-msg{font-size:12.5px}
       <button id="ovReport" title="全ページの差分画像と変更箇所の一覧を、HTMLレポートに出力"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></svg>レポート</button>
     </div>
     <div class="ov-wrap">
-      <div id="ovPairBar" class="ov-pairbar" role="group" aria-label="ページを合わせる" hidden>
-        <div class="pb-msg">同じ内容のページを左右に出して、［この2ページを合わせる］を押してください<span id="pbState"></span></div>
-        <div class="pb-ctl">
-          <span class="pb-side"><span class="badge-l">左</span><button type="button" data-pb="l" data-d="-1" aria-label="左の前のページ"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m15 18-6-6 6-6"/></svg></button><b id="pbL"></b><button type="button" data-pb="l" data-d="1" aria-label="左の次のページ"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m9 18 6-6-6-6"/></svg></button></span>
-          <span class="pb-side"><span class="badge-r">右</span><button type="button" data-pb="r" data-d="-1" aria-label="右の前のページ"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m15 18-6-6 6-6"/></svg></button><b id="pbR"></b><button type="button" data-pb="r" data-d="1" aria-label="右の次のページ"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m9 18 6-6-6-6"/></svg></button></span>
-          <button type="button" id="pbPin" class="pb-pin"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 17H7A5 5 0 0 1 7 7h2"/><path d="M15 7h2a5 5 0 1 1 0 10h-2"/><line x1="8" x2="16" y1="12" y2="12"/></svg>この2ページを合わせる</button>
-          <button type="button" id="pbCancel">やめる</button>
-        </div>
-      </div>
       <div class="dk-rail" data-side="left" role="toolbar" aria-label="たたんだパネル（左）" hidden></div>
       <div class="dk-col" data-side="left">
         <aside class="ov-dock" id="ovResPanel" data-dock="res" aria-labelledby="ovResPanelT">
@@ -1217,6 +1235,15 @@ html.m .ov-pairbar .pb-msg{font-size:12.5px}
     <div class="statusbar" id="fdStatus" role="status">左右にフォルダを指定して「比較」を押してください</div>
   </section>
 </main>
+<div id="pairDlg" class="pd" hidden role="dialog" aria-modal="true" aria-labelledby="pdT">
+  <div class="pd-panel">
+    <div class="pd-head"><b id="pdT">ページを合わせる</b><button type="button" class="pd-x" aria-label="閉じる"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
+    <p class="pd-help">ページを、反対側の<b>同じ内容のページの行</b>へドラッグすると、その2ページを組にします。後ろのページも続けて合わせ直します。<span class="pd-touch">指では少し長押ししてから動かします。</span>片側を押してから反対側を押しても合わせられます。</p>
+    <div class="pd-cols"><span><span class="badge-l">左</span>改訂前</span><span></span><span><span class="badge-r">右</span>改訂後</span></div>
+    <div class="pd-list" role="list" aria-label="左右のページの組"></div>
+    <div class="pd-foot"><span id="pdMsg" role="status"></span><button type="button" id="pdClear" hidden>手で合わせた組をすべて外す</button><button type="button" id="pdClose" class="pri">閉じる</button></div>
+  </div>
+</div>
 <div id="mFab" class="m-only" role="toolbar" aria-label="よく使う操作"></div>
 <nav id="mNav" class="m-only" aria-label="表示の切り替え">
   <button type="button" data-tab="text"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M9 10h6"/><path d="M12 13V7"/><path d="M9 17h6"/></svg><span>テキスト</span></button>
@@ -7608,6 +7635,18 @@ const OV = (() => {
     const { cl, cr, dx, dy, ang } = d;
     if (!cl || !cr) {
       const pair = document.createElement('div'); pair.className = 'pair';
+      /* 並べて表示では、片側だけのページもその側に置き、反対側は空けておく
+         （真ん中に1枚だけ置くと、左右どちらのページか分かりにくい。利用者の報告 2026-12-19） */
+      if (st.mode === 'side' && d.both) {
+        const c = cl || cr, x = mkCanvas(c.width, c.height, d.scale); x.getContext('2d').drawImage(c, 0, 0); placeCanvas(x, true);
+        const blank = document.createElement('div'); blank.className = 'ov-ph ov-blank';
+        blank.dataset.w = c.width; blank.dataset.h = c.height; blank.dataset.scale = d.scale;
+        blank.textContent = cl ? '右にはないページ（削除）' : '左にはないページ（追加）'; placeCanvas(blank, true);
+        for (const e of cl ? [x, blank] : [blank, x]) { const col = document.createElement('div'); col.className = 'pcol'; col.appendChild(e); pair.appendChild(col); }
+        v.el = pair;
+        v.stats = cl ? '<b>左だけにあるページです</b><br><span class="muted">右では削除されています</span>' : '<b>右だけにあるページです</b><br><span class="muted">右で追加されたページです</span>';
+        return v;
+      }
       for (const c of [cl, cr]) if (c) { const x = mkCanvas(c.width, c.height, d.scale); x.getContext('2d').drawImage(c, 0, 0); placeCanvas(x, false); pair.appendChild(x); }
       v.el = pair;
       v.stats = d.both ? (cl ? '<b>左だけにあるページです</b><br><span class="muted">右では削除されています</span>' : '<b>右だけにあるページです</b><br><span class="muted">右で追加されたページです</span>') : '片側のみ読み込まれています';
@@ -7761,7 +7800,6 @@ const OV = (() => {
     const pl = await pages(0).catch(() => null), pr = await pages(1).catch(() => null);
     if (gen !== st.gen) return;
     selectPages(pl, pr);
-    if (pairing) pairLabels();
     if (!pl && !pr) { dropSlots(); st.cur = null; view.innerHTML = EMPTY; $('#ovStats').textContent = '—'; return; }
     if (st.scroll) return buildScroll(pl, pr, gen);
     if (st.mode === 'blink') st.blinkOn = false; // 左から表示する
@@ -7799,7 +7837,7 @@ const OV = (() => {
       // まだ描いていないページは、ページの大きさの仮の枠で場所を取っておく
       const pgL = pl && p.l >= 0 ? pl[p.l] : null, pgR = pr && p.r >= 0 ? pr[p.r] : null, pg = pgL || pgR;
       const W = renderWidth(pgL, pgR), sc = W / Math.max(pgL ? pgL.w : 0, pgR ? pgR.w : 0);
-      const n = (pgL && pgR) ? (half ? 2 : 1) : 1;
+      const n = half && pl && pr ? 2 : 1;   // 並べて表示では、片側だけのページも左右2枠（反対側は空ける）
       for (let i = 0; i < n; i++) {
         const ph = document.createElement('div'); ph.className = 'ov-ph'; ph.textContent = '描画中…';
         ph.dataset.w = Math.round(pg.w * sc); ph.dataset.h = Math.round(pg.h * sc); ph.dataset.scale = sc;
@@ -8342,64 +8380,181 @@ const OV = (() => {
     go();
   }
 
-  /* ---------- ページを手で合わせる ----------
+  /* ---------- ページを手で合わせる（ドラッグ＆ドロップ） ----------
      改版で途中にページが挿入・削除され、自動の対応付けが外れたときに使う。
-     ［ページを合わせる］を押すと、左右を別々に送れるようになり、上に小さな操作バーが出る。
-     同じ内容のページを左右に出して［この2ページを合わせる］を押すと、その組を固定する（PageMatch のピン）。
-     後ろのページもその組に続けて合わせ直すので、挿入されたページの直後を1回合わせれば、以降のずれはまとめて直る */
-  const pbar = $('#ovPairBar');
-  let pairing = null;
-  const npages = () => [$('#ovLPage').options.length - 1, $('#ovRPage').options.length - 1];   // 先頭は「—」
-  function pairLabels() {
-    const [nl, nr] = npages();
-    $('#pbL').textContent = `${st.l + 1} / ${nl}`; $('#pbR').textContent = `${st.r + 1} / ${nr}`;
-    const ps = PageMatch.ready(), now = ps && ps.find(p => p.l === st.l && p.r === st.r);
-    $('#pbPin').disabled = st.l < 0 || st.r < 0;
-    $('#pbState').textContent = now ? (now.pin ? 'この2ページは手で合わせ済みです' : 'この2ページはすでに組になっています') : '';
+     ［ページを合わせる］で、左右のページの縮小画像を組ごとに1行ずつ並べた画面を出す。
+     ページを、反対側の同じ内容のページの行へドラッグすると、その2ページを組にする（PageMatch のピン）。
+     後ろのページもその組に続けて合わせ直すので、挿入されたページの直後を1回合わせれば、以降のずれはまとめて直る。
+     ドラッグのほか、「片側のページを押す → 反対側のページを押す」でも合わせられる（キーボード・ドラッグしにくい環境向け）。
+     指では、少し長押ししてからドラッグする（すぐ動かすと一覧のスクロールになる） */
+  const dlg = $('#pairDlg'), dlist = $('.pd-list', dlg);
+  let dOpen = false, dPages = null, dSel = null, dBack = null, dGen = 0, dIo = null;
+  const thumbs = new Map();   // 'side:idx' → 描いた縮小画像（開き直しても描き直さない）
+  const sideName = i => (i ? '右' : '左');
+  function dPairs() {
+    const ps = PageMatch.ready(); if (ps) return ps;
+    const [pl, pr] = dPages, n = pl.length, m = pr.length;
+    return Array.from({ length: Math.max(n, m) }, (_, i) => ({ l: i < n ? i : -1, r: i < m ? i : -1 }));
   }
-  function startPair() {
+  function cellHtml(side, idx, p) {
+    if (idx < 0) return `<div class="pd-cell empty" data-side="${side}"><span>${side ? '右にはない（削除）' : '左にはない（追加）'}</span></div>`;
+    return `<button type="button" class="pd-cell" data-side="${side}" data-i="${idx}" aria-label="${sideName(side)}の ${idx + 1} ページ"><canvas data-side="${side}" data-i="${idx}"></canvas><span class="pd-n">${sideName(side)} ${idx + 1}</span></button>`;
+  }
+  function renderPairs(flash) {
+    const top = dlist.scrollTop; dGen++;
+    if (dIo) dIo.disconnect();
+    const ps = dPairs();
+    dlist.innerHTML = ps.map((p, k) => {
+      const mid = p.pin ? `<span class="pd-link pin" title="手で合わせた組"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 17H7A5 5 0 0 1 7 7h2"/><path d="M15 7h2a5 5 0 1 1 0 10h-2"/><line x1="8" x2="16" y1="12" y2="12"/></svg><button type="button" class="pd-unpin" data-unpin="${p.l}" title="この組の指定を外す" aria-label="左 ${p.l + 1} と右 ${p.r + 1} の指定を外す"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></span>`
+        : p.l >= 0 && p.r >= 0 ? '<span class="pd-link" title="組になっています">＝</span>' : '<span class="pd-link none"></span>';
+      return `<div class="pd-row${p.pin ? ' pinned' : ''}${p.l < 0 || p.r < 0 ? ' one' : ''}" role="listitem" data-k="${k}" data-l="${p.l}" data-r="${p.r}">${cellHtml(0, p.l)}${mid}${cellHtml(1, p.r)}</div>`;
+    }).join('');
+    dlist.scrollTop = top;
+    const my = dGen;
+    dIo = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { dIo.unobserve(e.target); drawThumb(e.target, my); } }), { root: dlist, rootMargin: '400px 0px' });
+    $$('canvas', dlist).forEach(c => dIo.observe(c));
+    if (flash) { const r = $(`.pd-row[data-l="${flash.l}"][data-r="${flash.r}"]`, dlist); if (r) { r.classList.add('flash'); r.scrollIntoView({ block: 'nearest' }); } }
+    syncSel();
+  }
+  async function drawThumb(cv, my) {
+    const side = +cv.dataset.side, i = +cv.dataset.i, key = side + ':' + i;
+    let t = thumbs.get(key);
+    if (!t) {
+      const pg = dPages[side][i]; if (!pg) return;
+      t = document.createElement('canvas');
+      try { await pg.draw(t, 160 / pg.w); } catch (e) { return; }
+      thumbs.set(key, t);
+    }
+    if (my !== dGen || !cv.isConnected) return;
+    cv.width = t.width; cv.height = t.height; cv.getContext('2d').drawImage(t, 0, 0);
+    cv.classList.add('ok');
+  }
+  function syncSel() {
+    $$('.pd-cell.sel', dlist).forEach(c => c.classList.remove('sel'));
+    if (dSel) { const c = $(`.pd-cell[data-side="${dSel.side}"][data-i="${dSel.i}"]`, dlist); if (c) c.classList.add('sel'); }
+    $('#pdMsg').textContent = dSel ? `${sideName(dSel.side)} ${dSel.i + 1} を選びました。${sideName(1 - dSel.side)}の同じ内容のページを押すと合わせます` : '';
+    $('#pdClear').hidden = !PageMatch.pins().length;
+  }
+  function doPin(side, i, j) {
+    const l = side ? j : i, r = side ? i : j, [pl, pr] = dPages;
+    if (!PageMatch.pin(l, r, pl.length, pr.length)) return;
+    dSel = null;
+    pinsChanged();
+    renderPairs({ l, r });
+    $('#pdMsg').textContent = `左 ${l + 1} と右 ${r + 1} を合わせました。後ろのページもこの組に続けて合わせ直しました`;
+  }
+  // 押して合わせる：片側を選び、反対側を押す
+  function tapCell(c) {
+    const side = +c.dataset.side, i = +c.dataset.i;
+    if (dSel && dSel.side !== side) return doPin(dSel.side, dSel.i, i);
+    dSel = dSel && dSel.side === side && dSel.i === i ? null : { side, i };
+    syncSel();
+  }
+  async function openPairs() {
     if (!S[0] || !S[1]) return toast('左右にファイルを読み込んでから使ってください');
     if (!ovUsable()) return refuseOv();
-    if (pairing) return endPair(true);
-    pairing = { link: $('#ovLink').checked, scroll: st.scroll };
-    $('#ovLink').checked = false;
-    const [nl, nr] = npages();
-    if (st.l < 0) st.l = PageMatch.other(1, st.r, nl);
-    if (st.r < 0) st.r = PageMatch.other(0, st.l, nr);
-    pbar.hidden = false; setOn($('#ovPairBtn'), true);
-    st.scroll = false;   // 合わせている間は1ページずつ表示する
-    update();
+    const pl = await pages(0).catch(() => null), pr = await pages(1).catch(() => null);
+    if (!pl || !pr) return;
+    await ensureMatch().catch(() => null);
+    if (dPages && (dPages[0] !== pl || dPages[1] !== pr)) thumbs.clear();
+    dPages = [pl, pr]; dSel = null; dBack = document.activeElement;
+    dlg.hidden = false; dOpen = true; setOn($('#ovPairBtn'), true);
+    renderPairs();
+    // 今見ている組の行から見せる
+    const r = $(`.pd-row[data-l="${st.l}"]`, dlist) || $(`.pd-row[data-r="${st.r}"]`, dlist); if (r) r.scrollIntoView({ block: 'center' });
+    $('.pd-x', dlg).focus();
   }
-  // redraw：false なら描き直さない（続けて描き直すとき・ファイルが変わったとき）
-  function endPair(redraw) {
-    if (!pairing) return;
-    $('#ovLink').checked = pairing.link; st.scroll = pairing.scroll; pairing = null;
-    pbar.hidden = true; setOn($('#ovPairBtn'), false);
-    if (redraw) update();
+  function closePairs() {
+    if (!dOpen) return;
+    dOpen = false; dlg.hidden = true; dSel = null; drag = null; setOn($('#ovPairBtn'), false);
+    if (dIo) { dIo.disconnect(); dIo = null; }
+    dlist.innerHTML = ''; dGen++;
+    if (dBack && dBack.isConnected) try { dBack.focus(); } catch (e) { }
   }
   function pinsChanged(msg) {
     $('#ovScanRes').innerHTML = '';   // 一括チェックの結果は古い組のものなので消す
     $('#ovMatchInfo').innerHTML = matchInfoHtml();
     document.dispatchEvent(new Event('pagepins'));
     if (mapOn) pmap.build();
+    // 今のページを新しい組に合わせる（左のページを基準に）
+    const ps = PageMatch.ready(); if (ps && $('#ovLink').checked) { const p = ps.find(q => q.l === st.l && st.l >= 0) || ps.find(q => q.r === st.r); if (p) { st.l = p.l; st.r = p.r; } }
     if (msg) toast(msg, false, 6000);
     update();
   }
-  $('#ovPairBtn').onclick = () => startPair();
-  $('#pbCancel').onclick = () => endPair(true);
-  pbar.addEventListener('click', e => {
-    const b = e.target.closest('[data-pb]'); if (!b) return;
-    const [nl, nr] = npages(), d = +b.dataset.d;
-    if (b.dataset.pb === 'l') st.l = Math.max(0, Math.min(nl - 1, st.l + d)); else st.r = Math.max(0, Math.min(nr - 1, st.r + d));
-    update();
+  $('#ovPairBtn').onclick = () => (dOpen ? closePairs() : openPairs());
+  $('.pd-x', dlg).onclick = closePairs; $('#pdClose').onclick = closePairs;
+  dlg.addEventListener('click', e => {
+    if (e.target === dlg) return closePairs();
+    const u = e.target.closest('[data-unpin]');
+    if (u) { PageMatch.unpin(+u.dataset.unpin); pinsChanged(); renderPairs(); $('#pdMsg').textContent = '指定を外しました'; return; }
+    if (e.target.closest('#pdClear')) { PageMatch.clearPins(); pinsChanged(); renderPairs(); $('#pdMsg').textContent = '手で合わせた組をすべて外しました'; }
   });
-  $('#pbPin').onclick = () => {
-    const [nl, nr] = npages(), l = st.l, r = st.r;
-    if (!PageMatch.pin(l, r, nl, nr)) return;
-    endPair(false);
-    pinsChanged(`左 ${l + 1} ページと右 ${r + 1} ページを合わせました。後ろのページもこの組に続けて合わせます`);
-  };
-  document.addEventListener('keydown', e => { if (pairing && e.key === 'Escape' && App.tab === 'overlay') { e.preventDefault(); endPair(true); } });
+  dlg.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); return dSel ? (dSel = null, syncSel()) : closePairs(); }
+    const c = e.target.closest && e.target.closest('.pd-cell[data-i]');
+    if (c && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); tapCell(c); }
+  });
+
+  // ---- ドラッグ ----
+  let drag = null;
+  const rowAt = (x, y) => { const el = document.elementFromPoint(x, y); return el && el.closest && el.closest('.pd-row'); };
+  function beginDrag() {
+    drag.on = true; clearTimeout(drag.t);
+    const c = drag.c, b = c.getBoundingClientRect(), g = drag.ghost = c.cloneNode(true);
+    const src = $('canvas', c), dst = $('canvas', g); if (src && dst && src.width) { dst.width = src.width; dst.height = src.height; dst.getContext('2d').drawImage(src, 0, 0); }
+    g.classList.add('pd-ghost'); g.style.width = b.width + 'px'; g.style.left = (drag.x - b.width / 2) + 'px'; g.style.top = (drag.y - 30) + 'px';
+    document.body.appendChild(g); c.classList.add('dragging'); dlg.classList.add('dragging');
+    dSel = null; syncSel();
+    $('#pdMsg').textContent = `${sideName(drag.side)} ${drag.i + 1} を、${sideName(1 - drag.side)}の同じ内容のページの行へ運んでください`;
+    if (navigator.vibrate) try { navigator.vibrate(15); } catch (e) { }
+    autoScroll();
+  }
+  function moveDrag(x, y) {
+    drag.x = x; drag.y = y;
+    const g = drag.ghost; g.style.left = (x - g.offsetWidth / 2) + 'px'; g.style.top = (y - 30) + 'px';
+    const r = rowAt(x, y), ok = r && +r.dataset[drag.side ? 'l' : 'r'] >= 0 && +r.dataset[drag.side ? 'r' : 'l'] !== drag.i ? r : null;
+    if (drag.target !== ok) { if (drag.target) drag.target.classList.remove('pd-target'); drag.target = ok; if (ok) ok.classList.add('pd-target'); }
+  }
+  function autoScroll() {
+    if (!drag || !drag.on) return;
+    const b = dlist.getBoundingClientRect(), y = drag.y, edge = 56;
+    const v = y < b.top + edge ? -Math.ceil((b.top + edge - y) / 4) : y > b.bottom - edge ? Math.ceil((y - b.bottom + edge) / 4) : 0;
+    if (v) { dlist.scrollTop += v; moveDrag(drag.x, drag.y); }
+    requestAnimationFrame(autoScroll);
+  }
+  function endDrag(drop) {
+    const d = drag; drag = null; if (!d) return;
+    clearTimeout(d.t);
+    if (d.ghost) d.ghost.remove();
+    d.c.classList.remove('dragging'); dlg.classList.remove('dragging');
+    if (d.target) d.target.classList.remove('pd-target');
+    if (!d.on) { if (drop) tapCell(d.c); return; }
+    if (drop && d.target) doPin(d.side, d.i, +d.target.dataset[d.side ? 'l' : 'r']);
+    else $('#pdMsg').textContent = '';
+  }
+  dlist.addEventListener('pointerdown', e => {
+    const c = e.target.closest('.pd-cell[data-i]'); if (!c || e.button > 0 || e.target.closest('[data-unpin]')) return;
+    drag = { c, side: +c.dataset.side, i: +c.dataset.i, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, on: false, touch: e.pointerType !== 'mouse', id: e.pointerId };
+    if (drag.touch) { const d = drag; d.t = setTimeout(() => { if (drag === d && !d.on) beginDrag(); }, 300); }
+    else e.preventDefault();   // マウスでは文字の選択を始めない
+  });
+  document.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    if (!drag.on) {
+      const far = Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) > (drag.touch ? 10 : 5);
+      if (!far) return;
+      if (drag.touch) { clearTimeout(drag.t); drag = null; return; }   // 長押しの前に動いた：一覧のスクロール
+      drag.x = e.clientX; drag.y = e.clientY; beginDrag();
+    }
+    moveDrag(e.clientX, e.clientY);
+  });
+  document.addEventListener('pointerup', e => { if (drag && e.pointerId === drag.id) endDrag(true); });
+  document.addEventListener('pointercancel', e => { if (drag && e.pointerId === drag.id) endDrag(false); });
+  // 指でドラッグしている間は、一覧をスクロールさせない
+  document.addEventListener('touchmove', e => { if (drag && drag.on) e.preventDefault(); }, { passive: false });
+  dlist.addEventListener('contextmenu', e => { if (e.target.closest('.pd-cell')) e.preventDefault(); });
+  // ドラッグのあとの click（ボタンの既定動作）は使わない（押して合わせるは pointerup で扱う）
+  dlist.addEventListener('click', e => { if (e.target.closest('.pd-cell[data-i]') && e.detail) e.preventDefault(); });
 
   /* ---------- ページの一覧（ページマップ）：縮小画像に変更箇所の位置を重ねて出す ---------- */
   const mapBtn = $('#ovMapBtn'), mapEl = $('#ovMap');
@@ -8571,7 +8726,7 @@ const OV = (() => {
   Notes.on(() => { if (mapOn && App.tab === 'overlay') pmap.refreshNotes(); });
   st.gen0 = 0;
   function invalidate() {
-    endPair(false);
+    closePairs(); thumbs.clear();
     dropSlots(); st.cur = null; st.gen0++; rcache.clear();
     // ファイルが変わったら、前の組の結果（件数・一覧）は出さない（新しい組の結果が出るまで「比較しています」）
     $('#ovStats').innerHTML = '<span class="muted">比較しています…</span>'; $('#ovNotes').innerHTML = '';
@@ -9823,7 +9978,7 @@ ${m ? '' : '<li><b>パネル</b>：左に「結果」（変更一覧・凡例・
 <li><b>検査範囲</b>：ページの端（ページ番号など）を比べないようにできます（テキスト比較の「ヘッダー・フッター」と共通）</li>
 <li><b>大きな図面</b>：A1・A0 などは「解像度」で軽量／精細を選べます</li>
 <li><b>ページの対応</b>：途中でページが増えた・減ったときも、似たページどうしを自動で組にします。スキャンで左右のページ数が同じときは、同じページ番号どうしを組にします。ページを入れ替えたときは「見た目で対応を調べ直す」を押してください（ページ数が同じで、まだ調べていないときだけ出ます）</li>
-<li><b>ページを手で合わせる</b>：自動の組がずれているときは、${m ? 'メニューの「ページを手で合わせる」' : '上の「ページを合わせる」'}を押し、左右を別々に送って同じ内容のページを出してから「この2ページを合わせる」を押します。挿入されたページの直後を1回合わせれば、後ろのページもまとめて合います。合わせた組は「表示の設定」の「ページの対応」に出て、×で外せます</li>
+<li><b>ページを手で合わせる</b>：自動の組がずれているときは、${m ? 'メニューの「ページを手で合わせる」' : '上の「ページを合わせる」'}で左右のページの一覧を出し、ページを反対側の同じ内容のページの行へドラッグします${m ? '（少し長押ししてから動かします）' : ''}。左右を順に押しても合わせられます。挿入されたページの直後を1回合わせれば、後ろのページもまとめて合います。合わせた組は一覧の × で外せます</li>
 <li><b>全ページの差分を調べる</b>：変更・追加・削除のあるページを一覧にします。「レポート」で画像付きの HTML に出力できます</li>
 ${m ? '' : '<li><b>キー・マウス</b>：ホイール＝縦、<kbd>Shift</kbd>+ホイール＝横、<kbd>Ctrl</kbd>+ホイール＝拡大・縮小。「移動」（<kbd>H</kbd>）ではドラッグで動かします。<kbd>PageUp</kbd> / <kbd>PageDown</kbd>（<kbd>←</kbd> <kbd>→</kbd>）でページ送り、<kbd>N</kbd> で次の変更、点滅の手動の切り替えは画像のクリックか <kbd>Space</kbd></li>'}
 </ul>`)}
