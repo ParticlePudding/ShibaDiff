@@ -1343,7 +1343,7 @@ const TV = (() => {
     }
     let cl = 0, dl = 0, il = 0; for (const r of st.rows) { if (r.t === 'c') cl++; else if (r.t === 'd') dl++; else if (r.t === 'i') il++; }
     const co = opts();
-    const HFCOND = { auto: 'ヘッダー・フッターを自動で見つけて比較から外す', mm: `ヘッダー・フッターを上端 ${Settings.get('hfTop')}mm・下端 ${Settings.get('hfBottom')}mm で比較から外す` };
+    const HFCOND = { auto: 'ヘッダー・フッターを自動で見つけて比較から外す', mm: `ヘッダー・フッターを上端 ${Settings.get('hfTop')}mm・下端 ${Settings.get('hfBottom')}mm${+Settings.get('hfLeft') ? `・左端 ${Settings.get('hfLeft')}mm` : ''}${+Settings.get('hfRight') ? `・右端 ${Settings.get('hfRight')}mm` : ''} で比較から外す` };
     const cond = [co.ws === 'change' ? '空白の量を無視' : co.ws === 'all' ? '空白を無視' : '', co.ignoreCase ? '大小文字無視' : '', co.blank ? '空行無視' : '', co.zen ? '全角半角無視' : '', co.pos ? '行のずれを合わせない（同じ行番号どうし）' : '', (co.pos ? '' : HFCOND[co.hf]) || '', st.skipCols.size ? `比較しない列 ${[...st.skipCols].sort((x, y) => x - y).map(i => `${i + 1}列目`).join('・')}` : '', co.fold ? '差分のみ表示' : ''].filter(Boolean).join('、') || 'なし（完全一致で比較）';
     const [h0, h1] = o.files ? await Promise.all([Report.sha256(S[0].bytes), Report.sha256(S[1].bytes)]) : ['', ''];
     // 画面の状態表示に出していることのうち、受け取った人が知らないと読み違えるもの
@@ -1465,18 +1465,17 @@ ${uni ? `<table class="files"><tr><th>左</th><td>${info(S[0], h0)}</td></tr><tr
     const m = Settings.get('hfSkip');
     $('#oHf').value = m; $('#oHfMm').hidden = m !== 'mm';
     $('#oHfTop').value = Settings.get('hfTop'); $('#oHfBottom').value = Settings.get('hfBottom');
+    $('#oHfLeft').value = Settings.get('hfLeft'); $('#oHfRight').value = Settings.get('hfRight');
     const ovh = $('#ovHf'); if (ovh) ovh.value = m;
     markOpts();
   }
   $('#oColsBtn').addEventListener('click', colsDialog);
   $('#oHf').addEventListener('change', () => Settings.set('hfSkip', $('#oHf').value));
-  for (const id of ['#oHfTop', '#oHfBottom']) $(id).addEventListener('change', () => {
-    Settings.set('hfTop', Math.max(0, Math.min(100, +$('#oHfTop').value || 0)));
-    Settings.set('hfBottom', Math.max(0, Math.min(100, +$('#oHfBottom').value || 0)));
-  });
+  for (const [id, k] of [['#oHfTop', 'hfTop'], ['#oHfBottom', 'hfBottom'], ['#oHfLeft', 'hfLeft'], ['#oHfRight', 'hfRight']])
+    $(id).addEventListener('change', () => Settings.set(k, Math.max(0, Math.min(100, +$(id).value || 0))));
   /* ヘッダー・フッターの設定は、行の対応付けだけに効く。invalidate() は「比較しない列」も捨ててしまい、
      さらに compare() を二度呼ぶので使わない（選んだ列が黙って元に戻り、元帳の比較が赤一色に戻っていた） */
-  Settings.on(k => { if (k === 'hfSkip' || k === 'hfTop' || k === 'hfBottom') { syncHf(); st.hfHint = undefined; st.dirty = true; if (App.tab === 'text') compare(true); } });
+  Settings.on(k => { if (k === 'hfSkip' || k === 'hfTop' || k === 'hfBottom' || k === 'hfLeft' || k === 'hfRight') { syncHf(); st.hfHint = undefined; st.dirty = true; if (App.tab === 'text') compare(true); } });
   queueMicrotask(() => { syncHf(); syncCols(); });
   // 前回の比較条件を戻してから数を出す（逆の順だと、起動した直後は条件が効いているのにバッジが出ず、差分を見落とす）
   loadOpts(); markOpts();

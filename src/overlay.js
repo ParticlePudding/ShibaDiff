@@ -15,7 +15,20 @@ const OV = (() => {
   // 見た目だけで比べる組か（文字で比べられない）。言葉の使い分けに使う
   const visualPair = () => [0, 1].some(i => App.visualOnly(S[i]));
   const pairKey = () => `${st.l}:${st.r}`;
-  function showOffset() { $('#ovDx').value = st.dx; $('#ovDy').value = st.dy; $('#ovRot').value = st.ang; }
+  /* 位置合わせの対象：全ページ表示ではどのページに効くのか分からないと言われた（利用者の報告 2026-12-19）。
+     今のページの組と、動かす側（左・右）を欄に出す。左を動かすときは、右に対する左の位置として入れる
+     （内部では右のずれ (dx, dy, ang) だけを持ち、左を動かす表示ではその符号を逆にして見せる） */
+  const moveL = () => Settings.get('ovMoveSide') === 'L';
+  const offSign = () => moveL() ? -1 : 1;
+  function showOffset() {
+    const k = offSign();
+    $('#ovDx').value = k * st.dx || 0; $('#ovDy').value = k * st.dy || 0; $('#ovRot').value = k * st.ang || 0;
+    const t = $('#ovAlignTgt'); if (!t) return;
+    if (st.l == null || (st.l < 0 && st.r < 0)) t.textContent = '';
+    else if (st.l < 0 || st.r < 0 || !st.cl || !st.cr) t.textContent = `${st.l >= 0 ? `左 ${st.l + 1}` : `右 ${st.r + 1}`} ページは片側だけのため、位置合わせはありません`;
+    else t.innerHTML = `<b>左 ${st.l + 1} ／ 右 ${st.r + 1} ページ</b>の<b>${moveL() ? '左' : '右'}</b>を動かします`;
+    for (const r of $$('input[name=ovMoveSide]')) r.checked = r.value === (moveL() ? 'L' : 'R');
+  }
   const pages = async side => (S[side] ? S[side].getPages() : null);
 
   async function renderAt(side, idx, W) {
@@ -53,11 +66,12 @@ const OV = (() => {
      App.hfBand は紙の上端・下端からの pt を返す（'auto' は見つけた行の位置から、'mm' は指定の mm から）。
      左右で違うときは広い方を使う（どちらの版名も外すため） */
   function bandPx(pgL, pgR, h) {
-    if (Settings.get('hfSkip') === 'off') return { top: 0, bot: 0 };
-    const pg = pgL || pgR; if (!pg || !pg.h || !h) return { top: 0, bot: 0 };
+    if (Settings.get('hfSkip') === 'off') return { top: 0, bot: 0, left: 0, right: 0 };
+    const pg = pgL || pgR; if (!pg || !pg.h || !h) return { top: 0, bot: 0, left: 0, right: 0 };
     const k = h / pg.h;
     const b0 = App.hfBand(0), b1 = App.hfBand(1);
-    return { top: Math.max(b0.top, b1.top) * k, bot: Math.max(b0.bottom, b1.bottom) * k };
+    return { top: Math.max(b0.top, b1.top) * k, bot: Math.max(b0.bottom, b1.bottom) * k,
+      left: Math.max(b0.left || 0, b1.left || 0) * k, right: Math.max(b0.right || 0, b1.right || 0) * k };
   }
 
   function fillSelect(sel, n, v) {
@@ -265,6 +279,7 @@ const OV = (() => {
        「版名とページ番号ばかりが差分に出る」という要望（のべ6人）への対応で、
        テキスト比較の「比較条件」と同じ設定（hfSkip）から帯の太さを決める */
     const bTop = Math.max(0, Math.min(H, Math.round(o.bandTop || 0))), bBot = Math.max(0, Math.min(H - bTop, Math.round(o.bandBot || 0)));
+    const bLft = Math.max(0, Math.min(W, Math.round(o.bandLeft || 0))), bRgt = Math.max(0, Math.min(W - bLft, Math.round(o.bandRight || 0)));
     for (let y = 0, j = 0; y < H; y++) {
       if (y && !(y % 400)) await sleep(0);
       const gy = (y / CELL | 0) * gw;
@@ -272,7 +287,7 @@ const OV = (() => {
       for (let x = 0; x < W; x++, j++) {
         const ga = a[j], gb = b[j], k = j * 4;
         // 位置合わせでずらした分、右の画像が届いていない帯／検査範囲の外。比べられない場所なので、変更に数えない
-        const unc = inBand || (covered !== null && !covered[j]);
+        const unc = inBand || x < bLft || x >= W - bRgt || (covered !== null && !covered[j]);
         if (!unc && (ga < 200 || gb < 200)) ink++;
         if (unc) { const m = Math.min(ga, gb), v = 255 - ((255 - m) * 0.32 | 0); d[k] = d[k + 1] = d[k + 2] = v; }
         else if (scan ? (ga < STRONG && bMin[j] >= WEAK) : (ga + (bMin[j] < INK ? thr2 : thr) < bMin[j])) { d[k] = 229; d[k + 1] = 50; d[k + 2] = 45; mask[j] = 1; changed++; const gi = gy + (x / CELL | 0); grid[gi]++; gred[gi]++; const dv = Math.min(255, bMin[j] - ga) | 0; if (dv > gmax[gi]) gmax[gi] = dv; }
@@ -606,14 +621,19 @@ const OV = (() => {
     const c0 = v.cl || v.cr; if (!c0) return null;
     const h = c0.height, k = h / v.pgH, b0 = App.hfBand(0), b1 = App.hfBand(1);
     const top = Math.max(b0.top, b1.top) * k, bot = Math.max(b0.bottom, b1.bottom) * k;
-    return top >= 1 || bot >= 1 ? { top, bot, h } : null;
+    const left = Math.max(b0.left || 0, b1.left || 0) * k, right = Math.max(b0.right || 0, b1.right || 0) * k, w = c0.width;
+    return top >= 1 || bot >= 1 || left >= 1 || right >= 1 ? { top, bot, left, right, h, w } : null;
   }
   function shadeBand(c, v) {
     const b = bandOfView(v); if (!b) return;
     const W = c.canvas.width;
     c.save(); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; c.fillStyle = 'rgba(96,104,116,.42)';
-    if (b.top >= 1) c.fillRect(0, 0, W, Math.round(b.top));
-    if (b.bot >= 1) c.fillRect(0, Math.round(b.h - b.bot), W, Math.round(b.bot));
+    const t = b.top >= 1 ? Math.round(b.top) : 0, bt = b.bot >= 1 ? Math.round(b.bot) : 0;
+    if (t) c.fillRect(0, 0, W, t);
+    if (bt) c.fillRect(0, Math.round(b.h - bt), W, bt);
+    // 左端・右端は、上下の帯と重ねて濃くしないよう、その間だけ塗る
+    if (b.left >= 1) c.fillRect(0, t, Math.round(b.left), Math.round(b.h - bt) - t);
+    if (b.right >= 1) c.fillRect(Math.round(b.w - b.right), t, Math.round(b.right), Math.round(b.h - bt) - t);
     c.restore();
   }
   function drawBoxes(v) {
@@ -659,6 +679,12 @@ const OV = (() => {
       }
       shadeBand(c, v);
       if (boxes) drawBoxesOn(c, v.regions, v.regIdx, v.noteIds);
+      /* 左を動かすときは、描いた2枚をそろって逆向きにずらす（左がずれ、右は元の位置に見える）。
+         比べた結果（色・枠）は左の位置で求めてあるので、描いた絵ごと動かす */
+      if (moveL() && (v.dx || v.dy || v.ang)) {
+        const tmp = document.createElement('canvas'); tmp.width = cv.width; tmp.height = cv.height; tmp.getContext('2d').drawImage(cv, 0, 0);
+        c.fillStyle = '#fff'; c.fillRect(0, 0, cv.width, cv.height); drawR(c, tmp, -v.dx, -v.dy, -v.ang); tmp.width = 0;
+      }
     });
     if (!cache) sd.hlCache = hl && v === st.cur && ims.length === 2 ? { res: ck, ims } : null;
   }
@@ -683,12 +709,13 @@ const OV = (() => {
     else if (res.sizeNote) notes.unshift(res.sizeNote);
     if (res.shrinkNote) notes.push(res.shrinkNote);
     // 検査範囲（ヘッダー・フッターの帯）を外して比べていることを、結果に出す（黙って狭めない）
-    if (res.band && (res.band.top >= 1 || res.band.bot >= 1)) {
-      notes.push(`検査範囲を狭めています：上端 ${Math.round(res.band.top)}px・下端 ${Math.round(res.band.bot)}px は比べていません`
+    if (res.band && (res.band.top >= 1 || res.band.bot >= 1 || res.band.left >= 1 || res.band.right >= 1)) {
+      const bb = res.band, parts = [['上端', bb.top], ['下端', bb.bot], ['左端', bb.left], ['右端', bb.right]].filter(q => q[1] >= 1).map(q => `${q[0]} ${Math.round(q[1])}px`);
+      notes.push(`検査範囲を狭めています：${parts.join('・')} は比べていません`
         + `（ヘッダー・フッターを外す設定）。全体を比べるには、右の「検査範囲」を「ページ全体」にしてください`);
     } else if (Settings.get('hfSkip') !== 'off' && !visualPair()) {
       notes.push('ヘッダー・フッターを外す設定ですが、この組では帯を決められませんでした（文字の位置が取れないため）。'
-        + '「検査範囲」を「上下の幅で外す」にすると、指定した mm で外せます');
+        + '「検査範囲」を「端の幅で外す」にすると、指定した mm で外せます');
     }
     // 「戻して比べています」と書くと、そのあと利用者が許容を 3px に上げても文言が食い違う（R02 B5 と同じ指摘）
     if (st.notPaper) notes.push('ぴったり重なる画像（紙の取り込みではない）と分かったので、ずれの許容を 0 に戻しました。'
@@ -771,12 +798,12 @@ const OV = (() => {
     let res = null;
     if (cl && cr && (st.mode === 'diff' || sideNeedsDiff())) {
       const bd = bandPx(pgL, pgR, cl.height), thr = thrVal(), faint = $('#ovFaint').checked;
-      const dk = [thr, faint, dx, dy, ang, resF, tolF, bd.top, bd.bot, colorCheck(), $('#ovTolPx').value].join(':');
+      const dk = [thr, faint, dx, dy, ang, resF, tolF, bd.top, bd.bot, bd.left, bd.right, colorCheck(), $('#ovTolPx').value].join(':');
       res = diffCached(cl, cr, dk);
       if (!res && o.noDiff) return { l, r, cl, cr, dx, dy, ang, res: null, lite: true, autoMsg, scale, resF, both: !!(pl && pr),
         pgW: (pgL || pgR) ? (pgL || pgR).w : 0, pgH: (pgL || pgR) ? (pgL || pgR).h : 0 };
       if (!res) {
-        res = await diffImage(cl, cr, thr, faint, { dx, dy, ang, resF, tolF, bandTop: bd.top, bandBot: bd.bot });
+        res = await diffImage(cl, cr, thr, faint, { dx, dy, ang, resF, tolF, bandTop: bd.top, bandBot: bd.bot, bandLeft: bd.left, bandRight: bd.right });
         res.band = bd;
         if (stale()) return null;
         diffKeep(cl, cr, dk, res);
@@ -1114,6 +1141,10 @@ const OV = (() => {
     if (st.slots && gen !== st.gen && io) pump(st.gen);
   }
   function fillSlot(s, v) {
+    /* 描いている間に位置合わせが変わったら（ほかの設定を変えた直後に X を入れたときなど）、描いた結果は古い。
+       そのまま今のページにすると、入れた値が 0 に戻って見えた。新しい値で描き直す */
+    const al = st.align.get(`${v.l}:${v.r}`);
+    if (al && v.cl && v.cr && (al[0] !== v.dx || al[1] !== v.dy || al[2] !== v.ang)) { redrawSlot(s); return; }
     // 今見ている位置より上のページの大きさが変わっても、表示位置がずれないようにする
     const vr = view.getBoundingClientRect(), above = s.el.getBoundingClientRect().bottom <= vr.top + 1, h0 = s.el.offsetHeight;
     s.v = v; s.body.replaceChildren(...(v.el.classList && v.el.classList.contains('pair') ? [...v.el.children] : [v.el]));
@@ -1281,7 +1312,9 @@ const OV = (() => {
   // 画像のクリックで、その位置の変更箇所を選ぶ（手のひらツールのとき・ドラッグのあとは選ばない）
   function pickRegion(v, cv, e) {
     if (st.hand || Date.now() - (st.panAt || 0) < 300) return;
-    const rc = cv.getBoundingClientRect(), k = cv.width / rc.width, x = (e.clientX - rc.left) * k, y = (e.clientY - rc.top) * k, m = 10 * k;
+    const rc = cv.getBoundingClientRect(), k = cv.width / rc.width, m = 10 * k;
+    const sh = v.side && moveL() ? [v.dx, v.dy] : [0, 0]; // 並べて表示で左を動かしているときは、絵をずらした分を戻す
+    const x = (e.clientX - rc.left) * k + sh[0], y = (e.clientY - rc.top) * k + sh[1];
     const i = v.regions.findIndex(g => x >= g.x - m && x <= g.x + g.w + m && y >= g.y - 24 * k - m && y <= g.y + g.h + m);
     if (i >= 0) selectRegion(v, i, false);
   }
@@ -1364,7 +1397,7 @@ const OV = (() => {
       if (scanMode()) st.align.set(key, off);
     }
     const bdS = bandPx(pl[p.l], pr[p.r], a.height);
-    const res = await diffImage(a, b, thrVal(), $('#ovFaint').checked, { dx: off[0], dy: off[1], ang: off[2], resF: resFactor(pl[p.l], pr[p.r]), tolF: tolFactor(pl[p.l], pr[p.r]), bandTop: bdS.top, bandBot: bdS.bot });
+    const res = await diffImage(a, b, thrVal(), $('#ovFaint').checked, { dx: off[0], dy: off[1], ang: off[2], resF: resFactor(pl[p.l], pr[p.r]), tolF: tolFactor(pl[p.l], pr[p.r]), bandTop: bdS.top, bandBot: bdS.bot, bandLeft: bdS.left, bandRight: bdS.right });
     return { ...p, kind: 'pair', regs: res.regions.length, pct: res.ink ? res.changed / res.ink * 100 : 0, res, off };
   }
   /* ---- ページ表示・注釈タブ用：ページの組の変更箇所を、各ページの座標（pt）で返す ---- */
@@ -1373,7 +1406,7 @@ const OV = (() => {
   function regionsFor(l, r) {
     if (!ovUsable()) return Promise.resolve(null);   // 画素の比較ができない組み合わせ（PDF・画像以外）
     const key = `${st.gen0}:${l}:${r}:${thrVal()}:${$('#ovTolPx').value}:${Settings.get('ovRes')}:${colorCheck()}`
-      + `:${Settings.get('hfSkip')}:${Settings.get('hfTop')}:${Settings.get('hfBottom')}`;
+      + `:${Settings.get('hfSkip')}:${Settings.get('hfTop')}:${Settings.get('hfBottom')}:${Settings.get('hfLeft')}:${Settings.get('hfRight')}`;
     if (!rcache.has(key)) {
       if (rcache.size > 200) rcache.clear();
       rcache.set(key, (async () => {
@@ -1564,7 +1597,7 @@ const OV = (() => {
       const nAdd = rows.filter(r => r.kind === 'add').length, nDel = rows.filter(r => r.kind === 'del').length;
       const summary = !o.summary ? '' : `<h2>ページの一覧</h2><table class="list"><thead><tr><th class="num">左</th><th class="num">右</th><th>結果</th><th class="num">変化量</th></tr></thead><tbody>` +
         rows.map((r, k) => `<tr><td class="num">${pg(r.l)}</td><td class="num">${pg(r.r)}</td><td>${r.kind === 'add' ? '<span class="tag add">右で追加</span>' : r.kind === 'del' ? '<span class="tag del">右で削除</span>' : r.regs ? `<span class="tag diff">${r.regs} 箇所</span>` : '<span class="tag same">変更なし</span>'}${r.nOk ? ` <span class="nst ok">確認済 ${r.nOk}</span>` : ''}${r.nAsk ? ` <span class="nst ask">要確認 ${r.nAsk}</span>` : ''}</td><td class="num">${r.kind === 'pair' ? r.pct.toFixed(2) + '%' : ''}</td></tr>`).join('') + '</tbody></table>';
-      const HFC = { auto: 'ヘッダー・フッターを自動で外す', mm: `ヘッダー・フッターを上端 ${Settings.get('hfTop')}mm・下端 ${Settings.get('hfBottom')}mm で外す` };
+      const HFC = { auto: 'ヘッダー・フッターを自動で外す', mm: `ヘッダー・フッターを上端 ${Settings.get('hfTop')}mm・下端 ${Settings.get('hfBottom')}mm${+Settings.get('hfLeft') ? `・左端 ${Settings.get('hfLeft')}mm` : ''}${+Settings.get('hfRight') ? `・右端 ${Settings.get('hfRight')}mm` : ''} で外す` };
       const cond = [`差分の感度 ${$('#ovThr').value}（5〜160、大きいほど敏感）`, `ずれの許容 ${$('#ovTolPx').value}px`, colorCheck() ? '色の違いも検出' : '色の違いは検出しない', `解像度 ${$('#ovRes').selectedOptions[0].textContent}`, HFC[Settings.get('hfSkip')] || '検査範囲 ページ全体', PageMatch.enabled() ? 'ページの挿入・削除を自動で対応付け' : '同じページ番号どうしで比較'].join('、');
       html = Report.page({
         title: `重ね合わせレポート - ${S[0].name} / ${S[1].name}`, heading: '重ね合わせ比較レポート',
@@ -1594,7 +1627,7 @@ const OV = (() => {
   /* 対象外の組（PDF・画像どうしでない）では、パネルの操作を押せなくする。
      v1.5.16 までは「比べられません」と言いながら感度・許容・位置合わせ・一括チェックがそのまま効き、
      「ページ数が同じため、同じページ番号どうしを組にしています」とも出て食い違っていた（5回目のレビューで6人が報告） */
-  const PANEL_CTL = '#ovThr,#ovTolPx,#ovRes,#ovHf,#ovHfTop,#ovHfBottom,#ovHfShade,#ovBoxes,#ovColor,#ovFaint,#ovSideHl,#ovOpacity,#ovSwipe,#ovTint,'
+  const PANEL_CTL = '#ovThr,#ovTolPx,#ovRes,#ovHf,#ovHfTop,#ovHfBottom,#ovHfLeft,#ovHfRight,#ovHfShade,#ovBoxes,#ovColor,#ovFaint,#ovSideHl,#ovOpacity,#ovSwipe,#ovTint,'
     + '#ovColL,#ovColR,#ovBlinkMs,#ovBlinkManual,#ovBlinkToggle,#ovDx,#ovDy,#ovRot,#ovAuto,#ovReset,#ovScan,'
     + '#ovRegPrev,#ovRegNext,#ovMatch,#ovRematch,#ovReport';
   function syncPanelEnabled() {
@@ -1919,13 +1952,18 @@ const OV = (() => {
   let tolT = 0;
   $('#ovTolPx').oninput = () => { staleScan(); $('#ovTolVal').textContent = $('#ovTolPx').value; clearTimeout(tolT); tolT = setTimeout(update, 150); };
   const setOff = () => {
-    st.dx = Math.round(+$('#ovDx').value || 0); st.dy = Math.round(+$('#ovDy').value || 0);
+    const sg = offSign();
+    st.dx = sg * Math.round(+$('#ovDx').value || 0) || 0; st.dy = sg * Math.round(+$('#ovDy').value || 0) || 0;
     const angIn = +$('#ovRot').value || 0;
-    st.ang = Math.max(-10, Math.min(10, Math.round(angIn * 100) / 100));
-    if (Math.abs(angIn) > 10) { $('#ovRot').value = st.ang; toast('傾きの補正は −10°〜10° までです（90° 回転した文書は合わせられません）', true, 7000); }
+    st.ang = sg * Math.max(-10, Math.min(10, Math.round(angIn * 100) / 100)) || 0;
+    if (Math.abs(angIn) > 10) { $('#ovRot').value = sg * st.ang; toast('傾きの補正は −10°〜10° までです（90° 回転した文書は合わせられません）', true, 7000); }
     st.align.set(pairKey(), [st.dx, st.dy, st.ang]);
     rcache.clear(); // ページ表示の変更箇所の枠（regionsFor）は位置合わせ量で変わる。覚えた結果を捨てて、次に開いたときに求め直す
     if (st.slots) { if (st.curSlot) redrawSlot(st.curSlot); } else update();
+  };
+  for (const r of $$('input[name=ovMoveSide]')) r.onchange = () => {
+    Settings.set('ovMoveSide', r.value); showOffset();
+    if (st.mode === 'side') drawSide();
   };
   $('#ovDx').onchange = setOff; $('#ovDy').onchange = setOff; $('#ovRot').onchange = setOff;
   $('#ovReset').onclick = () => { $('#ovDx').value = 0; $('#ovDy').value = 0; $('#ovRot').value = 0; setOff(); };
@@ -1933,8 +1971,9 @@ const OV = (() => {
     if (!ovUsable()) return refuseOv();
     if (!st.cl || !st.cr) return toast('左右に文書を読み込んでください');
     const [dx, dy, ang] = await withBusy('位置を合わせています…', async () => autoAlign(st.cl, st.cr));
-    $('#ovDx').value = dx; $('#ovDy').value = dy; $('#ovRot').value = ang; setOff();
-    toast(`右の位置を補正しました（横 ${dx}px・縦 ${dy}px${ang ? `・傾き ${ang}°` : ''}）`);
+    const sg = offSign();
+    $('#ovDx').value = sg * dx || 0; $('#ovDy').value = sg * dy || 0; $('#ovRot').value = sg * ang || 0; setOff();
+    toast(`${moveL() ? '左' : '右'}の位置を補正しました（横 ${sg * dx || 0}px・縦 ${sg * dy || 0}px${ang ? `・傾き ${sg * ang}°` : ''}）`);
   };
   $('#ovRegPrev').onclick = () => gotoRegion(-1); $('#ovRegNext').onclick = () => gotoRegion(1);
   $('#ovScan').onclick = scan;
@@ -1948,15 +1987,16 @@ const OV = (() => {
   const syncHf = () => {
     hfSel.value = Settings.get('hfSkip'); $('#ovHfMm').hidden = hfSel.value !== 'mm'; $('#ovHfShadeRow').hidden = hfSel.value === 'off';
     $('#ovHfTop').value = Settings.get('hfTop'); $('#ovHfBottom').value = Settings.get('hfBottom');
+    $('#ovHfLeft').value = Settings.get('hfLeft'); $('#ovHfRight').value = Settings.get('hfRight');
   };
   syncHf();
   hfSel.onchange = () => Settings.set('hfSkip', hfSel.value);
-  for (const [id, k] of [['#ovHfTop', 'hfTop'], ['#ovHfBottom', 'hfBottom']])
+  for (const [id, k] of [['#ovHfTop', 'hfTop'], ['#ovHfBottom', 'hfBottom'], ['#ovHfLeft', 'hfLeft'], ['#ovHfRight', 'hfRight']])
     $(id).addEventListener('change', () => Settings.set(k, Math.max(0, Math.min(100, +$(id).value || 0))));
   Settings.on(k => {
     /* 検査範囲（ヘッダー・フッター）が変わったら、差分を求め直す。
        位置合わせ量は変わらないので、そのまま残す（覚えた描画と枠だけ捨てる） */
-    if (k === 'hfSkip' || k === 'hfTop' || k === 'hfBottom') {
+    if (k === 'hfSkip' || k === 'hfTop' || k === 'hfBottom' || k === 'hfLeft' || k === 'hfRight') {
       syncHf();
       st.cache.clear(); rcache.clear(); staleScan(); st.dirty = true;
       if (App.tab === 'overlay') update();

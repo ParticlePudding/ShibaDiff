@@ -247,7 +247,7 @@ const App = (() => {
      結果は Uint8Array（1＝外す）。設定の組み合わせごとに覚える */
   const HF_SEC_RE = /^===== (ヘッダー|フッター) =====$/;
   const SEC_RE = /^===== .+ =====$/;
-  const hfKey = () => `${Settings.get('hfSkip')}|${Settings.get('hfTop')}|${Settings.get('hfBottom')}`;
+  const hfKey = () => `${Settings.get('hfSkip')}|${Settings.get('hfTop')}|${Settings.get('hfBottom')}|${Settings.get('hfLeft')}|${Settings.get('hfRight')}`;
   let cur_hf_override = null;   // 「もし自動で外したら」を数えるときだけ 'auto' にする
   function hfCompute(s) {
     const mode = cur_hf_override || Settings.get('hfSkip');
@@ -267,9 +267,13 @@ const App = (() => {
     const g = s.geo;
     if (mode === 'mm') {
       const mm = 72 / 25.4, top = Math.max(0, +Settings.get('hfTop') || 0) * mm, bot = Math.max(0, +Settings.get('hfBottom') || 0) * mm;
+      // 左端・右端：回したページ（横向きの図面など）では、ヘッダー・フッターが左右の端に縦に来る（利用者の指示 2026-12-19）
+      const lft = Math.max(0, +Settings.get('hfLeft') || 0) * mm, rgt = Math.max(0, +Settings.get('hfRight') || 0) * mm;
       for (let i = 0; i < g.length; i++) {
         const q = g[i]; if (!q || q.y == null) continue;
         if (q.y >= q.ph - top || q.y <= bot) out[i] = 1;   // y は紙の下端からの高さ
+        // 左右は、行がまるごと帯に入っているときだけ外す（本文の行頭がかかっただけの行は残す）
+        else if (q.x0 != null && q.pw && ((lft > 0 && q.x1 <= lft) || (rgt > 0 && q.x0 >= q.pw - rgt))) out[i] = 1;
       }
       return out;
     }
@@ -344,11 +348,12 @@ const App = (() => {
      返り値：{ top, bottom }（紙の上端・下端からの pt）。見つからなければ 0 */
   function hfBand(side) {
     const s = S[side], mode = Settings.get('hfSkip');
-    if (!s || mode === 'off') return { top: 0, bottom: 0 };
+    if (!s || mode === 'off') return { top: 0, bottom: 0, left: 0, right: 0 };
     const mm = 72 / 25.4;
-    if (mode === 'mm') return { top: Math.max(0, +Settings.get('hfTop') || 0) * mm, bottom: Math.max(0, +Settings.get('hfBottom') || 0) * mm };
+    if (mode === 'mm') return { top: Math.max(0, +Settings.get('hfTop') || 0) * mm, bottom: Math.max(0, +Settings.get('hfBottom') || 0) * mm,
+      left: Math.max(0, +Settings.get('hfLeft') || 0) * mm, right: Math.max(0, +Settings.get('hfRight') || 0) * mm };
     const v = hfLines(side), g = s.geo;
-    if (!v || !g) return { top: 0, bottom: 0 };
+    if (!v || !g) return { top: 0, bottom: 0, left: 0, right: 0 };
     let top = 0, bottom = 0;
     for (let i = 0; i < g.length; i++) {
       if (!v[i]) continue;
@@ -357,7 +362,7 @@ const App = (() => {
       if (q.y > ph / 2) top = Math.max(top, ph - (q.y - h * 0.4));
       else bottom = Math.max(bottom, q.y + h * 1.4);
     }
-    return { top, bottom };
+    return { top, bottom, left: 0, right: 0 };
   }
   /* ---------- 重ね合わせの変更箇所の「手がかり」 ----------
      枠の位置（紙の pt。y は下端から）に重なる行の文字を返す。
@@ -863,7 +868,7 @@ ${det('比較条件', `<p style="margin:4px 0">どこまでを「違い」とみ
 <li><b>空行を無視</b>：空の行が増えた・減ったことを違いにしません</li>
 <li><b>全角・半角を区別しない</b>：「ABC」と「ＡＢＣ」、「1」と「１」を同じとみなします</li>
 <li><b>比較しない列</b>（Excel・CSV・TSV）：「累計残高」のように、1か所の修正で下の行がすべて変わってしまう列を比較から外せます。表示は変わりません。選んだ列は、いま開いている組の間だけ覚えます</li>
-<li><b>ヘッダー・フッター</b>（PDF・Word）：毎ページ繰り返される版名やページ番号を比較から外します。外した行は薄く出して <b>H/F</b> の印を付け、件数を状態表示に出します（版名そのものが書き換わったときは違いとして出ます）。「自動で見つけて外す」は、ページの端にあり、数字を除くと7割以上のページに出る行を外します。「上下の幅で外す」は、上端・下端から指定した mm の範囲を外します。重ね合わせの「検査範囲」と共通の設定です</li>
+<li><b>ヘッダー・フッター</b>（PDF・Word）：毎ページ繰り返される版名やページ番号を比較から外します。外した行は薄く出して <b>H/F</b> の印を付け、件数を状態表示に出します（版名そのものが書き換わったときは違いとして出ます）。「自動で見つけて外す」は、ページの端にあり、数字を除くと7割以上のページに出る行を外します。「端の幅で外す」は、上端・下端・左端・右端から指定した mm の範囲を外します（左右は、回したページで端に縦に来るヘッダー・フッター用）。重ね合わせの「検査範囲」と共通の設定です</li>
 <li><b>行のずれを合わせない（同じ行番号どうしを比較）</b>：ふだんは行が増減しても似た行どうしを自動で並べます。オンにすると、左の n 行目と右の n 行目をそのまま比べます。行数が変わらない帳票や固定長のデータ向けです（途中で1行増えると、以降がすべて違いになります）。オンの間は状態表示に注記が出ます</li>
 </ul>`)}
 ${det('変更へのコメント（確認済・要確認・ひとこと）', `<ul>
@@ -889,7 +894,8 @@ ${det('重ね合わせ比較', `<ul>
 <li><b>見方</b>：差分ハイライト・透かし重ね・スワイプ・点滅・並べて表示。1組ずつ見るか、全ページを縦に並べてスクロールで見るかも選べます${m ? '' : '（ツールバーの <i data-i="file"></i> が1組ずつ、<i data-i="gallery-vertical-end"></i> が全ページ）'}</li>
 ${m ? '' : '<li><b>パネル</b>：左に「結果」（変更一覧・凡例・全ページ一括チェック）、右に「表示の設定」（感度・位置合わせ・ページの対応）。見出しの ⇆ で反対側へ移し、« » でたためます（配置は覚えます）</li>'}
 <li><b>スキャン</b>：開いたときに自動で位置と傾きを合わせます（「自動位置合わせ」でやり直し）。細かなずれを違いにしたくないときは「ずれの許容」を上げてください</li>
-<li><b>検査範囲</b>：ページの端（ページ番号など）を比べないようにできます。「上下の幅で外す」を選ぶと、上端・下端の幅を mm で入れられます。外した範囲は灰色で示します（「外した範囲を灰色で示す」で切り替え。テキスト比較の「ヘッダー・フッター」と共通）</li>
+<li><b>位置合わせ</b>：今のページ（全ページ表示では青い札の付いたページ）の組に効きます。欄の上に「左 n ／ 右 m ページの右を動かします」と出ます。「動かす側」で左・右を選べます</li>
+<li><b>検査範囲</b>：ページの端（ページ番号など）を比べないようにできます。「端の幅で外す」を選ぶと、上端・下端・左端・右端の幅を mm で入れられます（回したページで左右の端に来るヘッダー・フッターも外せます）。外した範囲は灰色で示します（「外した範囲を灰色で示す」で切り替え。テキスト比較の「ヘッダー・フッター」と共通）</li>
 <li><b>大きな図面</b>：A1・A0 などは「解像度」で軽量／精細を選べます</li>
 <li><b>ページの対応</b>：途中でページが増えた・減ったときも、似たページどうしを自動で組にします。スキャンは縮小画像の見た目で比べます。ページ数が多く1分を超えそうなときは、同じページ番号どうしを組にして「見た目で対応を調べ直す」を出します（押すと最後まで調べます）</li>
 <li><b>前・次の変更</b>：そのページの最後の変更まで来たら、変更のある次のページへ移ります（変更のないページは飛ばし、追加・削除されたページには止まります）。最後のページの最後の変更で止まります</li>

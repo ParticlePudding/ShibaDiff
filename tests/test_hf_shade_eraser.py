@@ -41,8 +41,31 @@ async def main():
             cv = "(OV.st.cur.side ? OV.st.cur.side.canvases[1] : OV.st.cur.out)"
             px = await t.js(f"(() => {{ const cv = {cv}; const x = cv.getContext('2d').getImageData(Math.round(cv.width * 0.05), Math.round(cv.height * 0.01), 1, 1).data; return [x[0], x[1], x[2]]; }})()")
             ck(f'{m}：外した帯を灰色で覆う', max(px) < 215, px)
-        await t.click('#ovModes button[data-mode="diff"]'); await t.page.select_option('#ovHf', 'off'); await t.page.wait_for_timeout(300)
+        await t.click('#ovModes button[data-mode="diff"]'); await t.page.wait_for_timeout(1200); await t.wait_idle()
+        # 左端・右端（回したページでは、ヘッダー・フッターが左右の端に来る。利用者の指示 2026-12-19）
+        lx = "(() => { const cv = OV.st.cur.out; const g = cv.getContext('2d'); const a = g.getImageData(Math.round(cv.width * 0.01), Math.round(cv.height * 0.5), 1, 1).data, b = g.getImageData(Math.round(cv.width * 0.99), Math.round(cv.height * 0.5), 1, 1).data; return [a[0], b[0]]; })()"
+        ck('左端・右端は既定では外さない', min(await t.js(lx)) > 240, await t.js(lx))
+        await t.page.fill('#ovHfLeft', '15'); await t.page.dispatch_event('#ovHfLeft', 'change')
+        await t.page.fill('#ovHfRight', '15'); await t.page.dispatch_event('#ovHfRight', 'change')
+        await t.page.wait_for_timeout(1500); await t.wait_idle()
+        b = await t.js("App.hfBand(0)")
+        ck('左端・右端の幅を入れると、その帯も外す（テキスト比較の欄にも反映）', b['left'] > 40 and b['right'] > 40 and await t.js("$('#oHfLeft').value") == '15', b)
+        ck('左端・右端の帯も灰色で覆う', max(await t.js(lx)) < 215, await t.js(lx))
+        ck('結果の注意に左端・右端も出す', '左端' in await t.page.inner_text('#ovStats') and '右端' in await t.page.inner_text('#ovStats'))
+        await t.js("Settings.set('hfLeft', 0); Settings.set('hfRight', 0)")
+        await t.page.select_option('#ovHf', 'off'); await t.page.wait_for_timeout(300)
         ck('ページ全体に戻すと欄を隠す', not await t.page.is_visible('#ovHfMm') and not await t.page.is_visible('#ovHfShadeRow'))
+        # ---- 位置合わせの対象と、動かす側（利用者の要望 2026-12-19「どのページの左右どちらが変わるのか表示して」「左側もできたほうが」） ----
+        await t.page.select_option('#ovLPage', '2'); await t.page.wait_for_timeout(1200); await t.wait_idle()
+        tg = await t.page.inner_text('#ovAlignTgt')
+        ck('位置合わせの欄に、対象のページと動かす側を出す', '左 3 ／ 右 3' in tg and '右を動かします' in tg, tg)
+        await t.page.check('input[name=ovMoveSide][value=L]'); await t.page.wait_for_timeout(300)
+        ck('左を選ぶと「左を動かします」', '左を動かします' in await t.page.inner_text('#ovAlignTgt'))
+        await t.page.fill('#ovDx', '7'); await t.page.dispatch_event('#ovDx', 'change'); await t.page.wait_for_timeout(1200); await t.wait_idle()
+        ck('左を 7px 動かす＝右に対する左のずれ（内部では右を −7px）', await t.js("[OV.st.dx, +$('#ovDx').value]") == [-7, 7], await t.js("[OV.st.dx, +$('#ovDx').value]"))
+        await t.page.check('input[name=ovMoveSide][value=R]'); await t.page.wait_for_timeout(300)
+        ck('右に戻すと、同じずれを右の値で見せる', await t.js("+$('#ovDx').value") == -7 and '右を動かします' in await t.page.inner_text('#ovAlignTgt'))
+        await t.click('#ovReset'); await t.page.wait_for_timeout(800)
         t.finish()
 
     # ---- タブレット：指でペン・消しゴム ----

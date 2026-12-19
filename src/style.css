@@ -952,3 +952,10 @@ html.m .pd-panel{width:100%;max-height:none;border-radius:0}
 
 /* 描く道具・消しゴムを選んでいる間は、ページの上を指・ペンでなぞってもスクロールせず描く（スクロールは「移動」で。2本指の拡大・縮小はこのツールが行う） */
 .pv-wrap[data-tool="pen"] .pv-page svg,.pv-wrap[data-tool="marker"] .pv-page svg,.pv-wrap[data-tool="rect"] .pv-page svg,.pv-wrap[data-tool="eraser"] .pv-page svg{touch-action:none}
+
+/* 位置合わせの対象（どのページの左右どちらを動かすか） */
+.ov-tgt{font-size:12px;color:var(--accent,#1f6feb);line-height:1.4}
+.ov-tgt:empty{display:none}
+.ov-moveside{font-size:12.5px;display:flex;gap:10px;align-items:center}
+.ov-moveside label{display:inline-flex;gap:3px;align-items:center}
+#ovHfMm span{display:block;margin-bottom:3px}
