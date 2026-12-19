@@ -280,5 +280,6 @@ const PageMatch = (() => {
     return msg + (add.length && del.length
       ? '<br><span class="muted">ページの区切りが動いて、本文が隣のページへ流れただけのこともあります。中身の違いは［テキスト］で確かめてください</span>' : '');
   }
-  return { compute, invalidate, ready, computed, skipped, other, describe, enabled, pins, pin, unpin, clearPins, solos, solo, unsolo, _align: align, _merge: merge, _limit: ms => { LIMIT_MS = ms; } };
+  const big = () => !pinsOn() && !!autoPairs() && st.big;
+  return { compute, invalidate, ready, computed, skipped, big, other, describe, enabled, pins, pin, unpin, clearPins, solos, solo, unsolo, _align: align, _merge: merge, _limit: ms => { LIMIT_MS = ms; } };
 })();

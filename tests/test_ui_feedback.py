@@ -150,8 +150,8 @@ async def main():
         for a, b, nm in [(docs['v1'], docs['v2'], '文字'), (docs['v1s'], docs['v2s'], 'スキャン')]:
             await t.load(a, b)
             if await t.js('App.tab') != 'overlay': await t.tab('overlay')
-            await t.wait_for("/だけにある|ありません/.test(document.querySelector('#ovMatchInfo').textContent)", 120)
-            info = await t.page.inner_text('#ovMatchInfo')
+            await t.wait_for("PageMatch.computed()", 120)
+            info = await t.js("PageMatch.describe(PageMatch.ready()) || ''")
             # v1.5.17 で文言を変えた（「右で追加されたページ：9」が「9ページ分追加」と読めると R12 が報告）
             ck(f'{nm}：挿入された右の3ページ目を見つける', '右だけにあるページ：右の 3 ページ目' in info, info)
             seq = []

@@ -947,5 +947,8 @@ html.m .pd-panel{width:100%;max-height:none;border-radius:0}
 .pd-link.solo{color:#b06000}
 
 /* 重ね合わせ：検査範囲の上下の幅（mm） */
-.ov-hfmm { margin: 2px 0 4px 1em; font-size: 12px; }
-.ov-hfmm input { width: 4.2em; }
+.ov-hfmm { display: block; margin: 2px 0 4px 1em; font-size: 12px; white-space: nowrap; }
+.ov-hfmm input[type=number] { width: 3.6em; }
+
+/* 描く道具・消しゴムを選んでいる間は、ページの上を指・ペンでなぞってもスクロールせず描く（スクロールは「移動」で。2本指の拡大・縮小はこのツールが行う） */
+.pv-wrap[data-tool="pen"] .pv-page svg,.pv-wrap[data-tool="marker"] .pv-page svg,.pv-wrap[data-tool="rect"] .pv-page svg,.pv-wrap[data-tool="eraser"] .pv-page svg{touch-action:none}

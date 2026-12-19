@@ -957,8 +957,11 @@ html.m .pd-panel{width:100%;max-height:none;border-radius:0}
 .pd-link.solo{color:#b06000}
 
 /* 重ね合わせ：検査範囲の上下の幅（mm） */
-.ov-hfmm { margin: 2px 0 4px 1em; font-size: 12px; }
-.ov-hfmm input { width: 4.2em; }
+.ov-hfmm { display: block; margin: 2px 0 4px 1em; font-size: 12px; white-space: nowrap; }
+.ov-hfmm input[type=number] { width: 3.6em; }
+
+/* 描く道具・消しゴムを選んでいる間は、ページの上を指・ペンでなぞってもスクロールせず描く（スクロールは「移動」で。2本指の拡大・縮小はこのツールが行う） */
+.pv-wrap[data-tool="pen"] .pv-page svg,.pv-wrap[data-tool="marker"] .pv-page svg,.pv-wrap[data-tool="rect"] .pv-page svg,.pv-wrap[data-tool="eraser"] .pv-page svg{touch-action:none}
 
 </style>
 </head>
@@ -1071,9 +1074,8 @@ html.m .pd-panel{width:100%;max-height:none;border-radius:0}
         <button class="toolbtn" data-tool="marker" aria-pressed="false" title="蛍光マーカー"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></svg>マーカー</button>
         <button class="toolbtn" data-tool="rect" aria-pressed="false" title="四角枠"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect width="18" height="18" x="3" y="3" rx="2"/></svg>枠</button>
         <button class="toolbtn" data-tool="note" aria-pressed="false" title="付箋（クリックした位置に貼る）"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M21 9a2.4 2.4 0 0 0-.706-1.706l-3.588-3.588A2.4 2.4 0 0 0 15 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2z"/><path d="M15 3v5a1 1 0 0 0 1 1h5"/></svg>付箋</button>
-        <button class="toolbtn" data-tool="eraser" aria-pressed="false" title="消しゴム（クリックした注釈を削除）"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M21 21H8a2 2 0 0 1-1.42-.587l-3.994-3.999a2 2 0 0 1 0-2.828l10-10a2 2 0 0 1 2.829 0l5.999 6a2 2 0 0 1 0 2.828L12.834 21"/><path d="m5.082 11.09 8.828 8.828"/></svg>消去</button>
-        <span class="pv-hint" role="note">ペン・マーカー・枠・付箋・消去は、マウスまたは指で描きます（キーボードだけでは描けません）。変更箇所への「確認済」「ひとこと」は、キーボードだけでも記録できます</span>
-      </div>
+        <button class="toolbtn" data-tool="eraser" aria-pressed="false" title="消しゴム（押した所・なぞった所の注釈を削除）"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M21 21H8a2 2 0 0 1-1.42-.587l-3.994-3.999a2 2 0 0 1 0-2.828l10-10a2 2 0 0 1 2.829 0l5.999 6a2 2 0 0 1 0 2.828L12.834 21"/><path d="m5.082 11.09 8.828 8.828"/></svg>消去</button>
+              </div>
       <button id="pvChanges" class="toolbtn" aria-pressed="false" title="重ね合わせで見つけた変更箇所を、番号付きの枠で表示（枠の番号をクリックすると、確認の状態とひとことを付けられます）"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/><path d="m16 16-1.9-1.9"/></svg>変更箇所</button>
       <span class="pv-hint" id="pvReflow" role="note" hidden></span>
       <div class="grp swatches" id="swatches"></div>
@@ -1202,6 +1204,7 @@ html.m .pd-panel{width:100%;max-height:none;border-radius:0}
               <div title="大きな図面（A1・A0 など）で描く細かさ。軽量は速く、精細は細い線まで比べられます">解像度 <select id="ovRes" aria-label="重ね合わせの解像度"><option value="low">軽量（〜1600px）</option><option value="std">標準（〜2400px）</option><option value="high">精細（〜4000px）</option></select></div>
               <div title="ページの端（版名・ページ番号の帯）を比較から外します。テキスト比較の「比較条件」と同じ設定です">検査範囲 <select id="ovHf" aria-label="ヘッダー・フッターを比較から外すか"><option value="off">ページ全体</option><option value="auto">自動で端を外す</option><option value="mm">上下の幅で外す</option></select></div>
               <div id="ovHfMm" class="ov-hfmm" hidden>上端 <input type="number" id="ovHfTop" min="0" max="100" step="1" value="20" aria-label="上端から外す幅（mm）">mm ／ 下端 <input type="number" id="ovHfBottom" min="0" max="100" step="1" value="20" aria-label="下端から外す幅（mm）">mm</div>
+              <label id="ovHfShadeRow" class="ov-hfmm" hidden title="比べていない上端・下端の帯を、灰色で覆って示します"><input type="checkbox" id="ovHfShade" checked> 外した範囲を灰色で示す</label>
             </div>
             <h4>位置合わせ（右をずらす・回す）</h4>
             <div class="ov-ctl">
@@ -1896,7 +1899,7 @@ const Settings = (() => {
     /* ヘッダー・フッターを比較から外すか。'off'＝外さない（既定。比較ツールが黙って違いを隠さないため）/
        'auto'＝毎ページ繰り返される端の行を見つけて外す / 'mm'＝上端・下端から指定した mm を外す。
        テキスト比較と重ね合わせで同じ設定を使う（タブごとに入れ直さなくてよいように） */
-    hfSkip: 'off', hfTop: 20, hfBottom: 20,
+    hfSkip: 'off', hfTop: 20, hfBottom: 20, ovHfShade: true,
     /* 重ね合わせを開いたら、全ページの差分を自動で調べる（1分を超えそうなら途中で尋ねる） */
     ovAutoScan: true,
     ver: 2
@@ -3948,7 +3951,8 @@ const PageMatch = (() => {
     return msg + (add.length && del.length
       ? '<br><span class="muted">ページの区切りが動いて、本文が隣のページへ流れただけのこともあります。中身の違いは［テキスト］で確かめてください</span>' : '');
   }
-  return { compute, invalidate, ready, computed, skipped, other, describe, enabled, pins, pin, unpin, clearPins, solos, solo, unsolo, _align: align, _merge: merge, _limit: ms => { LIMIT_MS = ms; } };
+  const big = () => !pinsOn() && !!autoPairs() && st.big;
+  return { compute, invalidate, ready, computed, skipped, big, other, describe, enabled, pins, pin, unpin, clearPins, solos, solo, unsolo, _align: align, _merge: merge, _limit: ms => { LIMIT_MS = ms; } };
 })();
 
 // ---- report.js ----
@@ -6419,8 +6423,10 @@ const PV = (() => {
           drag = { mode: 'pan', x: e.clientX, y: e.clientY, sl: sc.scrollLeft, st: sc.scrollTop };
         }
       } else if (tool === 'eraser') {
-        if (target) { pushHist(side); arr.splice(+target.dataset.i, 1); st.sel = null; drawAnn(side, i); saveAnn(side); }
-        return;
+        /* 線の上をぴったり押さなくても消せるように、押した点から画面で約 12px 以内の注釈を消す。
+           なぞると、通った注釈をまとめて消す（利用者の報告 2026-12-19：タブレットでは消去が効かない） */
+        drag = { mode: 'erase', before: snap(side), r: 12 / (svg.getScreenCTM().a || 1), last: p };
+        eraseAt(side, i, p, drag.r);
       } else if (tool === 'pen' || tool === 'marker') {
         const before = snap(side);
         arr.push({ t: tool, c: st.color, w: st.width, p: [[p.x, p.y]] });
@@ -6447,6 +6453,12 @@ const PV = (() => {
       if (drag.mode === 'pan') {
         const sc = scrollEl(side); sc.scrollLeft = drag.sl - (e.clientX - drag.x); sc.scrollTop = drag.st - (e.clientY - drag.y); return;
       }
+      if (drag.mode === 'erase') {
+        // 速くなぞると、届く点の間が空く。間も r の半分ずつ調べて、通った注釈を取りこぼさない
+        const q = pt(svg, e), l = drag.last, n = Math.max(1, Math.ceil(Math.hypot(q.x - l.x, q.y - l.y) / (drag.r / 2)));
+        for (let k = 1; k <= n; k++) eraseAt(side, i, { x: l.x + (q.x - l.x) * k / n, y: l.y + (q.y - l.y) * k / n }, drag.r);
+        drag.last = q; return;
+      }
       const p = pt(svg, e), a = list(side, i)[drag.k]; if (!a) return;
       if (drag.mode === 'draw') {
         const last = a.p[a.p.length - 1];
@@ -6461,6 +6473,7 @@ const PV = (() => {
     });
     const end = () => {
       if (!drag) return;
+      if (drag.mode === 'erase') { if (drag.before !== snap(side)) { pushHist(side, drag.before); saveAnn(side); } drag = null; return; }
       const arr = list(side, i), a = arr[drag.k];
       if (drag.mode === 'rect' && a && (a.w < 2 || a.h < 2)) arr.splice(drag.k, 1);
       if (drag.mode === 'draw' && a && a.p.length === 1) a.p.push([a.p[0][0] + 0.5, a.p[0][1] + 0.5]);
@@ -6469,6 +6482,33 @@ const PV = (() => {
     };
     svg.addEventListener('pointerup', end);
     svg.addEventListener('pointercancel', end);
+  }
+  // 消しゴム：点 p から距離 r 以内にある注釈（いちばん上のもの）を消す
+  function segDist(px, py, ax, ay, bx, by) {
+    const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy;
+    const u = L ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / L)) : 0;
+    return Math.hypot(px - ax - u * dx, py - ay - u * dy);
+  }
+  function annHit(a, p, r) {
+    if (a.t === 'pen' || a.t === 'marker') {
+      const m = r + (a.t === 'marker' ? a.w * 5 : a.w) / 2, q = a.p;
+      if (q.length === 1) return Math.hypot(p.x - q[0][0], p.y - q[0][1]) <= m;
+      for (let k = 1; k < q.length; k++) if (segDist(p.x, p.y, q[k - 1][0], q[k - 1][1], q[k][0], q[k][1]) <= m) return true;
+      return false;
+    }
+    if (a.t === 'rect') {
+      const m = r + (a.lw || 1) / 2, x1 = a.x + a.w, y1 = a.y + a.h;
+      return [[a.x, a.y, x1, a.y], [x1, a.y, x1, y1], [x1, y1, a.x, y1], [a.x, y1, a.x, a.y]].some(([ax, ay, bx, by]) => segDist(p.x, p.y, ax, ay, bx, by) <= m);
+    }
+    if (a.t === 'note') { const b = bbox(a); return p.x >= b.x - r && p.x <= b.x + b.w + r && p.y >= b.y - r && p.y <= b.y + b.h + r; }
+    return false;
+  }
+  function eraseAt(side, i, p, r) {
+    const arr = list(side, i);
+    for (let k = arr.length - 1; k >= 0; k--) {
+      if (arr[k] && annHit(arr[k], p, r)) { arr.splice(k, 1); st.sel = null; drawAnn(side, i); return true; }
+    }
+    return false;
   }
   async function editNote(side, i, k, x, y) {
     const a = list(side, i)[k]; if (!a || a.t !== 'note') return;
@@ -6992,7 +7032,9 @@ const OV = (() => {
       + so.map(a => `<span class="ov-pin">${a.side ? '右' : '左'} ${a.i + 1}（相手なし）<button type="button" data-unsolo="${a.side}:${a.i}" title="この指定を外す" aria-label="${a.side ? '右' : '左'} ${a.i + 1} の「相手なし」を外す"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></span>`).join('')
       + (ps.length + so.length > 1 ? '<button type="button" id="ovUnpinAll">すべて外す</button>' : '') + '</div>';
   };
-  const matchInfoHtml = () => (PageMatch.ready() ? PageMatch.describe(PageMatch.ready()) : '') + pinsHtml() +
+  /* 「左だけにあるページ：左の 6・7 ページ目」などの一覧は、ここには出さない（利用者の指示 2026-12-19「ここに表示するセンスがわからない。いらない」）。
+     片側だけのページは、表示の上（空き枠・ページの番号）とページを合わせる画面で分かる。調べなかったとき（時間がかかる・ページ数が多すぎる）の断りだけ出す */
+  const matchInfoHtml = () => ((PageMatch.skipped() || PageMatch.big()) && PageMatch.ready() ? PageMatch.describe(PageMatch.ready()) : '') + pinsHtml() +
     (PageMatch.skipped() ? '<button type="button" id="ovRematch" title="各ページの縮小画像を比べて、入れ替え・差し替えられたページを探します（ページ数が多いと時間がかかります）"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/><path d="m16 16-1.9-1.9"/></svg>見た目で対応を調べ直す</button>' : '');
   async function ensureMatch() {
     const info = $('#ovMatchInfo');
@@ -7514,12 +7556,29 @@ const OV = (() => {
       c.fillRect(r.x, r.y - 24, tw, 24); c.fillStyle = '#fff'; c.fillText(label, r.x + 5, r.y - 5);
     });
   }
+  /* 検査範囲の外（ヘッダー・フッターとして外した上端・下端の帯）を灰色で覆う。チェックボックスで切り替える
+     （利用者の要望 2026-12-19「検出範囲として外す場合に検査範囲外をグレーアウトしてください。オン・オフできるチェックボックスを」） */
+  function bandOfView(v) {
+    if (!v || !$('#ovHfShade').checked || Settings.get('hfSkip') === 'off' || !v.pgH) return null;
+    const c0 = v.cl || v.cr; if (!c0) return null;
+    const h = c0.height, k = h / v.pgH, b0 = App.hfBand(0), b1 = App.hfBand(1);
+    const top = Math.max(b0.top, b1.top) * k, bot = Math.max(b0.bottom, b1.bottom) * k;
+    return top >= 1 || bot >= 1 ? { top, bot, h } : null;
+  }
+  function shadeBand(c, v) {
+    const b = bandOfView(v); if (!b) return;
+    const W = c.canvas.width;
+    c.save(); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; c.fillStyle = 'rgba(96,104,116,.42)';
+    if (b.top >= 1) c.fillRect(0, 0, W, Math.round(b.top));
+    if (b.bot >= 1) c.fillRect(0, Math.round(b.h - b.bot), W, Math.round(b.bot));
+    c.restore();
+  }
   function drawBoxes(v) {
     if (!v) return liveViews().forEach(drawBoxes);
     if (v.side) return drawSide(v);
     if (!v.out || !v.base || st.mode !== 'diff') return;
     const c = v.out.getContext('2d');
-    c.putImageData(v.base.img, 0, 0);
+    c.putImageData(v.base.img, 0, 0); shadeBand(c, v);
     if ($('#ovBoxes').checked) drawBoxesOn(c, v.regions, v.regIdx, v.noteIds);
   }
   // 色付け：濃い部分（線・文字）を指定の色にした画像（白はそのまま）
@@ -7555,6 +7614,7 @@ const OV = (() => {
           c.putImageData(im, 0, 0); ims.push(im);
         }
       }
+      shadeBand(c, v);
       if (boxes) drawBoxesOn(c, v.regions, v.regIdx, v.noteIds);
     });
     if (!cache) sd.hlCache = hl && v === st.cur && ims.length === 2 ? { res: ck, ims } : null;
@@ -7760,7 +7820,7 @@ const OV = (() => {
       const op = +$('#ovOpacity').value / 100;
       c.globalAlpha = tint ? Math.min(1, op * 2) : op; if (tint) c.globalCompositeOperation = 'multiply';
       drawR(c, tint ? tinted(cr, colR) : cr, dx, dy, ang);
-      c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
+      c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; shadeBand(c, v);
       v.stats = '左の上に右を半透明で重ねています' + (tint ? '<br><span class="muted">色：左＝左の色、右＝右の色、重なった線は濃く表示</span>' : '');
     } else if (st.mode === 'swipe') {
       const L = tint ? tinted(cl, colL) : cl, R = tint ? tinted(cr, colR) : cr;
@@ -7768,6 +7828,7 @@ const OV = (() => {
         const x = Math.round(W2 * +$('#ovSwipe').value / 100);
         c.fillStyle = '#fff'; c.fillRect(0, 0, W2, H2); c.drawImage(L, 0, 0);
         c.save(); c.beginPath(); c.rect(x, 0, W2 - x, H2); c.clip(); c.fillStyle = '#fff'; c.fillRect(x, 0, W2 - x, H2); drawR(c, R, dx, dy, ang); c.restore();
+        shadeBand(c, v);
         c.fillStyle = '#1f6feb'; c.fillRect(x - 2, 0, 4, H2);
         // 境界のつまみ（手のひらツールのときも、ここをドラッグすれば境界を動かせる）
         const kr = Math.max(14, Math.round(W2 * 0.012)), ky = Math.round(H2 / 2);
@@ -7802,6 +7863,7 @@ const OV = (() => {
       v.frame = on => {
         c.fillStyle = '#fff'; c.fillRect(0, 0, W2, H2);
         if (on) drawR(c, cr, dx, dy, ang); else c.drawImage(cl, 0, 0);
+        shadeBand(c, v);
         c.font = 'bold 26px sans-serif'; c.fillStyle = on ? 'rgba(58,143,74,.95)' : 'rgba(192,80,77,.95)';
         c.fillText(on ? '右' : '左', 14, 34);
       };
@@ -8489,7 +8551,7 @@ const OV = (() => {
   /* 対象外の組（PDF・画像どうしでない）では、パネルの操作を押せなくする。
      v1.5.16 までは「比べられません」と言いながら感度・許容・位置合わせ・一括チェックがそのまま効き、
      「ページ数が同じため、同じページ番号どうしを組にしています」とも出て食い違っていた（5回目のレビューで6人が報告） */
-  const PANEL_CTL = '#ovThr,#ovTolPx,#ovRes,#ovHf,#ovBoxes,#ovColor,#ovFaint,#ovSideHl,#ovOpacity,#ovSwipe,#ovTint,'
+  const PANEL_CTL = '#ovThr,#ovTolPx,#ovRes,#ovHf,#ovHfTop,#ovHfBottom,#ovHfShade,#ovBoxes,#ovColor,#ovFaint,#ovSideHl,#ovOpacity,#ovSwipe,#ovTint,'
     + '#ovColL,#ovColR,#ovBlinkMs,#ovBlinkManual,#ovBlinkToggle,#ovDx,#ovDy,#ovRot,#ovAuto,#ovReset,#ovScan,'
     + '#ovRegPrev,#ovRegNext,#ovMatch,#ovRematch,#ovReport';
   function syncPanelEnabled() {
@@ -8808,6 +8870,8 @@ const OV = (() => {
   // OS の「動きを減らす」設定のときは、点滅を自動で始めない（手動の切り替えを初期値にする。チェックを外せば自動にできる）
   if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) $('#ovBlinkManual').checked = true;
   $('#ovFaint').onchange = () => update();
+  $('#ovHfShade').checked = Settings.get('ovHfShade') !== false;
+  $('#ovHfShade').onchange = () => { Settings.set('ovHfShade', $('#ovHfShade').checked); update(); };
   $('#ovColor').onchange = () => { staleScan(); st.cache && rcache.clear(); update(); };
   let tolT = 0;
   $('#ovTolPx').oninput = () => { staleScan(); $('#ovTolVal').textContent = $('#ovTolPx').value; clearTimeout(tolT); tolT = setTimeout(update, 150); };
@@ -8839,7 +8903,7 @@ const OV = (() => {
      「上下の幅で外す」の mm もここで入れられるようにする（比較条件にしかなく、見つからないと言われた。2026-12-19） */
   const hfSel = $('#ovHf');
   const syncHf = () => {
-    hfSel.value = Settings.get('hfSkip'); $('#ovHfMm').hidden = hfSel.value !== 'mm';
+    hfSel.value = Settings.get('hfSkip'); $('#ovHfMm').hidden = hfSel.value !== 'mm'; $('#ovHfShadeRow').hidden = hfSel.value === 'off';
     $('#ovHfTop').value = Settings.get('hfTop'); $('#ovHfBottom').value = Settings.get('hfBottom');
   };
   syncHf();
@@ -10135,7 +10199,7 @@ ${det('変更へのコメント（確認済・要確認・ひとこと）', `<ul
 <li>コメントは、各レポート・変更一覧の CSV・「注釈を保存」のファイルに載ります。記入者名は「設定」で入れておけます</li>
 </ul>`)}
 ${det(at('ページ表示・注釈', 'ページ'), `<ul>
-<li>左右の文書をページ単位で並べて見ます（スクロール連動）。ペン・蛍光マーカー・四角枠・付箋で書き込めます</li>
+<li>左右の文書をページ単位で並べて見ます（スクロール連動）。ペン・蛍光マーカー・四角枠・付箋で書き込めます。描く道具・消去を選んでいる間は、ページの上をなぞっても動かないので、スクロールは「選択」に戻して行います。消去は、押した所の近くの書き込みを消し、なぞると通った書き込みをまとめて消します</li>
 <li><b>ページ一覧</b>：ページの縮小画像が並び、変更のあるページに橙色の枠と件数が出ます（押すとそのページへ）</li>
 <li><b>変更箇所の枠</b>（PDF・画像どうしのとき）：オンにすると、重ね合わせで見つけた変更に番号付きの枠が出ます（番号を押してコメント）</li>
 <li>Word・Excel・PowerPoint・テキストは、取り出した文字を組み直した表示です（元の見た目とは違います）</li>
@@ -10151,7 +10215,7 @@ ${det('重ね合わせ比較', `<ul>
 <li><b>見方</b>：差分ハイライト・透かし重ね・スワイプ・点滅・並べて表示。1組ずつ見るか、全ページを縦に並べてスクロールで見るかも選べます${m ? '' : '（ツールバーの <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/></svg> が1組ずつ、<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 2h10"/><path d="M5 6h14"/><rect width="18" height="12" x="3" y="10" rx="2"/></svg> が全ページ）'}</li>
 ${m ? '' : '<li><b>パネル</b>：左に「結果」（変更一覧・凡例・全ページ一括チェック）、右に「表示の設定」（感度・位置合わせ・ページの対応）。見出しの ⇆ で反対側へ移し、« » でたためます（配置は覚えます）</li>'}
 <li><b>スキャン</b>：開いたときに自動で位置と傾きを合わせます（「自動位置合わせ」でやり直し）。細かなずれを違いにしたくないときは「ずれの許容」を上げてください</li>
-<li><b>検査範囲</b>：ページの端（ページ番号など）を比べないようにできます。「上下の幅で外す」を選ぶと、上端・下端の幅を mm で入れられます（テキスト比較の「ヘッダー・フッター」と共通）</li>
+<li><b>検査範囲</b>：ページの端（ページ番号など）を比べないようにできます。「上下の幅で外す」を選ぶと、上端・下端の幅を mm で入れられます。外した範囲は灰色で示します（「外した範囲を灰色で示す」で切り替え。テキスト比較の「ヘッダー・フッター」と共通）</li>
 <li><b>大きな図面</b>：A1・A0 などは「解像度」で軽量／精細を選べます</li>
 <li><b>ページの対応</b>：途中でページが増えた・減ったときも、似たページどうしを自動で組にします。スキャンは縮小画像の見た目で比べます。ページ数が多く1分を超えそうなときは、同じページ番号どうしを組にして「見た目で対応を調べ直す」を出します（押すと最後まで調べます）</li>
 <li><b>前・次の変更</b>：そのページの最後の変更まで来たら、変更のある次のページへ移ります（変更のないページは飛ばし、追加・削除されたページには止まります）。最後のページの最後の変更で止まります</li>

@@ -463,8 +463,10 @@ const PV = (() => {
           drag = { mode: 'pan', x: e.clientX, y: e.clientY, sl: sc.scrollLeft, st: sc.scrollTop };
         }
       } else if (tool === 'eraser') {
-        if (target) { pushHist(side); arr.splice(+target.dataset.i, 1); st.sel = null; drawAnn(side, i); saveAnn(side); }
-        return;
+        /* 線の上をぴったり押さなくても消せるように、押した点から画面で約 12px 以内の注釈を消す。
+           なぞると、通った注釈をまとめて消す（利用者の報告 2026-12-19：タブレットでは消去が効かない） */
+        drag = { mode: 'erase', before: snap(side), r: 12 / (svg.getScreenCTM().a || 1), last: p };
+        eraseAt(side, i, p, drag.r);
       } else if (tool === 'pen' || tool === 'marker') {
         const before = snap(side);
         arr.push({ t: tool, c: st.color, w: st.width, p: [[p.x, p.y]] });
@@ -491,6 +493,12 @@ const PV = (() => {
       if (drag.mode === 'pan') {
         const sc = scrollEl(side); sc.scrollLeft = drag.sl - (e.clientX - drag.x); sc.scrollTop = drag.st - (e.clientY - drag.y); return;
       }
+      if (drag.mode === 'erase') {
+        // 速くなぞると、届く点の間が空く。間も r の半分ずつ調べて、通った注釈を取りこぼさない
+        const q = pt(svg, e), l = drag.last, n = Math.max(1, Math.ceil(Math.hypot(q.x - l.x, q.y - l.y) / (drag.r / 2)));
+        for (let k = 1; k <= n; k++) eraseAt(side, i, { x: l.x + (q.x - l.x) * k / n, y: l.y + (q.y - l.y) * k / n }, drag.r);
+        drag.last = q; return;
+      }
       const p = pt(svg, e), a = list(side, i)[drag.k]; if (!a) return;
       if (drag.mode === 'draw') {
         const last = a.p[a.p.length - 1];
@@ -505,6 +513,7 @@ const PV = (() => {
     });
     const end = () => {
       if (!drag) return;
+      if (drag.mode === 'erase') { if (drag.before !== snap(side)) { pushHist(side, drag.before); saveAnn(side); } drag = null; return; }
       const arr = list(side, i), a = arr[drag.k];
       if (drag.mode === 'rect' && a && (a.w < 2 || a.h < 2)) arr.splice(drag.k, 1);
       if (drag.mode === 'draw' && a && a.p.length === 1) a.p.push([a.p[0][0] + 0.5, a.p[0][1] + 0.5]);
@@ -513,6 +522,33 @@ const PV = (() => {
     };
     svg.addEventListener('pointerup', end);
     svg.addEventListener('pointercancel', end);
+  }
+  // 消しゴム：点 p から距離 r 以内にある注釈（いちばん上のもの）を消す
+  function segDist(px, py, ax, ay, bx, by) {
+    const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy;
+    const u = L ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / L)) : 0;
+    return Math.hypot(px - ax - u * dx, py - ay - u * dy);
+  }
+  function annHit(a, p, r) {
+    if (a.t === 'pen' || a.t === 'marker') {
+      const m = r + (a.t === 'marker' ? a.w * 5 : a.w) / 2, q = a.p;
+      if (q.length === 1) return Math.hypot(p.x - q[0][0], p.y - q[0][1]) <= m;
+      for (let k = 1; k < q.length; k++) if (segDist(p.x, p.y, q[k - 1][0], q[k - 1][1], q[k][0], q[k][1]) <= m) return true;
+      return false;
+    }
+    if (a.t === 'rect') {
+      const m = r + (a.lw || 1) / 2, x1 = a.x + a.w, y1 = a.y + a.h;
+      return [[a.x, a.y, x1, a.y], [x1, a.y, x1, y1], [x1, y1, a.x, y1], [a.x, y1, a.x, a.y]].some(([ax, ay, bx, by]) => segDist(p.x, p.y, ax, ay, bx, by) <= m);
+    }
+    if (a.t === 'note') { const b = bbox(a); return p.x >= b.x - r && p.x <= b.x + b.w + r && p.y >= b.y - r && p.y <= b.y + b.h + r; }
+    return false;
+  }
+  function eraseAt(side, i, p, r) {
+    const arr = list(side, i);
+    for (let k = arr.length - 1; k >= 0; k--) {
+      if (arr[k] && annHit(arr[k], p, r)) { arr.splice(k, 1); st.sel = null; drawAnn(side, i); return true; }
+    }
+    return false;
   }
   async function editNote(side, i, k, x, y) {
     const a = list(side, i)[k]; if (!a || a.t !== 'note') return;

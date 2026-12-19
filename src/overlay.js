@@ -75,7 +75,9 @@ const OV = (() => {
       + so.map(a => `<span class="ov-pin">${a.side ? '右' : '左'} ${a.i + 1}（相手なし）<button type="button" data-unsolo="${a.side}:${a.i}" title="この指定を外す" aria-label="${a.side ? '右' : '左'} ${a.i + 1} の「相手なし」を外す"><i data-i="x"></i></button></span>`).join('')
       + (ps.length + so.length > 1 ? '<button type="button" id="ovUnpinAll">すべて外す</button>' : '') + '</div>';
   };
-  const matchInfoHtml = () => (PageMatch.ready() ? PageMatch.describe(PageMatch.ready()) : '') + pinsHtml() +
+  /* 「左だけにあるページ：左の 6・7 ページ目」などの一覧は、ここには出さない（利用者の指示 2026-12-19「ここに表示するセンスがわからない。いらない」）。
+     片側だけのページは、表示の上（空き枠・ページの番号）とページを合わせる画面で分かる。調べなかったとき（時間がかかる・ページ数が多すぎる）の断りだけ出す */
+  const matchInfoHtml = () => ((PageMatch.skipped() || PageMatch.big()) && PageMatch.ready() ? PageMatch.describe(PageMatch.ready()) : '') + pinsHtml() +
     (PageMatch.skipped() ? '<button type="button" id="ovRematch" title="各ページの縮小画像を比べて、入れ替え・差し替えられたページを探します（ページ数が多いと時間がかかります）"><i data-i="scan-search"></i>見た目で対応を調べ直す</button>' : '');
   async function ensureMatch() {
     const info = $('#ovMatchInfo');
@@ -597,12 +599,29 @@ const OV = (() => {
       c.fillRect(r.x, r.y - 24, tw, 24); c.fillStyle = '#fff'; c.fillText(label, r.x + 5, r.y - 5);
     });
   }
+  /* 検査範囲の外（ヘッダー・フッターとして外した上端・下端の帯）を灰色で覆う。チェックボックスで切り替える
+     （利用者の要望 2026-12-19「検出範囲として外す場合に検査範囲外をグレーアウトしてください。オン・オフできるチェックボックスを」） */
+  function bandOfView(v) {
+    if (!v || !$('#ovHfShade').checked || Settings.get('hfSkip') === 'off' || !v.pgH) return null;
+    const c0 = v.cl || v.cr; if (!c0) return null;
+    const h = c0.height, k = h / v.pgH, b0 = App.hfBand(0), b1 = App.hfBand(1);
+    const top = Math.max(b0.top, b1.top) * k, bot = Math.max(b0.bottom, b1.bottom) * k;
+    return top >= 1 || bot >= 1 ? { top, bot, h } : null;
+  }
+  function shadeBand(c, v) {
+    const b = bandOfView(v); if (!b) return;
+    const W = c.canvas.width;
+    c.save(); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; c.fillStyle = 'rgba(96,104,116,.42)';
+    if (b.top >= 1) c.fillRect(0, 0, W, Math.round(b.top));
+    if (b.bot >= 1) c.fillRect(0, Math.round(b.h - b.bot), W, Math.round(b.bot));
+    c.restore();
+  }
   function drawBoxes(v) {
     if (!v) return liveViews().forEach(drawBoxes);
     if (v.side) return drawSide(v);
     if (!v.out || !v.base || st.mode !== 'diff') return;
     const c = v.out.getContext('2d');
-    c.putImageData(v.base.img, 0, 0);
+    c.putImageData(v.base.img, 0, 0); shadeBand(c, v);
     if ($('#ovBoxes').checked) drawBoxesOn(c, v.regions, v.regIdx, v.noteIds);
   }
   // 色付け：濃い部分（線・文字）を指定の色にした画像（白はそのまま）
@@ -638,6 +657,7 @@ const OV = (() => {
           c.putImageData(im, 0, 0); ims.push(im);
         }
       }
+      shadeBand(c, v);
       if (boxes) drawBoxesOn(c, v.regions, v.regIdx, v.noteIds);
     });
     if (!cache) sd.hlCache = hl && v === st.cur && ims.length === 2 ? { res: ck, ims } : null;
@@ -843,7 +863,7 @@ const OV = (() => {
       const op = +$('#ovOpacity').value / 100;
       c.globalAlpha = tint ? Math.min(1, op * 2) : op; if (tint) c.globalCompositeOperation = 'multiply';
       drawR(c, tint ? tinted(cr, colR) : cr, dx, dy, ang);
-      c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
+      c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; shadeBand(c, v);
       v.stats = '左の上に右を半透明で重ねています' + (tint ? '<br><span class="muted">色：左＝左の色、右＝右の色、重なった線は濃く表示</span>' : '');
     } else if (st.mode === 'swipe') {
       const L = tint ? tinted(cl, colL) : cl, R = tint ? tinted(cr, colR) : cr;
@@ -851,6 +871,7 @@ const OV = (() => {
         const x = Math.round(W2 * +$('#ovSwipe').value / 100);
         c.fillStyle = '#fff'; c.fillRect(0, 0, W2, H2); c.drawImage(L, 0, 0);
         c.save(); c.beginPath(); c.rect(x, 0, W2 - x, H2); c.clip(); c.fillStyle = '#fff'; c.fillRect(x, 0, W2 - x, H2); drawR(c, R, dx, dy, ang); c.restore();
+        shadeBand(c, v);
         c.fillStyle = '#1f6feb'; c.fillRect(x - 2, 0, 4, H2);
         // 境界のつまみ（手のひらツールのときも、ここをドラッグすれば境界を動かせる）
         const kr = Math.max(14, Math.round(W2 * 0.012)), ky = Math.round(H2 / 2);
@@ -885,6 +906,7 @@ const OV = (() => {
       v.frame = on => {
         c.fillStyle = '#fff'; c.fillRect(0, 0, W2, H2);
         if (on) drawR(c, cr, dx, dy, ang); else c.drawImage(cl, 0, 0);
+        shadeBand(c, v);
         c.font = 'bold 26px sans-serif'; c.fillStyle = on ? 'rgba(58,143,74,.95)' : 'rgba(192,80,77,.95)';
         c.fillText(on ? '右' : '左', 14, 34);
       };
@@ -1572,7 +1594,7 @@ const OV = (() => {
   /* 対象外の組（PDF・画像どうしでない）では、パネルの操作を押せなくする。
      v1.5.16 までは「比べられません」と言いながら感度・許容・位置合わせ・一括チェックがそのまま効き、
      「ページ数が同じため、同じページ番号どうしを組にしています」とも出て食い違っていた（5回目のレビューで6人が報告） */
-  const PANEL_CTL = '#ovThr,#ovTolPx,#ovRes,#ovHf,#ovBoxes,#ovColor,#ovFaint,#ovSideHl,#ovOpacity,#ovSwipe,#ovTint,'
+  const PANEL_CTL = '#ovThr,#ovTolPx,#ovRes,#ovHf,#ovHfTop,#ovHfBottom,#ovHfShade,#ovBoxes,#ovColor,#ovFaint,#ovSideHl,#ovOpacity,#ovSwipe,#ovTint,'
     + '#ovColL,#ovColR,#ovBlinkMs,#ovBlinkManual,#ovBlinkToggle,#ovDx,#ovDy,#ovRot,#ovAuto,#ovReset,#ovScan,'
     + '#ovRegPrev,#ovRegNext,#ovMatch,#ovRematch,#ovReport';
   function syncPanelEnabled() {
@@ -1891,6 +1913,8 @@ const OV = (() => {
   // OS の「動きを減らす」設定のときは、点滅を自動で始めない（手動の切り替えを初期値にする。チェックを外せば自動にできる）
   if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) $('#ovBlinkManual').checked = true;
   $('#ovFaint').onchange = () => update();
+  $('#ovHfShade').checked = Settings.get('ovHfShade') !== false;
+  $('#ovHfShade').onchange = () => { Settings.set('ovHfShade', $('#ovHfShade').checked); update(); };
   $('#ovColor').onchange = () => { staleScan(); st.cache && rcache.clear(); update(); };
   let tolT = 0;
   $('#ovTolPx').oninput = () => { staleScan(); $('#ovTolVal').textContent = $('#ovTolPx').value; clearTimeout(tolT); tolT = setTimeout(update, 150); };
@@ -1922,7 +1946,7 @@ const OV = (() => {
      「上下の幅で外す」の mm もここで入れられるようにする（比較条件にしかなく、見つからないと言われた。2026-12-19） */
   const hfSel = $('#ovHf');
   const syncHf = () => {
-    hfSel.value = Settings.get('hfSkip'); $('#ovHfMm').hidden = hfSel.value !== 'mm';
+    hfSel.value = Settings.get('hfSkip'); $('#ovHfMm').hidden = hfSel.value !== 'mm'; $('#ovHfShadeRow').hidden = hfSel.value === 'off';
     $('#ovHfTop').value = Settings.get('hfTop'); $('#ovHfBottom').value = Settings.get('hfBottom');
   };
   syncHf();

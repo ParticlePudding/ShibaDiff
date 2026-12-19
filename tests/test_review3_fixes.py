@@ -256,12 +256,12 @@ async def main():
         await p.click('#ovRematch'); await t.wait_for('!PageMatch.skipped()', 90); await p.wait_for_timeout(1500); await t.wait_idle()
         pairs = await t.js('PageMatch.ready().map(q => [q.l, q.r])')
         ck('見た目で対応を調べ直すと、削除されたページと挿入されたページを見つける', pairs == [[0, 0], [1, -1], [2, 1], [3, 2], [4, 3], [5, 4], [-1, 5], [6, 6], [7, 7]], pairs)
-        info = await p.inner_text('#ovMatchInfo')
-        ck('結果を右のパネルに示し、ボタンは消える', '右だけにあるページ：右の 6 ページ目' in info and '左だけにあるページ：左の 2 ページ目' in info and not await p.is_visible('#ovRematch'), info)
+        info = await t.js("PageMatch.describe(PageMatch.ready())")
+        ck('調べ直すと断りとボタンは消える（片側だけのページは対応付けの結果にある）', '右だけにあるページ：右の 6 ページ目' in info and '左だけにあるページ：左の 2 ページ目' in info and not await p.is_visible('#ovRematch') and not (await p.inner_text('#ovMatchInfo')).strip(), info)
         # ページ数が同じスキャンでも、最初から見た目で調べる（利用者の報告 2026-12-19「自動で見た目で判断はしなかったよ。押してもそんなに時間かからなかった」）
         await t.js("PageMatch.invalidate(); 0"); await t.load(f('scan_a.pdf'), f('scan_b.pdf')); await t.tab('overlay')
         await t.wait_for('PageMatch.computed()', 60); await p.wait_for_timeout(1500); await t.wait_idle()
-        pairs = await t.js('PageMatch.ready().map(q => [q.l, q.r])'); info = await p.inner_text('#ovMatchInfo')
+        pairs = await t.js('PageMatch.ready().map(q => [q.l, q.r])'); info = await t.js("PageMatch.describe(PageMatch.ready())")
         ck('ページ数が同じスキャン：最初から見た目で調べ、削除・挿入されたページを見つける', pairs == [[0, 0], [1, -1], [2, 1], [3, 2], [4, 3], [5, 4], [-1, 5], [6, 6], [7, 7]] and '右の 6 ページ目' in info and not await p.is_visible('#ovRematch'), [pairs, info])
         # 重ね合わせの検査範囲：「上下の幅で外す」を選ぶと、その場で上端・下端の mm を入れられる（利用者の質問 2026-12-19）
         ck('検査範囲：ページ全体のときは mm の欄を出さない', not await p.is_visible('#ovHfMm'))

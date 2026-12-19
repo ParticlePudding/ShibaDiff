@@ -114,8 +114,8 @@ async def main():
 
         # ---- 1ページどうし（画像どうし）は、入れ替えの起こりようがないので「調べていません」と出さない ----
         await t.load(f('img_a.png'), f('img_b.png'))
-        await t.wait_for("App.tab === 'overlay'"); await t.wait_for("/ありません|調べていません/.test(document.querySelector('#ovMatchInfo').textContent)", 60)
-        info = await p.inner_text('#ovMatchInfo')
+        await t.wait_for("App.tab === 'overlay'"); await t.wait_for("PageMatch.computed()", 60); await p.wait_for_timeout(300)
+        info = await t.js("PageMatch.describe(PageMatch.ready()) || ''")
         ck('対応付け：画像どうし（1ページどうし）では「挿入・削除はありません」。調べ直すボタンは出さない', info.strip() == 'ページの挿入・削除はありません' and not await p.is_visible('#ovRematch'), info)
         await t.tab('text'); await t.js("document.querySelector('#btnClear').click()"); await p.wait_for_timeout(300)
 

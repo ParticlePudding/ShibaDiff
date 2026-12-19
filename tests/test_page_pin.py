@@ -75,8 +75,8 @@ async def main():
         ck('合わせた行に印', await t.js("!!document.querySelector('#pairDlg .pd-row.pinned[data-l=\"3\"][data-r=\"4\"]')"))
         await t.page.keyboard.press('Escape'); await t.page.wait_for_timeout(500)
         ck('Esc で閉じる', not await t.page.is_visible('#pairDlg'))
-        info = await t.page.inner_text('#ovMatchInfo')
-        ck('合わせた組と、片側だけのページが出る', '左 4 ＝ 右 5' in info and '右の 4 ページ目' in info and '左の 8 ページ目' in info, info)
+        info = await t.page.inner_text('#ovMatchInfo'); desc = await t.js("PageMatch.describe(PageMatch.ready())")
+        ck('合わせた組が出る（片側だけのページの一覧はパネルに出さない）', '左 4 ＝ 右 5' in info and 'だけにある' not in info and '右の 4 ページ目' in desc and '左の 8 ページ目' in desc, [info, desc])
         # 連動で送ると、合わせた組の順に進む
         await t.page.select_option('#ovLPage', '3'); await t.page.wait_for_timeout(800)
         ck('左4を選ぶと右5', await t.js("[OV.st.l, OV.st.r]") == [3, 4], await t.js("[OV.st.l, OV.st.r]"))
