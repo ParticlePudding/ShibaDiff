@@ -919,11 +919,15 @@ const PV = (() => {
     Unsaved.clear();
   };
 
+  // 重ね合わせの画面でページを手で合わせたら、変更箇所の枠とページの一覧を新しい組で描き直す
+  let pinsDirty = false;
+  document.addEventListener('pagepins', () => { pinsDirty = true; if (App.tab === 'page') { pinsDirty = false; redrawChanges(); mapRefresh(); } });
   function activate() {
     syncReflow();
     syncMap();
+    if (pinsDirty) { pinsDirty = false; redrawChanges(); }
     // 左右の連動で、挿入・削除されたページを飛ばして対応するページに合わせられるよう、裏で対応付けを調べておく
-    if (S[0] && S[1] && PageMatch.enabled() && !PageMatch.ready()) PageMatch.compute().then(() => { if (App.tab === 'page') redrawChanges(); }).catch(() => { });
+    if (S[0] && S[1] && PageMatch.enabled() && !PageMatch.computed()) PageMatch.compute().then(() => { if (App.tab === 'page') redrawChanges(); }).catch(() => { });
     if (window.innerWidth < 760 && $('#pvShow').value === 'both') {
       // 狭い画面では片側ずつ表示
       $('#pvShow').value = S[0] || !S[1] ? '0' : '1';

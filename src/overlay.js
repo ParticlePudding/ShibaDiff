@@ -68,18 +68,26 @@ const OV = (() => {
   /* ---- ページの対応（挿入・削除されたページ） ---- */
   // 対応付けを（まだなら）計算し、結果を表示する。連動中なら右のページを左に対応するページへ合わせる
   // 対応付けの結果の説明。スキャンでページ数が同じとき（調べずに1対1とみなしたとき）は、見た目で調べ直すボタンを付ける
-  const matchInfoHtml = () => PageMatch.describe(PageMatch.ready()) +
+  // 手で合わせた組の一覧（1つずつ外せる）
+  const pinsHtml = () => {
+    const ps = PageMatch.pins(); if (!ps.length) return '';
+    return '<div class="ov-pins"><b>手で合わせた組</b>' + ps.map(a => `<span class="ov-pin">左 ${a.l + 1} ＝ 右 ${a.r + 1}<button type="button" data-unpin="${a.l}" title="この組の指定を外す" aria-label="左 ${a.l + 1} ＝ 右 ${a.r + 1} の指定を外す"><i data-i="x"></i></button></span>`).join('')
+      + (ps.length > 1 ? '<button type="button" id="ovUnpinAll">すべて外す</button>' : '') + '</div>';
+  };
+  const matchInfoHtml = () => (PageMatch.ready() ? PageMatch.describe(PageMatch.ready()) : '') + pinsHtml() +
     (PageMatch.skipped() ? '<button type="button" id="ovRematch" title="各ページの縮小画像を比べて、入れ替え・差し替えられたページを探します（ページ数が多いと時間がかかります）"><i data-i="scan-search"></i>見た目で対応を調べ直す</button>' : '');
   async function ensureMatch() {
     const info = $('#ovMatchInfo');
     /* 重ね合わせの対象外（Word・Excel・テキスト）の組では、ページの対応を調べない。
        調べていないのに「ページの挿入・削除はありません」と断定していた（5回目のレビューで R20 が報告） */
-    if (!S[0] || !S[1] || !PageMatch.enabled() || !ovUsable()) { info.innerHTML = ''; return null; }
-    if (PageMatch.ready()) { info.innerHTML = matchInfoHtml(); return PageMatch.ready(); }
+    if (!S[0] || !S[1] || !ovUsable()) { info.innerHTML = ''; return null; }
+    // 自動の対応付けを切っていても、手で合わせた組は使う
+    if (!PageMatch.enabled()) { info.innerHTML = PageMatch.pins().length ? matchInfoHtml() : ''; return PageMatch.ready(); }
+    if (PageMatch.computed()) { info.innerHTML = matchInfoHtml(); return PageMatch.ready(); }
     info.textContent = 'ページの対応を調べています…';
-    const pairs = await PageMatch.compute((k, n) => { info.textContent = `ページの対応を調べています… ${k} / ${n}`; });
+    await PageMatch.compute((k, n) => { info.textContent = `ページの対応を調べています… ${k} / ${n}`; });
     info.innerHTML = matchInfoHtml();
-    return pairs && PageMatch.ready();
+    return PageMatch.ready();
   }
   // スキャンでページ数が同じとき：利用者が頼んだら、見た目（縮小画像）で対応を調べ直す。
   // 1ページ削除して別の場所に1ページ挿入した改訂は、ページ数が同じでも途中の組がずれるため
@@ -95,7 +103,12 @@ const OV = (() => {
     $('#ovScanRes').innerHTML = '';
     update();
   }
-  $('#ovMatchInfo').addEventListener('click', e => { if (e.target.closest('#ovRematch')) rematch(); });
+  $('#ovMatchInfo').addEventListener('click', e => {
+    if (e.target.closest('#ovRematch')) return rematch();
+    const u = e.target.closest('[data-unpin]');
+    if (u) { PageMatch.unpin(+u.dataset.unpin); return pinsChanged('指定を外しました'); }
+    if (e.target.closest('#ovUnpinAll')) { PageMatch.clearPins(); pinsChanged('手で合わせた組をすべて外しました'); }
+  });
   // 今表示している組の位置（組の配列の何番目か）
   function pairIndex(pairs) {
     let k = pairs.findIndex(p => p.l === st.l && p.r === st.r);
@@ -915,6 +928,7 @@ const OV = (() => {
     const pl = await pages(0).catch(() => null), pr = await pages(1).catch(() => null);
     if (gen !== st.gen) return;
     selectPages(pl, pr);
+    if (pairing) pairLabels();
     if (!pl && !pr) { dropSlots(); st.cur = null; view.innerHTML = EMPTY; $('#ovStats').textContent = '—'; return; }
     if (st.scroll) return buildScroll(pl, pr, gen);
     if (st.mode === 'blink') st.blinkOn = false; // 左から表示する
@@ -1251,7 +1265,7 @@ const OV = (() => {
 
   // 比べるページの組（対応付けが有効ならその結果、なければ同じページ番号どうし）
   async function pagePairs(pl, pr) {
-    const pairs = PageMatch.enabled() ? await ensureMatch() : null;
+    const pairs = await ensureMatch();
     if (pairs) return pairs;
     return Array.from({ length: Math.max(pl.length, pr.length) }, (_, i) => ({ l: i < pl.length ? i : -1, r: i < pr.length ? i : -1 }));
   }
@@ -1470,7 +1484,7 @@ const OV = (() => {
     const mi = $('#ovMatchInfo'); if (mi && !ok) mi.innerHTML = '';
   }
   // 連動中で対応付けを計算している途中なら、終わるのを待つ（待たずに送ると、挿入・削除されたページを飛ばせず組がずれる）
-  const needMatch = () => $('#ovLink').checked && S[0] && S[1] && PageMatch.enabled() && !PageMatch.ready();
+  const needMatch = () => $('#ovLink').checked && S[0] && S[1] && PageMatch.enabled() && !PageMatch.computed();
   let waiting = null;
   async function afterMatch(fn) {
     if (!needMatch()) return fn();
@@ -1494,6 +1508,65 @@ const OV = (() => {
     else st.r = Math.max(0, Math.min(nr - 1, st.r + d));
     go();
   }
+
+  /* ---------- ページを手で合わせる ----------
+     改版で途中にページが挿入・削除され、自動の対応付けが外れたときに使う。
+     ［ページを合わせる］を押すと、左右を別々に送れるようになり、上に小さな操作バーが出る。
+     同じ内容のページを左右に出して［この2ページを合わせる］を押すと、その組を固定する（PageMatch のピン）。
+     後ろのページもその組に続けて合わせ直すので、挿入されたページの直後を1回合わせれば、以降のずれはまとめて直る */
+  const pbar = $('#ovPairBar');
+  let pairing = null;
+  const npages = () => [$('#ovLPage').options.length - 1, $('#ovRPage').options.length - 1];   // 先頭は「—」
+  function pairLabels() {
+    const [nl, nr] = npages();
+    $('#pbL').textContent = `${st.l + 1} / ${nl}`; $('#pbR').textContent = `${st.r + 1} / ${nr}`;
+    const ps = PageMatch.ready(), now = ps && ps.find(p => p.l === st.l && p.r === st.r);
+    $('#pbPin').disabled = st.l < 0 || st.r < 0;
+    $('#pbState').textContent = now ? (now.pin ? 'この2ページは手で合わせ済みです' : 'この2ページはすでに組になっています') : '';
+  }
+  function startPair() {
+    if (!S[0] || !S[1]) return toast('左右にファイルを読み込んでから使ってください');
+    if (!ovUsable()) return refuseOv();
+    if (pairing) return endPair(true);
+    pairing = { link: $('#ovLink').checked, scroll: st.scroll };
+    $('#ovLink').checked = false;
+    const [nl, nr] = npages();
+    if (st.l < 0) st.l = PageMatch.other(1, st.r, nl);
+    if (st.r < 0) st.r = PageMatch.other(0, st.l, nr);
+    pbar.hidden = false; setOn($('#ovPairBtn'), true);
+    st.scroll = false;   // 合わせている間は1ページずつ表示する
+    update();
+  }
+  // redraw：false なら描き直さない（続けて描き直すとき・ファイルが変わったとき）
+  function endPair(redraw) {
+    if (!pairing) return;
+    $('#ovLink').checked = pairing.link; st.scroll = pairing.scroll; pairing = null;
+    pbar.hidden = true; setOn($('#ovPairBtn'), false);
+    if (redraw) update();
+  }
+  function pinsChanged(msg) {
+    $('#ovScanRes').innerHTML = '';   // 一括チェックの結果は古い組のものなので消す
+    $('#ovMatchInfo').innerHTML = matchInfoHtml();
+    document.dispatchEvent(new Event('pagepins'));
+    if (mapOn) pmap.build();
+    if (msg) toast(msg, false, 6000);
+    update();
+  }
+  $('#ovPairBtn').onclick = () => startPair();
+  $('#pbCancel').onclick = () => endPair(true);
+  pbar.addEventListener('click', e => {
+    const b = e.target.closest('[data-pb]'); if (!b) return;
+    const [nl, nr] = npages(), d = +b.dataset.d;
+    if (b.dataset.pb === 'l') st.l = Math.max(0, Math.min(nl - 1, st.l + d)); else st.r = Math.max(0, Math.min(nr - 1, st.r + d));
+    update();
+  });
+  $('#pbPin').onclick = () => {
+    const [nl, nr] = npages(), l = st.l, r = st.r;
+    if (!PageMatch.pin(l, r, nl, nr)) return;
+    endPair(false);
+    pinsChanged(`左 ${l + 1} ページと右 ${r + 1} ページを合わせました。後ろのページもこの組に続けて合わせます`);
+  };
+  document.addEventListener('keydown', e => { if (pairing && e.key === 'Escape' && App.tab === 'overlay') { e.preventDefault(); endPair(true); } });
 
   /* ---------- ページの一覧（ページマップ）：縮小画像に変更箇所の位置を重ねて出す ---------- */
   const mapBtn = $('#ovMapBtn'), mapEl = $('#ovMap');
@@ -1665,6 +1738,7 @@ const OV = (() => {
   Notes.on(() => { if (mapOn && App.tab === 'overlay') pmap.refreshNotes(); });
   st.gen0 = 0;
   function invalidate() {
+    endPair(false);
     dropSlots(); st.cur = null; st.gen0++; rcache.clear();
     // ファイルが変わったら、前の組の結果（件数・一覧）は出さない（新しい組の結果が出るまで「比較しています」）
     $('#ovStats').innerHTML = '<span class="muted">比較しています…</span>'; $('#ovNotes').innerHTML = '';

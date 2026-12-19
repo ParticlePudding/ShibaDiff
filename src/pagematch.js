@@ -158,9 +158,65 @@ const PageMatch = (() => {
     return res && res.pairs;
   }
   function invalidate() { st.key = ''; st.pairs = null; st.busy = null; st.skipped = false; st.visual = false; st.big = false; }
-  const ready = () => st.key === keyOf() && st.pairs && enabled() ? st.pairs : null;
+  const autoPairs = () => st.key === keyOf() && st.pairs && enabled() ? st.pairs : null;
+  // 自動の対応付けを（調べられるなら）もう調べたか
+  const computed = () => !!autoPairs();
+
+  /* ---- 手で合わせた組（ピン） ----
+     改版で途中にページが挿入・削除され、自動の対応付けが外れたとき（スキャンでページ数が同じで調べていない、
+     見た目がよく似たページが並ぶ、など）に、利用者が「左 p と右 q は同じページ」と決める。
+     ピンの組は必ず使い、ピンとピンの間は、自動の対応付け（信頼できるとき）のうちその区間に収まる組を使う。
+     残ったページは前から順に組にし、余った側は「片側だけのページ」にする。
+     したがって、挿入されたページの直後のページを合わせれば、そこから後ろもまとめてずれが直る。
+     ピンはその左右のファイルの組にだけ効く（ファイルを替える・入れ替えると使わない） */
+  const man = { key: '', n: 0, m: 0, pins: [], ver: 0 };
+  let mcache = null;
+  const pinsOn = () => !!man.key && man.key === keyOf() && man.pins.length > 0;
+  const pins = () => (pinsOn() ? man.pins.map(a => ({ ...a })) : []);
+  function pin(l, r, n, m) {
+    const key = keyOf(); if (!key || l < 0 || r < 0 || l >= n || r >= m) return false;
+    if (man.key !== key) man.pins = [];
+    man.key = key; man.n = n; man.m = m;
+    // 同じページを含むピンと、順序が食い違う（交差する）ピンは外す
+    man.pins = man.pins.filter(a => a.l !== l && a.r !== r && (a.l < l) === (a.r < r));
+    man.pins.push({ l, r }); man.pins.sort((a, b) => a.l - b.l); man.ver++;
+    return true;
+  }
+  function unpin(l) { const n = man.pins.length; man.pins = man.pins.filter(a => a.l !== l); if (man.pins.length !== n) man.ver++; }
+  function clearPins() { if (man.pins.length) { man.pins = []; man.ver++; } }
+  function merge(base, n, m, anchors) {
+    const out = [];
+    const gap = (l0, l1, r0, r1) => {   // [l0, l1) と [r0, r1) を前から順に組にする
+      const L = l1 - l0, R = r1 - r0, c = Math.min(L, R);
+      for (let q = 0; q < c; q++) out.push({ l: l0 + q, r: r0 + q });
+      for (let q = c; q < L; q++) out.push({ l: l0 + q, r: -1 });
+      for (let q = c; q < R; q++) out.push({ l: -1, r: r0 + q });
+    };
+    let pl = 0, pr = 0;
+    for (const a of [...anchors, { l: n, r: m, end: true }]) {
+      const fixed = base ? base.filter(p => p.l >= pl && p.l < a.l && p.r >= pr && p.r < a.r) : [];
+      let cl = pl, cr = pr;
+      for (const f of fixed) {
+        if (f.l < cl || f.r < cr) continue;   // 念のため（順序が乱れた組は使わない）
+        gap(cl, f.l, cr, f.r); out.push({ l: f.l, r: f.r }); cl = f.l + 1; cr = f.r + 1;
+      }
+      gap(cl, a.l, cr, a.r);
+      if (!a.end) out.push({ l: a.l, r: a.r, pin: true });
+      pl = a.l + 1; pr = a.r + 1;
+    }
+    return out;
+  }
+  function ready() {
+    const a = autoPairs();
+    if (!pinsOn()) return a;
+    // 調べずに同じページ番号どうしを組にしただけの結果は、ピンの間の区間に使わない（ずれを持ち込むため）
+    const base = a && !st.skipped && !st.big ? a : null;
+    if (!mcache || mcache.base !== base || mcache.ver !== man.ver || mcache.key !== man.key)
+      mcache = { base, ver: man.ver, key: man.key, pairs: merge(base, man.n, man.m, man.pins) };
+    return mcache.pairs;
+  }
   // 調べずに1対1とみなしたか（スキャンでページ数が同じ）。重ね合わせの画面で「見た目で調べ直す」を出すために使う
-  const skipped = () => !!ready() && st.skipped;
+  const skipped = () => !pinsOn() && !!autoPairs() && st.skipped;
   // 片側のページ i に対応する、反対側のページ番号（対応がなければ直前の対応から推定）
   function other(side, i, n) {
     const pairs = ready();
@@ -183,6 +239,7 @@ const PageMatch = (() => {
     const fmt = a => (a.length > 6 ? a.slice(0, 6).join('・') + ` ほか ${a.length - 6}` : a.join('・'))
       + ` ページ目${a.length > 1 ? `（${a.length} ページ）` : ''}`;
     // 調べていないときは「ありません」とは言わない（スキャンでページ数が同じなら、同じページ番号どうしを組にしているだけ）
+    if (pinsOn()) return (add.length || del.length ? [add.length ? `右だけにあるページ：右の ${fmt(add)}` : '', del.length ? `左だけにあるページ：左の ${fmt(del)}` : ''].filter(Boolean).join('<br>') : 'ページの挿入・削除はありません');
     if (skipped()) return [0, 1].some(i => App.visualOnly(S[i])) ? 'ページ数が同じスキャンのため、同じページ番号どうしを組にしています（ページの入れ替え・差し替えは調べていません）' : 'ページ数が同じため、同じページ番号どうしを組にしています';
     if (st.big) return 'ページ数が多すぎるため、ページの対応は調べず、同じページ番号どうしを組にしています';
     if (!add.length && !del.length) return 'ページの挿入・削除はありません' + (st.visual ? '（見た目で確認）' : '');
@@ -193,5 +250,5 @@ const PageMatch = (() => {
     return msg + (add.length && del.length
       ? '<br><span class="muted">ページの区切りが動いて、本文が隣のページへ流れただけのこともあります。中身の違いは［テキスト］で確かめてください</span>' : '');
   }
-  return { compute, invalidate, ready, skipped, other, describe, enabled, _align: align };
+  return { compute, invalidate, ready, computed, skipped, other, describe, enabled, pins, pin, unpin, clearPins, _align: align, _merge: merge };
 })();

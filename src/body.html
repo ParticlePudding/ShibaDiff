@@ -165,6 +165,7 @@
         <span class="badge-l">左</span><button id="ovLPrev" title="左の前のページ"><i data-i="chevron-left"></i></button><select id="ovLPage" aria-label="左のページ"></select><button id="ovLNext" title="左の次のページ"><i data-i="chevron-right"></i></button>
         <span style="margin-left:8px">右</span><button id="ovRPrev" title="右の前のページ"><i data-i="chevron-left"></i></button><select id="ovRPage" aria-label="右のページ"></select><button id="ovRNext" title="右の次のページ"><i data-i="chevron-right"></i></button>
         <label title="左右のページを一緒に送る"><input type="checkbox" id="ovLink" checked>連動</label>
+        <button id="ovPairBtn" aria-pressed="false" title="改版でページが挿入・削除されて左右がずれているとき、同じ内容のページを手で組にします"><i data-i="link-2"></i>ページを合わせる</button>
       </div>
       <div class="sep"></div>
       <div class="grp" id="ovModes">
@@ -190,6 +191,15 @@
       <button id="ovReport" title="全ページの差分画像と変更箇所の一覧を、HTMLレポートに出力"><i data-i="clipboard-list"></i>レポート</button>
     </div>
     <div class="ov-wrap">
+      <div id="ovPairBar" class="ov-pairbar" role="group" aria-label="ページを合わせる" hidden>
+        <div class="pb-msg">同じ内容のページを左右に出して、［この2ページを合わせる］を押してください<span id="pbState"></span></div>
+        <div class="pb-ctl">
+          <span class="pb-side"><span class="badge-l">左</span><button type="button" data-pb="l" data-d="-1" aria-label="左の前のページ"><i data-i="chevron-left"></i></button><b id="pbL"></b><button type="button" data-pb="l" data-d="1" aria-label="左の次のページ"><i data-i="chevron-right"></i></button></span>
+          <span class="pb-side"><span class="badge-r">右</span><button type="button" data-pb="r" data-d="-1" aria-label="右の前のページ"><i data-i="chevron-left"></i></button><b id="pbR"></b><button type="button" data-pb="r" data-d="1" aria-label="右の次のページ"><i data-i="chevron-right"></i></button></span>
+          <button type="button" id="pbPin" class="pb-pin"><i data-i="link-2"></i>この2ページを合わせる</button>
+          <button type="button" id="pbCancel">やめる</button>
+        </div>
+      </div>
       <div class="dk-rail" data-side="left" role="toolbar" aria-label="たたんだパネル（左）" hidden></div>
       <div class="dk-col" data-side="left">
         <aside class="ov-dock" id="ovResPanel" data-dock="res" aria-labelledby="ovResPanelT">

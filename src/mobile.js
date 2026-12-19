@@ -206,6 +206,7 @@ const Mobile = (() => {
       borrow(r, `#ov${k}Prev`); borrow(r, `#ov${k}Page`); borrow(r, `#ov${k}Next`);
     }
     borrow(row(p, 'm-check'), labelOf('#ovLink'));
+    act(row(p), '#ovPairBtn', 'ページを手で合わせる');
     sec(p, '表示');
     const d = grid(p);
     btn(d, '<i data-i="list-checks"></i>', '変更一覧と結果', () => results());

@@ -884,3 +884,30 @@ button:disabled,select:disabled,input:disabled{cursor:not-allowed}
 .m-fcard .m-field{margin-top:0}
 .m-fall{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px;padding-top:14px;border-top:1px solid var(--line2)}
 .m-fall .m-act{flex-direction:column;gap:4px;padding:8px 4px;font-size:12.5px;text-align:center;min-height:62px}
+/* 重ね合わせ：ページを手で合わせる操作バーと、合わせた組の一覧 */
+.ov-wrap{position:relative}
+.ov-pairbar{position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:40;width:max-content;max-width:calc(100% - 16px);box-sizing:border-box;padding:8px 10px;border-radius:12px;background:#1d2733;color:#eef2f6;box-shadow:0 6px 24px rgba(0,0,0,.35);font-size:13px}
+.ov-pairbar[hidden]{display:none}
+.ov-pairbar .pb-msg{margin:0 2px 6px;line-height:1.4}
+.ov-pairbar #pbState{display:block;color:#8fd19e;font-size:12px}
+.ov-pairbar #pbState:empty{display:none}
+.ov-pairbar .pb-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.ov-pairbar .pb-side{display:inline-flex;align-items:center;gap:2px}
+.ov-pairbar .pb-side b{min-width:4.2em;text-align:center;font-variant-numeric:tabular-nums}
+.ov-pairbar .pb-side .badge-l,.ov-pairbar .pb-side .badge-r{border-radius:4px;padding:1px 6px;font-size:11px;font-weight:700;color:#fff;background:#c0504d;margin-right:2px}
+.ov-pairbar .pb-side .badge-r{background:#2f7d3f}
+.ov-pairbar button{min-height:32px;min-width:32px;border-radius:8px;border:1px solid #3b4a5c;background:#26323f;color:#eef2f6;display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:2px 8px}
+.ov-pairbar .pb-pin{background:var(--accent);border-color:var(--accent);font-weight:700}
+.ov-pairbar .pb-pin:disabled{opacity:.45}
+html.touch .ov-pairbar button{min-height:40px;min-width:40px}
+html.m .ov-pairbar{top:auto;bottom:calc(76px + env(safe-area-inset-bottom,0px));width:calc(100% - 16px)}
+html.m .ov-pairbar .pb-ctl{justify-content:space-between}
+html.m .ov-pairbar .pb-side{flex:1 1 45%;justify-content:space-between}
+html.m .ov-pairbar .pb-pin{flex:1 1 auto}
+html.m .ov-pairbar .pb-msg{font-size:12.5px}
+.ov-pins{margin-top:6px;display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px}
+.ov-pins>b{font-weight:600;color:var(--text);margin-right:2px}
+.ov-pin{display:inline-flex;align-items:center;gap:2px;padding:1px 2px 1px 8px;border:1px solid var(--line2);border-radius:999px;background:#fff;color:var(--text)}
+.ov-pin button{border:none;background:none;padding:2px;min-width:22px;min-height:22px;display:inline-flex;align-items:center;justify-content:center}
+.ov-pin .ic{width:14px;height:14px}
+@media (min-width:700px){html.m .ov-pairbar{width:min(560px,calc(100% - 16px))}}
