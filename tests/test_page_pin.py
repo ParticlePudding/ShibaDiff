@@ -1,5 +1,5 @@
 """重ね合わせ：ページを手で合わせる（利用者の要望 2026-12-19「改版により途中ページ挿入があったときに、位置合わせを簡単にできる機能が欲しい」）
-・文字のない図面（スキャン）でページ数が同じだと、自動では対応を調べず、同じページ番号どうしを組にする。
+・文字のない図面（スキャン）でページ数が同じでも、自動で見た目で対応を調べる。ただし1分を超えそうなら調べず、同じページ番号どうしを組にする。
   途中に1ページ挿入され、最後の1ページが消えた改版では、挿入より後ろがすべて1ページずれる
 ・［ページを合わせる］で左右のページの一覧を出し、ページを反対側の同じページの行へドラッグする（または左・右と順に押す）と、その組を固定し、後ろもまとめて合わせ直す
   （利用者の要望 2026-12-19「操作が直感的じゃない。ドラッグ＆ドロップで合わせたい」）。スマホは長押ししてからドラッグ
@@ -42,12 +42,20 @@ async def main():
         r = await t.js("""JSON.stringify(PageMatch._merge(null, 8, 8, [{l:3, r:4}]))""")
         ck('ピンの前は前から順に組にし、挿入されたページは右だけ', r == '[{"l":0,"r":0},{"l":1,"r":1},{"l":2,"r":2},{"l":-1,"r":3},{"l":3,"r":4,"pin":true},{"l":4,"r":5},{"l":5,"r":6},{"l":6,"r":7},{"l":7,"r":-1}]', r)
         # 信頼できる自動の組（左2＝右3 など）は、ピンの間でも使う
+        r = await t.js("JSON.stringify(PageMatch._merge(null, 3, 4, [], [{side:1, i:0}]))")
+        ck('相手のないページ（右の表紙）は飛ばして順に組にする', r == '[{"l":-1,"r":0,"solo":true},{"l":0,"r":1},{"l":1,"r":2},{"l":2,"r":3}]', r)
         r = await t.js("""JSON.stringify(PageMatch._merge([{l:0,r:0},{l:1,r:-1},{l:2,r:1},{l:3,r:2},{l:4,r:3}], 5, 4, [{l:3, r:2}]))""")
         ck('ピンの間は自動の組を使う', r == '[{"l":0,"r":0},{"l":1,"r":-1},{"l":2,"r":1},{"l":3,"r":2,"pin":true},{"l":4,"r":3}]', r)
 
+        # ページ数が同じスキャンでも、自動で見た目で調べて挿入を見つける（利用者の報告 2026-12-19）
+        await t.load(A, B); await t.tab('overlay'); await t.wait_for('PageMatch.computed()', 60); await t.page.wait_for_timeout(800)
+        pairs = await t.js("JSON.stringify(PageMatch.ready().map(p => [p.l, p.r]))")
+        ck('ページ数が同じスキャン：自動で見た目で調べ、挿入されたページを見つける', pairs == '[[0,0],[1,1],[2,2],[-1,3],[3,4],[4,5],[5,6],[6,7],[7,-1]]', pairs)
+        # ここからは、時間がかかりそうで調べなかったとき（同じページ番号どうしの組）を手で合わせる
+        await t.js("PageMatch._limit(0); PageMatch.invalidate(); 0")
         await t.load(A, B); await t.tab('overlay'); await t.page.wait_for_timeout(1500)
         info = await t.page.inner_text('#ovMatchInfo')
-        ck('最初は同じページ番号どうしの組（調べていない）', 'ページ数が同じ' in info, info)
+        ck('時間がかかりそうなら同じページ番号どうしの組（調べていない）', 'かかるため' in info, info)
         await t.click('#ovPairBtn'); await t.page.wait_for_timeout(1500)
         ck('［ページを合わせる］で左右のページの一覧が出る', await t.page.is_visible('#pairDlg') and await t.js("document.querySelectorAll('#pairDlg .pd-row').length") == 8)
         await t.js("document.querySelector('#pairDlg .pd-cell[data-side=\"1\"][data-i=\"4\"]').scrollIntoView({block: 'center'})"); await t.page.wait_for_timeout(800)
@@ -85,6 +93,28 @@ async def main():
         await t.click('#ovMatchInfo [data-unpin="3"]'); await t.page.wait_for_timeout(800)
         ck('外すと同じページ番号どうしに戻る', await t.js("PageMatch.pins().length") == 0 and await t.js("PageMatch.other(0, 4, 8)") == 4)
         # 入れ替えると、ピンは使わない（別の組なので）
+        # 相手のないページ：いちばん上の帯へドラッグ（表紙を足したとき）
+        await t.click('#ovPairBtn'); await t.page.wait_for_timeout(1200)
+        await t.js("document.querySelector('#pairDlg .pd-list').scrollTop = 0"); await t.page.wait_for_timeout(500)
+        src = await t.page.locator('#pairDlg .pd-cell[data-side="1"][data-i="1"]').bounding_box()
+        dst = await t.page.locator('#pairDlg .pd-edge[data-edge="top"]').bounding_box()
+        await t.page.mouse.move(src['x'] + src['width'] / 2, src['y'] + 30); await t.page.mouse.down()
+        for k in range(1, 11):
+            await t.page.mouse.move(src['x'] + src['width'] / 2, src['y'] + 30 + (dst['y'] + dst['height'] / 2 - src['y'] - 30) * k / 10); await t.page.wait_for_timeout(30)
+        ck('上の帯へ運ぶと帯を示す', await t.js("!!document.querySelector('#pairDlg .pd-edge.pd-target')"))
+        await t.page.mouse.up(); await t.page.wait_for_timeout(1000)
+        pairs = await t.js("JSON.stringify(PageMatch.ready().map(p => [p.l, p.r]))")
+        ck('上の帯へ運ぶと相手のないページになり、後ろがずれる', pairs == '[[0,0],[-1,1],[1,2],[2,3],[3,4],[4,5],[5,6],[6,7],[7,-1]]', pairs)
+        ck('相手のないページの行に印', await t.js("!!document.querySelector('#pairDlg .pd-row .pd-link.solo [data-unsolo=\"1:1\"]')"))
+        await t.click('#pairDlg [data-unsolo="1:1"]'); await t.page.wait_for_timeout(600)
+        ck('× で外せる', await t.js("PageMatch.solos().length") == 0)
+        # 押して：ページを選んでから下の帯を押す
+        await t.click('#pairDlg .pd-cell[data-side="0"][data-i="7"]'); await t.page.wait_for_timeout(200)
+        await t.click('#pairDlg .pd-edge[data-edge="bottom"]'); await t.page.wait_for_timeout(600)
+        ck('ページを選んで下の帯を押しても相手なしにできる', await t.js("JSON.stringify(PageMatch.solos())") == '[{"side":0,"i":7}]', await t.js("JSON.stringify(PageMatch.solos())"))
+        await t.click('#pdClear'); await t.page.wait_for_timeout(600)
+        ck('すべて外す', await t.js("PageMatch.solos().length + PageMatch.pins().length") == 0)
+        await t.click('#pdClose'); await t.page.wait_for_timeout(300)
         # 押して合わせる：左を押してから右を押す
         await t.click('#ovPairBtn'); await t.page.wait_for_timeout(1200)
         await t.click('#pairDlg .pd-cell[data-side="0"][data-i="1"]'); await t.page.wait_for_timeout(200)
@@ -98,6 +128,7 @@ async def main():
 
     async with Tool(O, 390, 844, mobile=True) as t:
         ck = t.check
+        await t.js("PageMatch._limit(0); 0")   # 調べなかったとき（同じページ番号どうしの組）を手で合わせる
         await t.load(A, B); await t.tab('overlay'); await t.page.wait_for_timeout(1200)
         await t.click('#mNav button[data-tab="menu"]'); await t.page.wait_for_timeout(500)
         await t.page.get_by_role('button', name='ページを手で合わせる').click(); await t.page.wait_for_timeout(1500)

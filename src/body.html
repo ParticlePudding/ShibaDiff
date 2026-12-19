@@ -236,6 +236,7 @@
               <div data-modes="diff side" title="スキャンなどの細かなずれを差分として扱わない幅">ずれの許容 <b id="ovTolVal">0</b> px <input type="range" id="ovTolPx" min="0" max="5" step="1" value="0" aria-label="ずれの許容（ピクセル）"></div>
               <div title="大きな図面（A1・A0 など）で描く細かさ。軽量は速く、精細は細い線まで比べられます">解像度 <select id="ovRes" aria-label="重ね合わせの解像度"><option value="low">軽量（〜1600px）</option><option value="std">標準（〜2400px）</option><option value="high">精細（〜4000px）</option></select></div>
               <div title="ページの端（版名・ページ番号の帯）を比較から外します。テキスト比較の「比較条件」と同じ設定です">検査範囲 <select id="ovHf" aria-label="ヘッダー・フッターを比較から外すか"><option value="off">ページ全体</option><option value="auto">自動で端を外す</option><option value="mm">上下の幅で外す</option></select></div>
+              <div id="ovHfMm" class="ov-hfmm" hidden>上端 <input type="number" id="ovHfTop" min="0" max="100" step="1" value="20" aria-label="上端から外す幅（mm）">mm ／ 下端 <input type="number" id="ovHfBottom" min="0" max="100" step="1" value="20" aria-label="下端から外す幅（mm）">mm</div>
             </div>
             <h4>位置合わせ（右をずらす・回す）</h4>
             <div class="ov-ctl">
@@ -285,7 +286,7 @@
 <div id="pairDlg" class="pd" hidden role="dialog" aria-modal="true" aria-labelledby="pdT">
   <div class="pd-panel">
     <div class="pd-head"><b id="pdT">ページを合わせる</b><button type="button" class="pd-x" aria-label="閉じる"><i data-i="x"></i></button></div>
-    <p class="pd-help">ページを、反対側の<b>同じ内容のページの行</b>へドラッグすると、その2ページを組にします。後ろのページも続けて合わせ直します。<span class="pd-touch">指では少し長押ししてから動かします。</span>片側を押してから反対側を押しても合わせられます。</p>
+    <p class="pd-help">ページを、反対側の<b>同じ内容のページの行</b>へドラッグして組にします（後ろのページも続けて合わせ直します）。<span class="pd-touch">指では長押ししてから動かします。</span>反対側にないページ（足した表紙など）は、いちばん上か下の帯へ運びます。左右を順に押しても合わせられます。</p>
     <div class="pd-cols"><span><span class="badge-l">左</span>改訂前</span><span></span><span><span class="badge-r">右</span>改訂後</span></div>
     <div class="pd-list" role="list" aria-label="左右のページの組"></div>
     <div class="pd-foot"><span id="pdMsg" role="status"></span><button type="button" id="pdClear" hidden>手で合わせた組をすべて外す</button><button type="button" id="pdClose" class="pri">閉じる</button></div>

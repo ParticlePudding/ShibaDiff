@@ -238,10 +238,12 @@ async def main():
         await t.js('Notes.clear()')
 
         # ---- ページ表示の変更箇所：調べている間の印、位置合わせを変えたら求め直す ----
+        # 時間がかかりそう（1分を超える見込み。試験では基準を 0 にする）なら、見た目での対応付けを自動ではしない
+        await t.js("PageMatch._limit(0); 0")
         await t.load(f('scan_a.pdf'), f('scan_b.pdf'))
         await t.wait_for("App.tab === 'overlay'"); await p.wait_for_timeout(2500); await t.wait_idle()
         info = await p.inner_text('#ovMatchInfo')
-        ck('ページ数が同じスキャン：調べていないのに「挿入・削除はありません」とは言わない', 'ページ数が同じスキャン' in info and 'ありません' not in info, info)
+        ck('時間がかかりそうなら調べず、そう示す（調べていないのに「挿入・削除はありません」とは言わない）', await t.js('PageMatch.skipped()') and 'かかるため' in info and 'ありません' not in info and await p.is_visible('#ovRematch'), info)
         await t.js("window.__busy = false; new MutationObserver(() => { if (document.querySelector('#pvChanges').classList.contains('busy')) window.__busy = true; }).observe(document.querySelector('#pvChanges'), { attributes: true }); 0")
         await t.tab('page'); await t.wait_for("document.querySelector('#pvChanges').getAttribute('aria-busy') === 'false' && document.querySelectorAll('.pv-chg .cb').length > 0", 120)
         ck('ページ表示：変更箇所を調べている間、ボタンに印を出し、終わったら消す', await t.js('window.__busy') is True and not await t.js("document.querySelector('#pvChanges').classList.contains('busy')"))
@@ -249,12 +251,24 @@ async def main():
         await t.js("window.__r1 = OV.regionsFor(0, 0); 0")
         await p.fill('#ovDx', '12'); await p.dispatch_event('#ovDx', 'change'); await p.wait_for_timeout(1500); await t.wait_idle()
         ck('位置合わせを変えたら、ページ表示用の変更箇所を求め直す（覚えた結果を捨てる）', await t.js('OV.regionsFor(0, 0) !== window.__r1'))
-        # 見た目での対応付け（ページ数が同じでも、頼めば調べる）
+        # 頼めば最後まで見た目で調べる
+        await t.js("PageMatch._limit(60000); 0")
         await p.click('#ovRematch'); await t.wait_for('!PageMatch.skipped()', 90); await p.wait_for_timeout(1500); await t.wait_idle()
         pairs = await t.js('PageMatch.ready().map(q => [q.l, q.r])')
         ck('見た目で対応を調べ直すと、削除されたページと挿入されたページを見つける', pairs == [[0, 0], [1, -1], [2, 1], [3, 2], [4, 3], [5, 4], [-1, 5], [6, 6], [7, 7]], pairs)
         info = await p.inner_text('#ovMatchInfo')
         ck('結果を右のパネルに示し、ボタンは消える', '右だけにあるページ：右の 6 ページ目' in info and '左だけにあるページ：左の 2 ページ目' in info and not await p.is_visible('#ovRematch'), info)
+        # ページ数が同じスキャンでも、最初から見た目で調べる（利用者の報告 2026-12-19「自動で見た目で判断はしなかったよ。押してもそんなに時間かからなかった」）
+        await t.js("PageMatch.invalidate(); 0"); await t.load(f('scan_a.pdf'), f('scan_b.pdf')); await t.tab('overlay')
+        await t.wait_for('PageMatch.computed()', 60); await p.wait_for_timeout(1500); await t.wait_idle()
+        pairs = await t.js('PageMatch.ready().map(q => [q.l, q.r])'); info = await p.inner_text('#ovMatchInfo')
+        ck('ページ数が同じスキャン：最初から見た目で調べ、削除・挿入されたページを見つける', pairs == [[0, 0], [1, -1], [2, 1], [3, 2], [4, 3], [5, 4], [-1, 5], [6, 6], [7, 7]] and '右の 6 ページ目' in info and not await p.is_visible('#ovRematch'), [pairs, info])
+        # 重ね合わせの検査範囲：「上下の幅で外す」を選ぶと、その場で上端・下端の mm を入れられる（利用者の質問 2026-12-19）
+        ck('検査範囲：ページ全体のときは mm の欄を出さない', not await p.is_visible('#ovHfMm'))
+        await p.select_option('#ovHf', 'mm'); await p.wait_for_timeout(300)
+        await p.fill('#ovHfTop', '15'); await p.dispatch_event('#ovHfTop', 'change'); await p.fill('#ovHfBottom', '12'); await p.dispatch_event('#ovHfBottom', 'change'); await p.wait_for_timeout(300)
+        ck('検査範囲：上下の幅で外すと mm の欄を出し、入れた値を設定に入れる（テキスト比較と共通）', await p.is_visible('#ovHfMm') and await t.js("[Settings.get('hfSkip'), Settings.get('hfTop'), Settings.get('hfBottom'), $('#oHfTop').value]") == ['mm', 15, 12, '15'])
+        await p.select_option('#ovHf', 'off'); await p.wait_for_timeout(300)
 
         # ---- フォルダ比較：↑↓ で行を選び、Enter で開く ----
         await t.load_folders(os.path.join(D, 'FD', 'L'), os.path.join(D, 'FD', 'R'))

@@ -47,7 +47,9 @@ CHROME = os.environ.get('CHROME_PATH') or ('/usr/bin/google-chrome' if os.path.e
 
 
 class Tool:
-    def __init__(self, out_dir, width=1440, height=900, mobile=False, auto_scan=False):
+    def __init__(self, out_dir, width=1440, height=900, mobile=False, auto_scan=False, ov_scroll=None):
+        # 重ね合わせの表示方法。None なら画面の既定（全ページ表示）。PC の古い試験は1ページ表示を前提にしているので False を既定にする
+        self.ov_scroll = ov_scroll if ov_scroll is not None else (None if mobile else False)
         self.auto_scan = auto_scan  # 重ね合わせの全ページ自動チェック（既定は切る：ほかの試験の操作とぶつからないように）
         self.out_dir = out_dir; os.makedirs(out_dir, exist_ok=True)
         self.w, self.h, self.mobile = width, height, mobile
@@ -60,6 +62,8 @@ class Tool:
         self.ctx = await self.browser.new_context(viewport={'width': self.w, 'height': self.h}, accept_downloads=True,
                                                   device_scale_factor=1, has_touch=self.mobile, is_mobile=self.mobile)
         self.page = await self.ctx.new_page()
+        if self.ov_scroll is False:
+            await self.ctx.add_init_script("try { if (!localStorage.getItem('doccmp:settings')) localStorage.setItem('doccmp:settings', JSON.stringify({ovScroll: false, ver: 2})); } catch (e) {}")
         self.page.on('console', lambda m: self.errors.append(f'console.{m.type}: {m.text}') if m.type in ('error',) else None)
         self.page.on('pageerror', lambda e: self.errors.append(f'pageerror: {e}'))
         self.page.on('dialog', lambda d: (self.errors.append(f'DIALOG({d.type}): {d.message}'), asyncio.ensure_future(d.dismiss())))

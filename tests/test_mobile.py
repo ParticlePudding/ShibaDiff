@@ -285,14 +285,14 @@ async def main():
         t.finish()
 
     # ---- PC（マウスの画面）は今までどおり ----
-    async with Tool(O, 1366, 768) as t:
+    async with Tool(O, 1366, 768, ov_scroll=True) as t:
         ck = t.check
         ck('PC：指で操作する画面としては扱わない', not await t.js("document.documentElement.classList.contains('touch')"))
         ck('PC：スマホ用の画面は出さない', not await t.js("document.documentElement.classList.contains('m')") and not await t.page.is_visible('#mNav') and not await t.page.is_visible('#mTop') and await t.page.is_visible('#top'))
         ck('PC：案内は「ドロップ」のまま', 'ドロップ' in await t.page.inner_text('.slot[data-side="0"] .fname'))
         ck('PC：フォルダ比較の切り替えを出す', await t.page.is_visible('#modeSw'))
         ck('PC：長い行は既定で折り返さない', await t.js("Settings.get('wrap') === false"))
-        ck('PC：重ね合わせは既定で1ページ表示', await t.js("Settings.get('ovScroll') === false"))
+        ck('PC：重ね合わせも既定で全ページ表示（2026-12-19 から）', await t.js("Settings.get('ovScroll') === true"))
         # PC でも、選ぶ画面で2つまとめて選べば左右に入る
         await t.page.set_input_files('.slot[data-side="1"] input[type=file]', list(WORD))
         await t.wait_for("S[0] && S[1]", 60)

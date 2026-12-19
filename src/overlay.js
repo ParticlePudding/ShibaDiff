@@ -70,9 +70,10 @@ const OV = (() => {
   // 対応付けの結果の説明。スキャンでページ数が同じとき（調べずに1対1とみなしたとき）は、見た目で調べ直すボタンを付ける
   // 手で合わせた組の一覧（1つずつ外せる）
   const pinsHtml = () => {
-    const ps = PageMatch.pins(); if (!ps.length) return '';
+    const ps = PageMatch.pins(), so = PageMatch.solos(); if (!ps.length && !so.length) return '';
     return '<div class="ov-pins"><b>手で合わせた組</b>' + ps.map(a => `<span class="ov-pin">左 ${a.l + 1} ＝ 右 ${a.r + 1}<button type="button" data-unpin="${a.l}" title="この組の指定を外す" aria-label="左 ${a.l + 1} ＝ 右 ${a.r + 1} の指定を外す"><i data-i="x"></i></button></span>`).join('')
-      + (ps.length > 1 ? '<button type="button" id="ovUnpinAll">すべて外す</button>' : '') + '</div>';
+      + so.map(a => `<span class="ov-pin">${a.side ? '右' : '左'} ${a.i + 1}（相手なし）<button type="button" data-unsolo="${a.side}:${a.i}" title="この指定を外す" aria-label="${a.side ? '右' : '左'} ${a.i + 1} の「相手なし」を外す"><i data-i="x"></i></button></span>`).join('')
+      + (ps.length + so.length > 1 ? '<button type="button" id="ovUnpinAll">すべて外す</button>' : '') + '</div>';
   };
   const matchInfoHtml = () => (PageMatch.ready() ? PageMatch.describe(PageMatch.ready()) : '') + pinsHtml() +
     (PageMatch.skipped() ? '<button type="button" id="ovRematch" title="各ページの縮小画像を比べて、入れ替え・差し替えられたページを探します（ページ数が多いと時間がかかります）"><i data-i="scan-search"></i>見た目で対応を調べ直す</button>' : '');
@@ -85,7 +86,7 @@ const OV = (() => {
     if (!PageMatch.enabled()) { info.innerHTML = PageMatch.pins().length ? matchInfoHtml() : ''; return PageMatch.ready(); }
     if (PageMatch.computed()) { info.innerHTML = matchInfoHtml(); return PageMatch.ready(); }
     info.textContent = 'ページの対応を調べています…';
-    await PageMatch.compute((k, n) => { info.textContent = `ページの対応を調べています… ${k} / ${n}`; });
+    await PageMatch.compute((k, n) => { info.textContent = `ページの対応を調べています… ${k} / ${n}`; }).catch(() => null);
     info.innerHTML = matchInfoHtml();
     return PageMatch.ready();
   }
@@ -107,6 +108,8 @@ const OV = (() => {
     if (e.target.closest('#ovRematch')) return rematch();
     const u = e.target.closest('[data-unpin]');
     if (u) { PageMatch.unpin(+u.dataset.unpin); return pinsChanged('指定を外しました'); }
+    const us = e.target.closest('[data-unsolo]');
+    if (us) { const [sd, i] = us.dataset.unsolo.split(':').map(Number); PageMatch.unsolo(sd, i); return pinsChanged('指定を外しました'); }
     if (e.target.closest('#ovUnpinAll')) { PageMatch.clearPins(); pinsChanged('手で合わせた組をすべて外しました'); }
   });
   // 今表示している組の位置（組の配列の何番目か）
@@ -1631,11 +1634,14 @@ const OV = (() => {
     const top = dlist.scrollTop; dGen++;
     if (dIo) dIo.disconnect();
     const ps = dPairs();
-    dlist.innerHTML = ps.map((p, k) => {
-      const mid = p.pin ? `<span class="pd-link pin" title="手で合わせた組"><i data-i="link-2"></i><button type="button" class="pd-unpin" data-unpin="${p.l}" title="この組の指定を外す" aria-label="左 ${p.l + 1} と右 ${p.r + 1} の指定を外す"><i data-i="x"></i></button></span>`
+    const edge = w => `<button type="button" class="pd-edge" data-edge="${w}"><i data-i="unlink"></i>${w === 'top' ? 'ここへ運ぶと「相手のないページ」にします（表紙を足した・消したときなど）' : 'ここへ運ぶと「相手のないページ」にします（最後にページを足した・消したときなど）'}</button>`;
+    dlist.innerHTML = edge('top') + ps.map((p, k) => {
+      const one = p.l < 0 ? [1, p.r] : [0, p.l];
+      const mid = p.solo ? `<span class="pd-link solo" title="相手のないページ（手で指定）"><i data-i="unlink"></i><button type="button" class="pd-unpin" data-unsolo="${one[0]}:${one[1]}" title="相手のないページの指定を外す" aria-label="${sideName(one[0])} ${one[1] + 1} の「相手なし」を外す"><i data-i="x"></i></button></span>`
+        : p.pin ? `<span class="pd-link pin" title="手で合わせた組"><i data-i="link-2"></i><button type="button" class="pd-unpin" data-unpin="${p.l}" title="この組の指定を外す" aria-label="左 ${p.l + 1} と右 ${p.r + 1} の指定を外す"><i data-i="x"></i></button></span>`
         : p.l >= 0 && p.r >= 0 ? '<span class="pd-link" title="組になっています">＝</span>' : '<span class="pd-link none"></span>';
-      return `<div class="pd-row${p.pin ? ' pinned' : ''}${p.l < 0 || p.r < 0 ? ' one' : ''}" role="listitem" data-k="${k}" data-l="${p.l}" data-r="${p.r}">${cellHtml(0, p.l)}${mid}${cellHtml(1, p.r)}</div>`;
-    }).join('');
+      return `<div class="pd-row${p.pin || p.solo ? ' pinned' : ''}${p.l < 0 || p.r < 0 ? ' one' : ''}" role="listitem" data-k="${k}" data-l="${p.l}" data-r="${p.r}">${cellHtml(0, p.l)}${mid}${cellHtml(1, p.r)}</div>`;
+    }).join('') + edge('bottom');
     dlist.scrollTop = top;
     const my = dGen;
     dIo = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { dIo.unobserve(e.target); drawThumb(e.target, my); } }), { root: dlist, rootMargin: '400px 0px' });
@@ -1660,7 +1666,8 @@ const OV = (() => {
     $$('.pd-cell.sel', dlist).forEach(c => c.classList.remove('sel'));
     if (dSel) { const c = $(`.pd-cell[data-side="${dSel.side}"][data-i="${dSel.i}"]`, dlist); if (c) c.classList.add('sel'); }
     $('#pdMsg').textContent = dSel ? `${sideName(dSel.side)} ${dSel.i + 1} を選びました。${sideName(1 - dSel.side)}の同じ内容のページを押すと合わせます` : '';
-    $('#pdClear').hidden = !PageMatch.pins().length;
+    $('#pdClear').hidden = !PageMatch.pins().length && !PageMatch.solos().length;
+    dlg.classList.toggle('picking', !!dSel);
   }
   function doPin(side, i, j) {
     const l = side ? j : i, r = side ? i : j, [pl, pr] = dPages;
@@ -1669,6 +1676,14 @@ const OV = (() => {
     pinsChanged();
     renderPairs({ l, r });
     $('#pdMsg').textContent = `左 ${l + 1} と右 ${r + 1} を合わせました。後ろのページもこの組に続けて合わせ直しました`;
+  }
+  function doSolo(side, i) {
+    const [pl, pr] = dPages;
+    if (!PageMatch.solo(side, i, pl.length, pr.length)) return;
+    dSel = null;
+    pinsChanged();
+    renderPairs(side ? { l: -1, r: i } : { l: i, r: -1 });
+    $('#pdMsg').textContent = `${sideName(side)} ${i + 1} を「相手のないページ」にしました（${side ? '右で追加' : '右で削除'}されたページとして扱います）`;
   }
   // 押して合わせる：片側を選び、反対側を押す
   function tapCell(c) {
@@ -1716,6 +1731,10 @@ const OV = (() => {
     if (e.target === dlg) return closePairs();
     const u = e.target.closest('[data-unpin]');
     if (u) { PageMatch.unpin(+u.dataset.unpin); pinsChanged(); renderPairs(); $('#pdMsg').textContent = '指定を外しました'; return; }
+    const us = e.target.closest('[data-unsolo]');
+    if (us) { const [sd, i] = us.dataset.unsolo.split(':').map(Number); PageMatch.unsolo(sd, i); pinsChanged(); renderPairs(); $('#pdMsg').textContent = '指定を外しました'; return; }
+    // 押して合わせる：ページを選んでから端の帯を押すと「相手なし」
+    if (e.target.closest('.pd-edge')) { if (dSel) doSolo(dSel.side, dSel.i); else $('#pdMsg').textContent = '先にページを押して選んでから、この帯を押してください（またはページをここへドラッグ）'; return; }
     if (e.target.closest('#pdClear')) { PageMatch.clearPins(); pinsChanged(); renderPairs(); $('#pdMsg').textContent = '手で合わせた組をすべて外しました'; }
   });
   dlg.addEventListener('keydown', e => {
@@ -1726,7 +1745,7 @@ const OV = (() => {
 
   // ---- ドラッグ ----
   let drag = null;
-  const rowAt = (x, y) => { const el = document.elementFromPoint(x, y); return el && el.closest && el.closest('.pd-row'); };
+  const rowAt = (x, y) => { const el = document.elementFromPoint(x, y); return el && el.closest && el.closest('.pd-row, .pd-edge'); };
   function beginDrag() {
     drag.on = true; clearTimeout(drag.t);
     const c = drag.c, b = c.getBoundingClientRect(), g = drag.ghost = c.cloneNode(true);
@@ -1741,7 +1760,7 @@ const OV = (() => {
   function moveDrag(x, y) {
     drag.x = x; drag.y = y;
     const g = drag.ghost; g.style.left = (x - g.offsetWidth / 2) + 'px'; g.style.top = (y - 30) + 'px';
-    const r = rowAt(x, y), ok = r && +r.dataset[drag.side ? 'l' : 'r'] >= 0 && +r.dataset[drag.side ? 'r' : 'l'] !== drag.i ? r : null;
+    const r = rowAt(x, y), ok = r && (r.classList.contains('pd-edge') || (+r.dataset[drag.side ? 'l' : 'r'] >= 0 && +r.dataset[drag.side ? 'r' : 'l'] !== drag.i)) ? r : null;
     if (drag.target !== ok) { if (drag.target) drag.target.classList.remove('pd-target'); drag.target = ok; if (ok) ok.classList.add('pd-target'); }
   }
   function autoScroll() {
@@ -1758,7 +1777,8 @@ const OV = (() => {
     d.c.classList.remove('dragging'); dlg.classList.remove('dragging');
     if (d.target) d.target.classList.remove('pd-target');
     if (!d.on) { if (drop) tapCell(d.c); return; }
-    if (drop && d.target) doPin(d.side, d.i, +d.target.dataset[d.side ? 'l' : 'r']);
+    if (drop && d.target && d.target.classList.contains('pd-edge')) doSolo(d.side, d.i);
+    else if (drop && d.target) doPin(d.side, d.i, +d.target.dataset[d.side ? 'l' : 'r']);
     else $('#pdMsg').textContent = '';
   }
   dlist.addEventListener('pointerdown', e => {
@@ -1899,13 +1919,21 @@ const OV = (() => {
   const resSel = $('#ovRes'); resSel.value = Settings.get('ovRes');
   resSel.onchange = () => Settings.set('ovRes', resSel.value);
   /* 検査範囲：テキスト比較の「比較条件」の「ヘッダー・フッター」と同じ設定。
-     「上下の幅で外す」の mm は、場所が狭いのでこちらには出さず、比較条件の方で入れてもらう */
-  const hfSel = $('#ovHf'); if (hfSel) { hfSel.value = Settings.get('hfSkip'); hfSel.onchange = () => Settings.set('hfSkip', hfSel.value); }
+     「上下の幅で外す」の mm もここで入れられるようにする（比較条件にしかなく、見つからないと言われた。2026-12-19） */
+  const hfSel = $('#ovHf');
+  const syncHf = () => {
+    hfSel.value = Settings.get('hfSkip'); $('#ovHfMm').hidden = hfSel.value !== 'mm';
+    $('#ovHfTop').value = Settings.get('hfTop'); $('#ovHfBottom').value = Settings.get('hfBottom');
+  };
+  syncHf();
+  hfSel.onchange = () => Settings.set('hfSkip', hfSel.value);
+  for (const [id, k] of [['#ovHfTop', 'hfTop'], ['#ovHfBottom', 'hfBottom']])
+    $(id).addEventListener('change', () => Settings.set(k, Math.max(0, Math.min(100, +$(id).value || 0))));
   Settings.on(k => {
     /* 検査範囲（ヘッダー・フッター）が変わったら、差分を求め直す。
        位置合わせ量は変わらないので、そのまま残す（覚えた描画と枠だけ捨てる） */
     if (k === 'hfSkip' || k === 'hfTop' || k === 'hfBottom') {
-      if (hfSel) hfSel.value = Settings.get('hfSkip');
+      syncHf();
       st.cache.clear(); rcache.clear(); staleScan(); st.dirty = true;
       if (App.tab === 'overlay') update();
       return;

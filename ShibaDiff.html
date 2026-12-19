@@ -950,6 +950,15 @@ html.m .pd-panel{width:100%;max-height:none;border-radius:0}
 @media (min-width:700px){html.m .pd{padding:24px;align-items:center}html.m .pd-panel{width:min(620px,100%);max-height:100%;border-radius:14px}}
 
 .ov-auto{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:12.5px;color:var(--muted)}
+.pd-edge{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;margin:4px 0;padding:8px 10px;border:2px dashed var(--line2);border-radius:10px;background:#fafbfc;color:var(--muted);font:inherit;font-size:12px;line-height:1.4;text-align:left}
+.pd-edge .ic{width:16px;height:16px;flex:none}
+.pd.dragging .pd-edge,.pd.picking .pd-edge{border-color:#8fb3f0;color:#1a4fa0;background:#f2f7ff}
+.pd-edge.pd-target{border-color:var(--accent);background:#e3edff;color:#123}
+.pd-link.solo{color:#b06000}
+
+/* 重ね合わせ：検査範囲の上下の幅（mm） */
+.ov-hfmm { margin: 2px 0 4px 1em; font-size: 12px; }
+.ov-hfmm input { width: 4.2em; }
 
 </style>
 </head>
@@ -1192,6 +1201,7 @@ html.m .pd-panel{width:100%;max-height:none;border-radius:0}
               <div data-modes="diff side" title="スキャンなどの細かなずれを差分として扱わない幅">ずれの許容 <b id="ovTolVal">0</b> px <input type="range" id="ovTolPx" min="0" max="5" step="1" value="0" aria-label="ずれの許容（ピクセル）"></div>
               <div title="大きな図面（A1・A0 など）で描く細かさ。軽量は速く、精細は細い線まで比べられます">解像度 <select id="ovRes" aria-label="重ね合わせの解像度"><option value="low">軽量（〜1600px）</option><option value="std">標準（〜2400px）</option><option value="high">精細（〜4000px）</option></select></div>
               <div title="ページの端（版名・ページ番号の帯）を比較から外します。テキスト比較の「比較条件」と同じ設定です">検査範囲 <select id="ovHf" aria-label="ヘッダー・フッターを比較から外すか"><option value="off">ページ全体</option><option value="auto">自動で端を外す</option><option value="mm">上下の幅で外す</option></select></div>
+              <div id="ovHfMm" class="ov-hfmm" hidden>上端 <input type="number" id="ovHfTop" min="0" max="100" step="1" value="20" aria-label="上端から外す幅（mm）">mm ／ 下端 <input type="number" id="ovHfBottom" min="0" max="100" step="1" value="20" aria-label="下端から外す幅（mm）">mm</div>
             </div>
             <h4>位置合わせ（右をずらす・回す）</h4>
             <div class="ov-ctl">
@@ -1241,7 +1251,7 @@ html.m .pd-panel{width:100%;max-height:none;border-radius:0}
 <div id="pairDlg" class="pd" hidden role="dialog" aria-modal="true" aria-labelledby="pdT">
   <div class="pd-panel">
     <div class="pd-head"><b id="pdT">ページを合わせる</b><button type="button" class="pd-x" aria-label="閉じる"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
-    <p class="pd-help">ページを、反対側の<b>同じ内容のページの行</b>へドラッグすると、その2ページを組にします。後ろのページも続けて合わせ直します。<span class="pd-touch">指では少し長押ししてから動かします。</span>片側を押してから反対側を押しても合わせられます。</p>
+    <p class="pd-help">ページを、反対側の<b>同じ内容のページの行</b>へドラッグして組にします（後ろのページも続けて合わせ直します）。<span class="pd-touch">指では長押ししてから動かします。</span>反対側にないページ（足した表紙など）は、いちばん上か下の帯へ運びます。左右を順に押しても合わせられます。</p>
     <div class="pd-cols"><span><span class="badge-l">左</span>改訂前</span><span></span><span><span class="badge-r">右</span>改訂後</span></div>
     <div class="pd-list" role="list" aria-label="左右のページの組"></div>
     <div class="pd-foot"><span id="pdMsg" role="status"></span><button type="button" id="pdClear" hidden>手で合わせた組をすべて外す</button><button type="button" id="pdClose" class="pri">閉じる</button></div>
@@ -1882,15 +1892,19 @@ const Settings = (() => {
     /* 長い行の折り返し。狭い画面（スマートフォン）では、折り返さないと行の後ろが見えないので、最初から折り返す */
     wrap: !!(window.matchMedia && matchMedia('(max-width: 760px)').matches), showWs: false, unit: 'auto', numDelta: true, fontSize: 'm', persist: false, author: '', ovRes: 'std', pageMatch: true,
     /* 重ね合わせの全ページ表示（縦に並べてスクロールで送る）。スマートフォンでは、ページ送りよりスクロールで送る方が使いやすいので、最初から全ページ表示 */
-    ovScroll: !!(window.matchMedia && matchMedia('(max-width: 760px)').matches),
+    ovScroll: true,   // 2026-12-19 から、PC も全ページ表示を既定にした（利用者の要望「単一ページではなく、全ページ表示をデフォルト設定に」）
     /* ヘッダー・フッターを比較から外すか。'off'＝外さない（既定。比較ツールが黙って違いを隠さないため）/
        'auto'＝毎ページ繰り返される端の行を見つけて外す / 'mm'＝上端・下端から指定した mm を外す。
        テキスト比較と重ね合わせで同じ設定を使う（タブごとに入れ直さなくてよいように） */
     hfSkip: 'off', hfTop: 20, hfBottom: 20,
     /* 重ね合わせを開いたら、全ページの差分を自動で調べる（1分を超えそうなら途中で尋ねる） */
-    ovAutoScan: true
+    ovAutoScan: true,
+    ver: 2
   };
   const cur = Object.assign({}, DEF, store.get('settings', {}));
+  /* 設定は全項目まとめて保存しているので、既定を変えても、前に何か設定を変えた人には届かない。
+     全ページ表示を既定にしたとき（設定の版 2）は、1回だけ全ページ表示に切り替える */
+  if ((cur.ver || 1) < 2) { cur.ovScroll = true; cur.ver = 2; store.set('settings', cur); }
   const subs = [];
   const get = k => cur[k];
   function set(k, v) {
@@ -3777,7 +3791,8 @@ const PageMatch = (() => {
   }
 
   /* ---- 計算 ---- */
-  // visual：文字のないスキャンでページ数が同じときも、見た目で調べる（既定では調べずに1対1とみなす。利用者が頼んだときだけ）
+  // visual：利用者が頼んだ。時間がかかりそうでも最後まで見た目で調べる
+  let LIMIT_MS = 60000; // 自動で調べる時間の目安（これより長くかかりそうなら、頼まれるまで調べない）
   async function compute(onProgress, visual = false) {
     const key = keyOf();
     if (!key) { st.key = ''; st.pairs = null; return null; }
@@ -3791,15 +3806,26 @@ const PageMatch = (() => {
       let sim = null, skipped = false;
       const tl = pageTexts(S[0], n), tr = pageTexts(S[1], m);
       if (tl && tr) sim = (i, j) => textSim(tl[i], tr[j]);
-      // ページ数が同じなら1対1とみなす（全ページの縮小画像を作らない）。「調べていない」と示すのは2ページ以上のときだけ：
-      // 1ページどうし（画像どうしなど）は、入れ替えの起こりようがない
-      else if (n === m && !visual) skipped = n > 1;
+      /* 文字がない（スキャン）ときは見た目（縮小画像）で比べる。ページ数が同じでも、途中でページを抜いて
+         別の場所に足した改訂は組がずれるので調べる（縮小画像は小さく速い）。ただし利用者が頼んでいないときは、
+         最初の数ページにかかった時間から全体を見積もり、1分を超えそうなら調べるのをやめて同じページ番号どうしを組にする
+         （「見た目で対応を調べ直す」で、あとから頼める） */
+      else if (n === m && n === 1) { }
       else {
-        // 文字がない（スキャン）ときは見た目で比べる
-        const vl = [], vr = [], tot = n + m;
-        for (let i = 0; i < n; i++) { vl.push(await thumb(pl[i])); if (onProgress) onProgress(i + 1, tot); if (keyOf() !== key) return null; }
-        for (let j = 0; j < m; j++) { vr.push(await thumb(pr[j])); if (onProgress) onProgress(n + j + 1, tot); if (keyOf() !== key) return null; }
-        sim = (i, j) => cosine(vl[i], vr[j]);
+        const vl = [], vr = [], tot = n + m, t0 = performance.now();
+        let slow = false;
+        const tick = k => {
+          if (onProgress) onProgress(k, tot);
+          if (visual || n !== m || k < 2 || k >= tot) return false;
+          const el = performance.now() - t0;
+          if (el < 1000 && k < 4) return false;
+          return el / k * tot > LIMIT_MS ? (st.slowSec = Math.round(el / k * tot / 1000), true) : false;
+        };
+        // 調べている間にファイルが替わると、閉じた文書を描こうとして失敗する。そのときは黙ってやめる
+        const th = async pg => { try { return await thumb(pg); } catch (e) { if (keyOf() !== key) return null; throw e; } };
+        for (let i = 0; i < n && !slow; i++) { const v = await th(pl[i]); if (keyOf() !== key) return null; vl.push(v); slow = tick(i + 1); }
+        for (let j = 0; j < m && !slow; j++) { const v = await th(pr[j]); if (keyOf() !== key) return null; vr.push(v); slow = tick(n + j + 1); }
+        if (slow) skipped = true; else sim = (i, j) => cosine(vl[i], vr[j]);
       }
       const pairs = sim ? await align(n, m, sim, tl ? 0.3 : 0.55, () => sleep(0)) : sameNumber(n, m);
       if (keyOf() !== key) return null;
@@ -3823,32 +3849,50 @@ const PageMatch = (() => {
      残ったページは前から順に組にし、余った側は「片側だけのページ」にする。
      したがって、挿入されたページの直後のページを合わせれば、そこから後ろもまとめてずれが直る。
      ピンはその左右のファイルの組にだけ効く（ファイルを替える・入れ替えると使わない） */
-  const man = { key: '', n: 0, m: 0, pins: [], ver: 0 };
+  /* 「相手のないページ」（solos）：表紙を足した・最後のページを消した、のように、反対側に対応するページがないと
+     利用者が決めたページ。ピンの間を前から順に組にするとき、このページは飛ばして片側だけのページにする */
+  const man = { key: '', n: 0, m: 0, pins: [], solos: [], ver: 0 };
   let mcache = null;
-  const pinsOn = () => !!man.key && man.key === keyOf() && man.pins.length > 0;
+  const pinsOn = () => !!man.key && man.key === keyOf() && (man.pins.length > 0 || man.solos.length > 0);
   const pins = () => (pinsOn() ? man.pins.map(a => ({ ...a })) : []);
+  const solos = () => (pinsOn() ? man.solos.map(a => ({ ...a })) : []);
+  function own(n, m) {
+    const key = keyOf(); if (!key) return false;
+    if (man.key !== key) { man.pins = []; man.solos = []; }
+    man.key = key; man.n = n; man.m = m; return true;
+  }
   function pin(l, r, n, m) {
-    const key = keyOf(); if (!key || l < 0 || r < 0 || l >= n || r >= m) return false;
-    if (man.key !== key) man.pins = [];
-    man.key = key; man.n = n; man.m = m;
-    // 同じページを含むピンと、順序が食い違う（交差する）ピンは外す
+    if (l < 0 || r < 0 || l >= n || r >= m || !own(n, m)) return false;
+    // 同じページを含むピンと、順序が食い違う（交差する）ピンは外す。相手なしにしていたページも戻す
     man.pins = man.pins.filter(a => a.l !== l && a.r !== r && (a.l < l) === (a.r < r));
+    man.solos = man.solos.filter(a => !(a.side === 0 && a.i === l) && !(a.side === 1 && a.i === r));
     man.pins.push({ l, r }); man.pins.sort((a, b) => a.l - b.l); man.ver++;
     return true;
   }
+  // side のページ i を「相手のないページ」にする（そのページを含むピンは外す）
+  function solo(side, i, n, m) {
+    if (i < 0 || i >= (side ? m : n) || !own(n, m)) return false;
+    man.pins = man.pins.filter(a => (side ? a.r : a.l) !== i);
+    if (!man.solos.some(a => a.side === side && a.i === i)) man.solos.push({ side, i });
+    man.ver++; return true;
+  }
+  function unsolo(side, i) { const n = man.solos.length; man.solos = man.solos.filter(a => !(a.side === side && a.i === i)); if (man.solos.length !== n) man.ver++; }
   function unpin(l) { const n = man.pins.length; man.pins = man.pins.filter(a => a.l !== l); if (man.pins.length !== n) man.ver++; }
-  function clearPins() { if (man.pins.length) { man.pins = []; man.ver++; } }
-  function merge(base, n, m, anchors) {
-    const out = [];
-    const gap = (l0, l1, r0, r1) => {   // [l0, l1) と [r0, r1) を前から順に組にする
-      const L = l1 - l0, R = r1 - r0, c = Math.min(L, R);
-      for (let q = 0; q < c; q++) out.push({ l: l0 + q, r: r0 + q });
-      for (let q = c; q < L; q++) out.push({ l: l0 + q, r: -1 });
-      for (let q = c; q < R; q++) out.push({ l: -1, r: r0 + q });
+  function clearPins() { if (man.pins.length || man.solos.length) { man.pins = []; man.solos = []; man.ver++; } }
+  function merge(base, n, m, anchors, sol = []) {
+    const out = [], sL = new Set(sol.filter(a => !a.side).map(a => a.i)), sR = new Set(sol.filter(a => a.side).map(a => a.i));
+    const gap = (l0, l1, r0, r1) => {   // [l0, l1) と [r0, r1) を前から順に組にする（相手なしのページは飛ばす）
+      let i = l0, j = r0;
+      while (i < l1 || j < r1) {
+        if (i < l1 && sL.has(i)) { out.push({ l: i++, r: -1, solo: true }); continue; }
+        if (j < r1 && sR.has(j)) { out.push({ l: -1, r: j++, solo: true }); continue; }
+        if (i < l1 && j < r1) { out.push({ l: i++, r: j++ }); continue; }
+        if (i < l1) out.push({ l: i++, r: -1 }); else out.push({ l: -1, r: j++ });
+      }
     };
     let pl = 0, pr = 0;
     for (const a of [...anchors, { l: n, r: m, end: true }]) {
-      const fixed = base ? base.filter(p => p.l >= pl && p.l < a.l && p.r >= pr && p.r < a.r) : [];
+      const fixed = base ? base.filter(p => p.l >= pl && p.l < a.l && p.r >= pr && p.r < a.r && !sL.has(p.l) && !sR.has(p.r)) : [];
       let cl = pl, cr = pr;
       for (const f of fixed) {
         if (f.l < cl || f.r < cr) continue;   // 念のため（順序が乱れた組は使わない）
@@ -3866,7 +3910,7 @@ const PageMatch = (() => {
     // 調べずに同じページ番号どうしを組にしただけの結果は、ピンの間の区間に使わない（ずれを持ち込むため）
     const base = a && !st.skipped && !st.big ? a : null;
     if (!mcache || mcache.base !== base || mcache.ver !== man.ver || mcache.key !== man.key)
-      mcache = { base, ver: man.ver, key: man.key, pairs: merge(base, man.n, man.m, man.pins) };
+      mcache = { base, ver: man.ver, key: man.key, pairs: merge(base, man.n, man.m, man.pins, man.solos) };
     return mcache.pairs;
   }
   // 調べずに1対1とみなしたか（スキャンでページ数が同じ）。重ね合わせの画面で「見た目で調べ直す」を出すために使う
@@ -3894,7 +3938,7 @@ const PageMatch = (() => {
       + ` ページ目${a.length > 1 ? `（${a.length} ページ）` : ''}`;
     // 調べていないときは「ありません」とは言わない（スキャンでページ数が同じなら、同じページ番号どうしを組にしているだけ）
     if (pinsOn()) return (add.length || del.length ? [add.length ? `右だけにあるページ：右の ${fmt(add)}` : '', del.length ? `左だけにあるページ：左の ${fmt(del)}` : ''].filter(Boolean).join('<br>') : 'ページの挿入・削除はありません');
-    if (skipped()) return [0, 1].some(i => App.visualOnly(S[i])) ? 'ページ数が同じスキャンのため、同じページ番号どうしを組にしています（ページの入れ替え・差し替えは調べていません）' : 'ページ数が同じため、同じページ番号どうしを組にしています';
+    if (skipped()) return `ページ数が多く、見た目での対応付けに${st.slowSec >= 90 ? `約 ${Math.round(st.slowSec / 60)} 分` : `約 ${st.slowSec} 秒`}かかるため、同じページ番号どうしを組にしています（ページの入れ替え・差し替えは調べていません）`;
     if (st.big) return 'ページ数が多すぎるため、ページの対応は調べず、同じページ番号どうしを組にしています';
     if (!add.length && !del.length) return 'ページの挿入・削除はありません' + (st.visual ? '（見た目で確認）' : '');
     const msg = [add.length ? `右だけにあるページ：右の ${fmt(add)}` : '', del.length ? `左だけにあるページ：左の ${fmt(del)}` : ''].filter(Boolean).join('<br>');
@@ -3904,7 +3948,7 @@ const PageMatch = (() => {
     return msg + (add.length && del.length
       ? '<br><span class="muted">ページの区切りが動いて、本文が隣のページへ流れただけのこともあります。中身の違いは［テキスト］で確かめてください</span>' : '');
   }
-  return { compute, invalidate, ready, computed, skipped, other, describe, enabled, pins, pin, unpin, clearPins, _align: align, _merge: merge };
+  return { compute, invalidate, ready, computed, skipped, other, describe, enabled, pins, pin, unpin, clearPins, solos, solo, unsolo, _align: align, _merge: merge, _limit: ms => { LIMIT_MS = ms; } };
 })();
 
 // ---- report.js ----
@@ -6943,9 +6987,10 @@ const OV = (() => {
   // 対応付けの結果の説明。スキャンでページ数が同じとき（調べずに1対1とみなしたとき）は、見た目で調べ直すボタンを付ける
   // 手で合わせた組の一覧（1つずつ外せる）
   const pinsHtml = () => {
-    const ps = PageMatch.pins(); if (!ps.length) return '';
+    const ps = PageMatch.pins(), so = PageMatch.solos(); if (!ps.length && !so.length) return '';
     return '<div class="ov-pins"><b>手で合わせた組</b>' + ps.map(a => `<span class="ov-pin">左 ${a.l + 1} ＝ 右 ${a.r + 1}<button type="button" data-unpin="${a.l}" title="この組の指定を外す" aria-label="左 ${a.l + 1} ＝ 右 ${a.r + 1} の指定を外す"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></span>`).join('')
-      + (ps.length > 1 ? '<button type="button" id="ovUnpinAll">すべて外す</button>' : '') + '</div>';
+      + so.map(a => `<span class="ov-pin">${a.side ? '右' : '左'} ${a.i + 1}（相手なし）<button type="button" data-unsolo="${a.side}:${a.i}" title="この指定を外す" aria-label="${a.side ? '右' : '左'} ${a.i + 1} の「相手なし」を外す"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></span>`).join('')
+      + (ps.length + so.length > 1 ? '<button type="button" id="ovUnpinAll">すべて外す</button>' : '') + '</div>';
   };
   const matchInfoHtml = () => (PageMatch.ready() ? PageMatch.describe(PageMatch.ready()) : '') + pinsHtml() +
     (PageMatch.skipped() ? '<button type="button" id="ovRematch" title="各ページの縮小画像を比べて、入れ替え・差し替えられたページを探します（ページ数が多いと時間がかかります）"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/><path d="m16 16-1.9-1.9"/></svg>見た目で対応を調べ直す</button>' : '');
@@ -6958,7 +7003,7 @@ const OV = (() => {
     if (!PageMatch.enabled()) { info.innerHTML = PageMatch.pins().length ? matchInfoHtml() : ''; return PageMatch.ready(); }
     if (PageMatch.computed()) { info.innerHTML = matchInfoHtml(); return PageMatch.ready(); }
     info.textContent = 'ページの対応を調べています…';
-    await PageMatch.compute((k, n) => { info.textContent = `ページの対応を調べています… ${k} / ${n}`; });
+    await PageMatch.compute((k, n) => { info.textContent = `ページの対応を調べています… ${k} / ${n}`; }).catch(() => null);
     info.innerHTML = matchInfoHtml();
     return PageMatch.ready();
   }
@@ -6980,6 +7025,8 @@ const OV = (() => {
     if (e.target.closest('#ovRematch')) return rematch();
     const u = e.target.closest('[data-unpin]');
     if (u) { PageMatch.unpin(+u.dataset.unpin); return pinsChanged('指定を外しました'); }
+    const us = e.target.closest('[data-unsolo]');
+    if (us) { const [sd, i] = us.dataset.unsolo.split(':').map(Number); PageMatch.unsolo(sd, i); return pinsChanged('指定を外しました'); }
     if (e.target.closest('#ovUnpinAll')) { PageMatch.clearPins(); pinsChanged('手で合わせた組をすべて外しました'); }
   });
   // 今表示している組の位置（組の配列の何番目か）
@@ -8504,11 +8551,14 @@ const OV = (() => {
     const top = dlist.scrollTop; dGen++;
     if (dIo) dIo.disconnect();
     const ps = dPairs();
-    dlist.innerHTML = ps.map((p, k) => {
-      const mid = p.pin ? `<span class="pd-link pin" title="手で合わせた組"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 17H7A5 5 0 0 1 7 7h2"/><path d="M15 7h2a5 5 0 1 1 0 10h-2"/><line x1="8" x2="16" y1="12" y2="12"/></svg><button type="button" class="pd-unpin" data-unpin="${p.l}" title="この組の指定を外す" aria-label="左 ${p.l + 1} と右 ${p.r + 1} の指定を外す"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></span>`
+    const edge = w => `<button type="button" class="pd-edge" data-edge="${w}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m18.84 12.25 1.72-1.71h-.02a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71"/><path d="m5.17 11.75-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71"/><line x1="8" x2="8" y1="2" y2="5"/><line x1="2" x2="5" y1="8" y2="8"/><line x1="16" x2="16" y1="19" y2="22"/><line x1="19" x2="22" y1="16" y2="16"/></svg>${w === 'top' ? 'ここへ運ぶと「相手のないページ」にします（表紙を足した・消したときなど）' : 'ここへ運ぶと「相手のないページ」にします（最後にページを足した・消したときなど）'}</button>`;
+    dlist.innerHTML = edge('top') + ps.map((p, k) => {
+      const one = p.l < 0 ? [1, p.r] : [0, p.l];
+      const mid = p.solo ? `<span class="pd-link solo" title="相手のないページ（手で指定）"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m18.84 12.25 1.72-1.71h-.02a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71"/><path d="m5.17 11.75-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71"/><line x1="8" x2="8" y1="2" y2="5"/><line x1="2" x2="5" y1="8" y2="8"/><line x1="16" x2="16" y1="19" y2="22"/><line x1="19" x2="22" y1="16" y2="16"/></svg><button type="button" class="pd-unpin" data-unsolo="${one[0]}:${one[1]}" title="相手のないページの指定を外す" aria-label="${sideName(one[0])} ${one[1] + 1} の「相手なし」を外す"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></span>`
+        : p.pin ? `<span class="pd-link pin" title="手で合わせた組"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 17H7A5 5 0 0 1 7 7h2"/><path d="M15 7h2a5 5 0 1 1 0 10h-2"/><line x1="8" x2="16" y1="12" y2="12"/></svg><button type="button" class="pd-unpin" data-unpin="${p.l}" title="この組の指定を外す" aria-label="左 ${p.l + 1} と右 ${p.r + 1} の指定を外す"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></span>`
         : p.l >= 0 && p.r >= 0 ? '<span class="pd-link" title="組になっています">＝</span>' : '<span class="pd-link none"></span>';
-      return `<div class="pd-row${p.pin ? ' pinned' : ''}${p.l < 0 || p.r < 0 ? ' one' : ''}" role="listitem" data-k="${k}" data-l="${p.l}" data-r="${p.r}">${cellHtml(0, p.l)}${mid}${cellHtml(1, p.r)}</div>`;
-    }).join('');
+      return `<div class="pd-row${p.pin || p.solo ? ' pinned' : ''}${p.l < 0 || p.r < 0 ? ' one' : ''}" role="listitem" data-k="${k}" data-l="${p.l}" data-r="${p.r}">${cellHtml(0, p.l)}${mid}${cellHtml(1, p.r)}</div>`;
+    }).join('') + edge('bottom');
     dlist.scrollTop = top;
     const my = dGen;
     dIo = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { dIo.unobserve(e.target); drawThumb(e.target, my); } }), { root: dlist, rootMargin: '400px 0px' });
@@ -8533,7 +8583,8 @@ const OV = (() => {
     $$('.pd-cell.sel', dlist).forEach(c => c.classList.remove('sel'));
     if (dSel) { const c = $(`.pd-cell[data-side="${dSel.side}"][data-i="${dSel.i}"]`, dlist); if (c) c.classList.add('sel'); }
     $('#pdMsg').textContent = dSel ? `${sideName(dSel.side)} ${dSel.i + 1} を選びました。${sideName(1 - dSel.side)}の同じ内容のページを押すと合わせます` : '';
-    $('#pdClear').hidden = !PageMatch.pins().length;
+    $('#pdClear').hidden = !PageMatch.pins().length && !PageMatch.solos().length;
+    dlg.classList.toggle('picking', !!dSel);
   }
   function doPin(side, i, j) {
     const l = side ? j : i, r = side ? i : j, [pl, pr] = dPages;
@@ -8542,6 +8593,14 @@ const OV = (() => {
     pinsChanged();
     renderPairs({ l, r });
     $('#pdMsg').textContent = `左 ${l + 1} と右 ${r + 1} を合わせました。後ろのページもこの組に続けて合わせ直しました`;
+  }
+  function doSolo(side, i) {
+    const [pl, pr] = dPages;
+    if (!PageMatch.solo(side, i, pl.length, pr.length)) return;
+    dSel = null;
+    pinsChanged();
+    renderPairs(side ? { l: -1, r: i } : { l: i, r: -1 });
+    $('#pdMsg').textContent = `${sideName(side)} ${i + 1} を「相手のないページ」にしました（${side ? '右で追加' : '右で削除'}されたページとして扱います）`;
   }
   // 押して合わせる：片側を選び、反対側を押す
   function tapCell(c) {
@@ -8589,6 +8648,10 @@ const OV = (() => {
     if (e.target === dlg) return closePairs();
     const u = e.target.closest('[data-unpin]');
     if (u) { PageMatch.unpin(+u.dataset.unpin); pinsChanged(); renderPairs(); $('#pdMsg').textContent = '指定を外しました'; return; }
+    const us = e.target.closest('[data-unsolo]');
+    if (us) { const [sd, i] = us.dataset.unsolo.split(':').map(Number); PageMatch.unsolo(sd, i); pinsChanged(); renderPairs(); $('#pdMsg').textContent = '指定を外しました'; return; }
+    // 押して合わせる：ページを選んでから端の帯を押すと「相手なし」
+    if (e.target.closest('.pd-edge')) { if (dSel) doSolo(dSel.side, dSel.i); else $('#pdMsg').textContent = '先にページを押して選んでから、この帯を押してください（またはページをここへドラッグ）'; return; }
     if (e.target.closest('#pdClear')) { PageMatch.clearPins(); pinsChanged(); renderPairs(); $('#pdMsg').textContent = '手で合わせた組をすべて外しました'; }
   });
   dlg.addEventListener('keydown', e => {
@@ -8599,7 +8662,7 @@ const OV = (() => {
 
   // ---- ドラッグ ----
   let drag = null;
-  const rowAt = (x, y) => { const el = document.elementFromPoint(x, y); return el && el.closest && el.closest('.pd-row'); };
+  const rowAt = (x, y) => { const el = document.elementFromPoint(x, y); return el && el.closest && el.closest('.pd-row, .pd-edge'); };
   function beginDrag() {
     drag.on = true; clearTimeout(drag.t);
     const c = drag.c, b = c.getBoundingClientRect(), g = drag.ghost = c.cloneNode(true);
@@ -8614,7 +8677,7 @@ const OV = (() => {
   function moveDrag(x, y) {
     drag.x = x; drag.y = y;
     const g = drag.ghost; g.style.left = (x - g.offsetWidth / 2) + 'px'; g.style.top = (y - 30) + 'px';
-    const r = rowAt(x, y), ok = r && +r.dataset[drag.side ? 'l' : 'r'] >= 0 && +r.dataset[drag.side ? 'r' : 'l'] !== drag.i ? r : null;
+    const r = rowAt(x, y), ok = r && (r.classList.contains('pd-edge') || (+r.dataset[drag.side ? 'l' : 'r'] >= 0 && +r.dataset[drag.side ? 'r' : 'l'] !== drag.i)) ? r : null;
     if (drag.target !== ok) { if (drag.target) drag.target.classList.remove('pd-target'); drag.target = ok; if (ok) ok.classList.add('pd-target'); }
   }
   function autoScroll() {
@@ -8631,7 +8694,8 @@ const OV = (() => {
     d.c.classList.remove('dragging'); dlg.classList.remove('dragging');
     if (d.target) d.target.classList.remove('pd-target');
     if (!d.on) { if (drop) tapCell(d.c); return; }
-    if (drop && d.target) doPin(d.side, d.i, +d.target.dataset[d.side ? 'l' : 'r']);
+    if (drop && d.target && d.target.classList.contains('pd-edge')) doSolo(d.side, d.i);
+    else if (drop && d.target) doPin(d.side, d.i, +d.target.dataset[d.side ? 'l' : 'r']);
     else $('#pdMsg').textContent = '';
   }
   dlist.addEventListener('pointerdown', e => {
@@ -8772,13 +8836,21 @@ const OV = (() => {
   const resSel = $('#ovRes'); resSel.value = Settings.get('ovRes');
   resSel.onchange = () => Settings.set('ovRes', resSel.value);
   /* 検査範囲：テキスト比較の「比較条件」の「ヘッダー・フッター」と同じ設定。
-     「上下の幅で外す」の mm は、場所が狭いのでこちらには出さず、比較条件の方で入れてもらう */
-  const hfSel = $('#ovHf'); if (hfSel) { hfSel.value = Settings.get('hfSkip'); hfSel.onchange = () => Settings.set('hfSkip', hfSel.value); }
+     「上下の幅で外す」の mm もここで入れられるようにする（比較条件にしかなく、見つからないと言われた。2026-12-19） */
+  const hfSel = $('#ovHf');
+  const syncHf = () => {
+    hfSel.value = Settings.get('hfSkip'); $('#ovHfMm').hidden = hfSel.value !== 'mm';
+    $('#ovHfTop').value = Settings.get('hfTop'); $('#ovHfBottom').value = Settings.get('hfBottom');
+  };
+  syncHf();
+  hfSel.onchange = () => Settings.set('hfSkip', hfSel.value);
+  for (const [id, k] of [['#ovHfTop', 'hfTop'], ['#ovHfBottom', 'hfBottom']])
+    $(id).addEventListener('change', () => Settings.set(k, Math.max(0, Math.min(100, +$(id).value || 0))));
   Settings.on(k => {
     /* 検査範囲（ヘッダー・フッター）が変わったら、差分を求め直す。
        位置合わせ量は変わらないので、そのまま残す（覚えた描画と枠だけ捨てる） */
     if (k === 'hfSkip' || k === 'hfTop' || k === 'hfBottom') {
-      if (hfSel) hfSel.value = Settings.get('hfSkip');
+      syncHf();
       st.cache.clear(); rcache.clear(); staleScan(); st.dirty = true;
       if (App.tab === 'overlay') update();
       return;
@@ -10079,9 +10151,9 @@ ${det('重ね合わせ比較', `<ul>
 <li><b>見方</b>：差分ハイライト・透かし重ね・スワイプ・点滅・並べて表示。1組ずつ見るか、全ページを縦に並べてスクロールで見るかも選べます${m ? '' : '（ツールバーの <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/></svg> が1組ずつ、<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 2h10"/><path d="M5 6h14"/><rect width="18" height="12" x="3" y="10" rx="2"/></svg> が全ページ）'}</li>
 ${m ? '' : '<li><b>パネル</b>：左に「結果」（変更一覧・凡例・全ページ一括チェック）、右に「表示の設定」（感度・位置合わせ・ページの対応）。見出しの ⇆ で反対側へ移し、« » でたためます（配置は覚えます）</li>'}
 <li><b>スキャン</b>：開いたときに自動で位置と傾きを合わせます（「自動位置合わせ」でやり直し）。細かなずれを違いにしたくないときは「ずれの許容」を上げてください</li>
-<li><b>検査範囲</b>：ページの端（ページ番号など）を比べないようにできます（テキスト比較の「ヘッダー・フッター」と共通）</li>
+<li><b>検査範囲</b>：ページの端（ページ番号など）を比べないようにできます。「上下の幅で外す」を選ぶと、上端・下端の幅を mm で入れられます（テキスト比較の「ヘッダー・フッター」と共通）</li>
 <li><b>大きな図面</b>：A1・A0 などは「解像度」で軽量／精細を選べます</li>
-<li><b>ページの対応</b>：途中でページが増えた・減ったときも、似たページどうしを自動で組にします。スキャンで左右のページ数が同じときは、同じページ番号どうしを組にします。ページを入れ替えたときは「見た目で対応を調べ直す」を押してください（ページ数が同じで、まだ調べていないときだけ出ます）</li>
+<li><b>ページの対応</b>：途中でページが増えた・減ったときも、似たページどうしを自動で組にします。スキャンは縮小画像の見た目で比べます。ページ数が多く1分を超えそうなときは、同じページ番号どうしを組にして「見た目で対応を調べ直す」を出します（押すと最後まで調べます）</li>
 <li><b>前・次の変更</b>：そのページの最後の変更まで来たら、変更のある次のページへ移ります（変更のないページは飛ばし、追加・削除されたページには止まります）。最後のページの最後の変更で止まります</li>
 <li><b>ページを手で合わせる</b>：自動の組がずれているときは、${m ? 'メニューの「ページを手で合わせる」' : '上の「ページを合わせる」'}で左右のページの一覧を出し、ページを反対側の同じ内容のページの行へドラッグします${m ? '（少し長押ししてから動かします）' : ''}。左右を順に押しても合わせられます。挿入されたページの直後を1回合わせれば、後ろのページもまとめて合います。合わせた組は一覧の × で外せます</li>
 <li><b>全ページの差分を調べる</b>：変更・追加・削除のあるページを一覧にします。「レポート」で画像付きの HTML に出力できます。開いたときに自動で調べ始め、1分を超えそうなときは続けるかを尋ねます（「開いたら自動で調べる」で切り替え）</li>
