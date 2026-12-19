@@ -860,3 +860,6 @@ button:disabled,select:disabled,input:disabled{cursor:not-allowed}
   #mSheet.on .m-panel{transform:translate(-50%,var(--dy,0px))}
   #mSheet .m-panel.drag{transition:none}
 }
+/* 指で操作する画面では、ダブルタップで画面全体（操作の帯ごと）が拡大されないようにする（利用者の報告 2026-12-19：iPad）。
+   :where で詳しさを 0 にして、ページ表示・重ね合わせの表示領域など、個別に決めている指の動きはそのまま優先させる */
+:where(html.touch) :where(*){touch-action:manipulation}

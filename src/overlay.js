@@ -281,6 +281,32 @@ const OV = (() => {
     for (let i = 0; i < grid.length; i++) if (grid[i] >= cellMin) mark[i] = 1;
     const seen = new Uint8Array(gw * gh), regions = [];
     let spread = 0;   // 大きすぎるまとまりを「濃います目」でまとめ直した数（結果の欄で知らせる）
+    let moved = 0;    // 数画素ずれただけで、変更に数えなかったまとまりの数（結果の欄で知らせる）
+    /* 位置が数画素ずれただけのまとまりか。枠の範囲で、右を上下左右に SH 画素までずらしてみて、左とほぼ重なるなら true。
+       1画素のにじみ（アンチエイリアス）は許す：相手の 3×3 の中にしきい値より近い濃さがあれば合っているとみなす。
+       両方向（左→右・右→左）で確かめるので、細い線が足された・消えた所は重ならず、変更として残る。
+       合わない画素が、もとの違いの 4% 以下（ただし 2 画素は許す）なら重なったとする */
+    const SH = Math.max(2, Math.round(4 * o.resF));
+    function shiftOnly(px0, py0, px1, py1) {
+      const bx0 = Math.max(SH + 1, px0), by0 = Math.max(SH + 1, py0), bx1 = Math.min(W - SH - 2, px1), by1 = Math.min(H - SH - 2, py1);
+      if (bx1 <= bx0 || by1 <= by0 || (bx1 - bx0) * (by1 - by0) > 400000) return false;
+      let d0 = 0;
+      for (let y = by0; y < by1; y++) for (let x = bx0, j = y * W + x; x < bx1; x++, j++) if (mask[j] === 1 || mask[j] === 2) d0++;
+      if (!d0) return false;
+      const lim = Math.max(2, d0 * 0.04);
+      const nb = (g, k, v) => { let best = 255; for (let yy = -1; yy <= 1; yy++) for (let xx = -1; xx <= 1; xx++) { const e = Math.abs(v - g[k + yy * W + xx]); if (e < best) best = e; } return best; };
+      for (let dy = -SH; dy <= SH; dy++) for (let dx = -SH; dx <= SH; dx++) {
+        if (!dx && !dy) continue;
+        let n = 0;
+        out: for (let y = by0; y < by1; y++) for (let x = bx0, j = y * W + x; x < bx1; x++, j++) {
+          const k = j + dy * W + dx, va = a[j], vb = b[k];
+          if (va >= 235 && vb >= 235) continue;
+          if (nb(b, k, va) > thr || nb(a, j, vb) > thr) { if (++n > lim) break out; }
+        }
+        if (n <= lim) return true;
+      }
+      return false;
+    }
     // 大きなまとまりの中の「濃います目」（変わった画素が半分以上）を、上下左右・斜めに隣り合うものだけでまとめる。4ます未満は捨てる
     function denseRegions(cells) {
       const DENSE = CELL * CELL * 0.5, inC = new Uint8Array(gw * gh), done = new Uint8Array(gw * gh), out = [];
@@ -340,6 +366,11 @@ const OV = (() => {
          （2段階のしきい値で別に守っている）。色だけの違いを含む枠も対象外 */
       const twoWay = Math.min(nRed, nBlu) * 3 >= Math.max(nRed, nBlu);
       if (!scan && !hasCol && twoWay && peak < PEAK_MIN) continue;
+      /* 位置が数画素ずれただけのもの（利用者の報告 2026-12-19：Web の画面を PDF にしたものの「DLsite」のロゴの文字が、
+         見た目はほぼ同じなのに、感度を最低にしても変更として枠が付き、件数に入った）。字が1画素以上ずれると、縁に白と黒に
+         近い差が出るので、上の (2) では落とせない。右をずらすと重なるなら、ずれだけとして枠も件数も出さない（色の塗りは残す）。
+         書き換えた字・増えた線は、どうずらしても重ならないので残る。紙の取り込み（ずれの許容で別に守る）・写真・色だけの違いは対象外 */
+      if (!scan && !photo && !hasCol && shiftOnly(x0 * CELL, y0 * CELL, (x1 + 1) * CELL, (y1 + 1) * CELL)) { moved++; continue; }
       /* 写真・イラストのように画面全体に模様がある画像では、圧縮のノイズや描き直しで、輪郭という輪郭が
          少しずつ変わる。「2ます以内でつながる」でそれが次々に連結され、画像全体が1つの枠になって、
          はっきり変わった所（膝の位置など）に枠が付かなかった（利用者の報告 2026-12-05：AI で手直しした
@@ -358,7 +389,7 @@ const OV = (() => {
        高さを帯に切ってから比べると、どの組でも同じ答えになる */
     const BANDY = Math.max(30, Math.round(30 * o.resF));
     regions.sort((p, q) => (Math.floor(p.y / BANDY) - Math.floor(q.y / BANDY)) || (p.x - q.x) || (p.y - q.y));
-    return { img, mask, W, H, changed, ink, regions, aw: cl.width, ah: cl.height, cw: cr.width, ch: cr.height, scan, spread };
+    return { img, mask, W, H, changed, ink, regions, aw: cl.width, ah: cl.height, cw: cr.width, ch: cr.height, scan, spread, moved };
   }
 
   /* 3x3 minimum filter (= ink dilation by 1px) */
@@ -576,6 +607,7 @@ const OV = (() => {
       + '紙を取り込んだ文書で細かなずれを拾いすぎるときは、「ずれの許容」を増やしてください');
     if (res.spread) notes.push('画像全体に細かな違い（圧縮のノイズ・描き直しなど）があり、ひとつながりになるため、'
       + 'はっきり変わった部分（色を塗った部分が密に集まった所）だけに枠を付けています。細かな違いは色の塗りで確かめてください');
+    if (res.moved) notes.push(`位置が数画素ずれただけの ${res.moved} か所は、変更に数えていません（色の塗りでは示しています）`);
     autoMsg += notes.map(t => `<br><span class="muted" style="color:#8a5a00">※ ${t}</span>`).join('');
     return (res.regions.length
       ? `<b style="color:#b42318">${res.regions.length} 箇所</b>の変更を検出<br><span class="muted">変化量: ${pctText(pct)}（文字・図の部分に対する割合）</span>`

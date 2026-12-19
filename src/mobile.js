@@ -372,6 +372,19 @@ const Mobile = (() => {
   for (const id of ['#textStatus', '#ovResPanel']) { const x = $(id); if (x) mo2.observe(x, { childList: true, subtree: true, characterData: true }); }
 
   const sb = $('#searchBox');
+  /* ダブルタップでの画面全体の拡大を止める（利用者の報告 2026-12-19：iPad で、操作の帯ごとページが拡大された）。
+     CSS の touch-action だけでは、iPad の Safari は表示領域などでの拡大を止めないことがあるので、
+     ボタン・入力欄以外で 350ms 以内に続いた2回目のタップは、既定の動き（拡大）を打ち消す。
+     ボタンは CSS（manipulation）で拡大しないので、続けて押しても2回目が消えることはない。
+     ページ表示・重ね合わせの拡大・縮小は、2本指でつまむ操作（ブラウザの拡大ではなく、このツールが描き直す）で行う */
+  {
+    let lastTap = 0;
+    document.addEventListener('touchend', e => {
+      if (!TOUCH || e.touches.length || e.changedTouches.length !== 1) { lastTap = 0; return; }
+      const now = e.timeStamp, dbl = now - lastTap < 350; lastTap = dbl ? 0 : now;
+      if (dbl && !e.target.closest('button, a, input, select, textarea, label, summary, [contenteditable]')) e.preventDefault();
+    }, { passive: false });
+  }
   function apply() {
     root.classList.toggle('m', on());
     // スマホにはキーボードの近道がないので、検索欄の案内も言い換える

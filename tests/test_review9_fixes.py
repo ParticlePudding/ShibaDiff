@@ -4,7 +4,9 @@
 ・変更点の一覧に閉じるボタン
 ・ページ一覧の「?」の説明の誤字
 ・スマホの重ね合わせ：右下のページ番号が「左2・右2」（「左219」のように数がつながらない）
-・スマホのページ表示：右だけを表示しているときは、右下のページ数も右のもの"""
+・スマホのページ表示：右だけを表示しているときは、右下のページ数も右のもの
+・重ね合わせ：数画素ずれただけの文字は、変更箇所（枠・件数）に数えない（利用者の報告 2026-12-19：Web の画面の PDF の「DLsite」）。
+  書き換えた数字・1文字だけ変わった番号は、これまでどおり変更として数える"""
 import asyncio, sys, os, re
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from harness import Tool, OUT as O
@@ -25,6 +27,18 @@ def make():
             c = ws.cell(r, 4, q * u); c.number_format = '#,##0'
             ws.cell(r, 5, due if k == 1 else '12/1')
         wb.save(os.path.join(D, f'見積_{tag}.xlsx'))
+
+
+def make_shift():
+    # 左右で「DLsite」の字が 3px 右・1px 下にずれただけ。金額と番号は書き換えている
+    from PIL import Image, ImageDraw, ImageFont
+    F = '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc'
+    for tag, (sx, sy), amt, oid in (('a', (0, 0), '3,570', 'ID 5596532'), ('b', (3, 1), '3,102', 'ID 5596533')):
+        im = Image.new('RGB', (1600, 1000), 'white'); d = ImageDraw.Draw(im)
+        d.text((100 + sx, 100 + sy), 'D L s i t e', fill=(70, 70, 70), font=ImageFont.truetype(F, 60))   # 濃い字（縁に白と黒に近い差が出る）
+        d.text((100, 400), amt, fill=(30, 30, 30), font=ImageFont.truetype(F, 80))
+        d.text((100, 650), oid, fill=(60, 60, 60), font=ImageFont.truetype(F, 40))
+        im.save(os.path.join(D, f'ずれ_{tag}.png'))
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SM = os.path.join(HERE, '..', 'samples')
@@ -53,6 +67,17 @@ async def main():
         ck('変更点の一覧に閉じるボタンがある', await t.page.is_visible('#ntClose'))
         await t.click('#ntClose'); await t.page.wait_for_timeout(300)
         ck('閉じるボタンで一覧が閉じる', not await t.js("document.querySelector('#diffwrap').classList.contains('notes-on')") and not await t.js("document.querySelector('#tNotes').classList.contains('on')"))
+        # 重ね合わせ：数画素ずれただけの字は数えない
+        make_shift()
+        await t.load(os.path.join(D, 'ずれ_a.png'), os.path.join(D, 'ずれ_b.png')); await t.tab('overlay')
+        await t.wait_for("OV.st.cur && OV.st.cur.regions && /箇所|ありません|見つかりません/.test(document.querySelector('#ovStats').textContent)", 60)
+        # 枠の位置は描いた画像の画素なので、元の画像（1600px 幅）の座標に直す
+        regs = await t.js("(k => OV.st.cur.regions.map(r => [Math.round(r.y / k), Math.round((r.y + r.h) / k)]))(OV.st.cl.width / 1600)")
+        stats = await t.ov_stats()
+        ck('重ね合わせ：数画素ずれただけの「DLsite」には枠を付けない', not any(y0 < 200 for y0, y1 in regs), (regs, stats[:80]))
+        ck('重ね合わせ：書き換えた金額と、1文字だけ変わった番号は変更として数える', any(y0 < 480 and y1 > 420 for y0, y1 in regs) and any(y0 < 690 and y1 > 660 for y0, y1 in regs) and len(regs) == 2, regs)
+        ck('重ね合わせ：ずれだけで数えなかったことを結果の欄で知らせる', 'ずれただけ' in stats, stats)
+        await t.tab('text')
         # ページ一覧の「?」の説明
         await t.load(*PDF); await t.tab('page'); await t.page.wait_for_timeout(1500)
         src = await t.js("document.documentElement.outerHTML.includes('付いたます')")
