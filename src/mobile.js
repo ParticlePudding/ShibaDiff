@@ -179,10 +179,9 @@ const Mobile = (() => {
     act(o, '#pvPrint', '印刷 / PDF'); act(o, '#pvReport', 'レポートを保存');
     sec(p, 'ページの回転・注釈の消去');
     const r = grid(p);
-    for (const i of [0, 1]) {
-      act(r, `.pv-col[data-side="${i}"] .pvRot`, `${side(i)}を90°回転`);
-      act(r, `.pv-col[data-side="${i}"] .pvClearAnn`, `${side(i)}の注釈を消去`);
-    }
+    // 2列の並びで、左の列に「左」、右の列に「右」がそろうように、回転・消去を1行ずつ並べる（利用者の指摘 2026-12-19）
+    for (const i of [0, 1]) act(r, `.pv-col[data-side="${i}"] .pvRot`, `${side(i)}を90°回転`);
+    for (const i of [0, 1]) act(r, `.pv-col[data-side="${i}"] .pvClearAnn`, `${side(i)}の注釈を消去`);
   }
   function modes(p) {
     const g = grid(p);
