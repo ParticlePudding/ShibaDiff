@@ -36,6 +36,12 @@ def make_shift():
     for tag, (sx, sy), amt, oid in (('a', (0, 0), '3,570', 'ID 5596532'), ('b', (3, 1), '3,102', 'ID 5596533')):
         im = Image.new('RGB', (1600, 1000), 'white'); d = ImageDraw.Draw(im)
         d.text((100 + sx, 100 + sy), 'D L s i t e', fill=(70, 70, 70), font=ImageFont.truetype(F, 60))   # 濃い字（縁に白と黒に近い差が出る）
+        # 字の太さだけが違う（右は線を1画素太く）。利用者の PDF の「DLsite」「新規登録」はこれだった（左が細い字）
+        d.text((900, 100), 'PayPay', fill=(70, 70, 70), font=ImageFont.truetype(F, 60), stroke_width=1 if tag == 'b' else 0, stroke_fill=(70, 70, 70))
+        # 色の付いた字の太さだけが違う（利用者の PDF の青いリンク「プライバシーポリシー」）
+        d.text((900, 250), 'Privacy', fill=(30, 120, 230), font=ImageFont.truetype(F, 50), stroke_width=1 if tag == 'b' else 0, stroke_fill=(30, 120, 230))
+        # 字の色を本当に変えた（灰色 → 赤）。形は同じでも変更として数える
+        d.text((900, 800), 'Color', fill=(70, 70, 70) if tag == 'a' else (220, 30, 30), font=ImageFont.truetype(F, 50))
         d.text((100, 400), amt, fill=(30, 30, 30), font=ImageFont.truetype(F, 80))
         d.text((100, 650), oid, fill=(60, 60, 60), font=ImageFont.truetype(F, 40))
         im.save(os.path.join(D, f'ずれ_{tag}.png'))
@@ -74,9 +80,16 @@ async def main():
         # 枠の位置は描いた画像の画素なので、元の画像（1600px 幅）の座標に直す
         regs = await t.js("(k => OV.st.cur.regions.map(r => [Math.round(r.y / k), Math.round((r.y + r.h) / k)]))(OV.st.cl.width / 1600)")
         stats = await t.ov_stats()
-        ck('重ね合わせ：数画素ずれただけの「DLsite」には枠を付けない', not any(y0 < 200 for y0, y1 in regs), (regs, stats[:80]))
-        ck('重ね合わせ：書き換えた金額と、1文字だけ変わった番号は変更として数える', any(y0 < 480 and y1 > 420 for y0, y1 in regs) and any(y0 < 690 and y1 > 660 for y0, y1 in regs) and len(regs) == 2, regs)
-        ck('重ね合わせ：ずれだけで数えなかったことを結果の欄で知らせる', 'ずれただけ' in stats, stats)
+        ck('重ね合わせ：数画素ずれただけの「DLsite」と、太さだけ違う「PayPay」には枠を付けない', not any(y0 < 200 for y0, y1 in regs), (regs, stats[:80]))
+        # 枠を付けない所も、違いは紫で塗って示す（赤・青は残さない）。上の帯（y < 200）の左半分（DLsite）と右半分（PayPay）
+        pur = await t.js("""(() => { const r = OV.st.cur.res, k = OV.st.cl.width / 1600, m = r.mask, W = r.W, c = [0, 0, 0, 0, 0, 0];
+          for (let y = 0; y < 200 * k; y++) for (let x = 0; x < W; x++) { const v = m[y * W + x]; if (v) c[(x < 800 * k ? 0 : 3) + (v === 3 ? 0 : v)]++; }
+          return c; })()""")
+        ck('重ね合わせ：ずれ・太さだけの所は、紫で塗る（赤・青にしない）', pur[0] > 50 and pur[1] + pur[2] == 0 and pur[3] > 50 and pur[4] + pur[5] == 0, pur)
+        ck('重ね合わせ：書き換えた金額と、1文字だけ変わった番号は変更として数える', any(y0 < 480 and y1 > 420 for y0, y1 in regs) and any(y0 < 690 and y1 > 660 for y0, y1 in regs) and len(regs) == 3, regs)
+        ck('重ね合わせ：色の付いた字の太さだけの違いには枠を付けない', not any(y0 < 330 and y1 > 270 for y0, y1 in regs), regs)
+        ck('重ね合わせ：字の色を変えた所は、形が同じでも変更として数える', any(y0 < 850 and y1 > 810 for y0, y1 in regs), regs)
+        ck('重ね合わせ：ずれだけで数えなかったことを結果の欄で知らせる', '太さの違いだけの 3 か所' in stats, stats)
         await t.tab('text')
         # ページ一覧の「?」の説明
         await t.load(*PDF); await t.tab('page'); await t.page.wait_for_timeout(1500)

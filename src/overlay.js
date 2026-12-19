@@ -287,6 +287,40 @@ const OV = (() => {
        両方向（左→右・右→左）で確かめるので、細い線が足された・消えた所は重ならず、変更として残る。
        合わない画素が、もとの違いの 4% 以下（ただし 2 画素は許す）なら重なったとする */
     const SH = Math.max(2, Math.round(4 * o.resF));
+    /* 1画素ほどの違いだけか（太さが1画素ほど違う・1画素ずれた）。まとまりの各ます目で、「左だけ」の画素は右の近く（標準での 1px
+       の範囲）に、「右だけ」の画素は左の近くに、しきい値より近い濃さがあれば合っているとみなす。合わない画素が、もとの違いの
+       4% 以下（最低 2 画素）なら true。細い線・点が足された／消えた所は、近くに相手のインクがないので残る */
+    const R1 = Math.max(1, Math.round(o.tolF || o.resF));
+    function within1(cells) {
+      let d0 = 0, n = 0;
+      for (const c of cells) {
+        const cx = (c % gw) * CELL, cy = ((c / gw) | 0) * CELL;
+        for (let y = cy; y < Math.min(H, cy + CELL); y++) for (let x = cx, j = y * W + x; x < Math.min(W, cx + CELL); x++, j++) {
+          const m = mask[j]; if (m !== 1 && m !== 2) continue;
+          d0++;
+          const own = m === 1 ? a[j] : b[j], g = m === 1 ? b : a;
+          let ok = false;
+          for (let yy = Math.max(0, y - R1); yy <= Math.min(H - 1, y + R1) && !ok; yy++) for (let xx = Math.max(0, x - R1); xx <= Math.min(W - 1, x + R1); xx++) if (g[yy * W + xx] <= own + thr) { ok = true; break; }
+          if (!ok) n++;
+        }
+      }
+      return d0 > 0 && n <= Math.max(2, d0 * 0.04);
+    }
+    /* 変更に数えないまとまり（ずれ・太さ・にじみだけ）は、赤・青ではなく紫で塗る（利用者の指示 2026-12-19：
+       「ズレは許容しつつ、差分として紫で表示しておいて欲しい。1px のズレまでは囲わなくていい」）。違いがあることは見えるが、
+       消えた・増えた（赤・青）とは見分けられる */
+    // まとまりのます目と、その範囲にある小さすぎて数えなかったます目（ほかのまとまりのものは除く）を塗る
+    function toPurple(cells, x0, y0, x1, y1) {
+      const own = new Set(cells), list = [];
+      for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) { const c = cy * gw + cx; if (own.has(c) || !mark[c]) list.push(c); }
+      for (const c of list) {
+        const cx = (c % gw) * CELL, cy = ((c / gw) | 0) * CELL;
+        for (let y = cy; y < Math.min(H, cy + CELL); y++) for (let x = cx, j = y * W + x; x < Math.min(W, cx + CELL); x++, j++) {
+          if (mask[j] !== 1 && mask[j] !== 2) continue;
+          const k = j * 4; d[k] = 156; d[k + 1] = 54; d[k + 2] = 181; mask[j] = 3;
+        }
+      }
+    }
     function shiftOnly(px0, py0, px1, py1) {
       const bx0 = Math.max(SH + 1, px0), by0 = Math.max(SH + 1, py0), bx1 = Math.min(W - SH - 2, px1), by1 = Math.min(H - SH - 2, py1);
       if (bx1 <= bx0 || by1 <= by0 || (bx1 - bx0) * (by1 - by0) > 400000) return false;
@@ -365,12 +399,22 @@ const OV = (() => {
          紙の取り込みは、薄い鉛筆や色の付いた紙で本物の差も小さくなるので、この条件は付けない
          （2段階のしきい値で別に守っている）。色だけの違いを含む枠も対象外 */
       const twoWay = Math.min(nRed, nBlu) * 3 >= Math.max(nRed, nBlu);
-      if (!scan && !hasCol && twoWay && peak < PEAK_MIN) continue;
+      if (!scan && !hasCol && twoWay && peak < PEAK_MIN) { toPurple(cells, x0, y0, x1, y1); continue; }
       /* 位置が数画素ずれただけのもの（利用者の報告 2026-12-19：Web の画面を PDF にしたものの「DLsite」のロゴの文字が、
          見た目はほぼ同じなのに、感度を最低にしても変更として枠が付き、件数に入った）。字が1画素以上ずれると、縁に白と黒に
          近い差が出るので、上の (2) では落とせない。右をずらすと重なるなら、ずれだけとして枠も件数も出さない（色の塗りは残す）。
          書き換えた字・増えた線は、どうずらしても重ならないので残る。紙の取り込み（ずれの許容で別に守る）・写真・色だけの違いは対象外 */
-      if (!scan && !photo && !hasCol && shiftOnly(x0 * CELL, y0 * CELL, (x1 + 1) * CELL, (y1 + 1) * CELL)) { moved++; continue; }
+      /* 色の違い（紫）を含むまとまりも、紫が「左だけ・右だけ」の 4分の1 以下なら、ずれ・太さの判定に回す。
+         色の付いた字（青いリンクの文字など）が太くなると、縁にだけ少し色の違いが出る（利用者の PDF の「プライバシーポリシー」で
+         赤 14・青 402・紫 14 画素）。本当に色を変えた所は、紫が大部分を占める（形は同じなので赤・青はほとんど出ない） */
+      let colOk = !hasCol;
+      if (hasCol) {
+        let p12 = 0, p3 = 0;
+        for (const c of cells) { const cx = (c % gw) * CELL, cy = ((c / gw) | 0) * CELL;
+          for (let y = cy; y < Math.min(H, cy + CELL); y++) for (let x = cx, j = y * W + x; x < Math.min(W, cx + CELL); x++, j++) { const m = mask[j]; if (m === 3) p3++; else if (m) p12++; } }
+        colOk = p3 * 4 <= p12;
+      }
+      if (!scan && !photo && colOk && (within1(cells) || shiftOnly(x0 * CELL, y0 * CELL, (x1 + 1) * CELL, (y1 + 1) * CELL))) { moved++; toPurple(cells, x0, y0, x1, y1); continue; }
       /* 写真・イラストのように画面全体に模様がある画像では、圧縮のノイズや描き直しで、輪郭という輪郭が
          少しずつ変わる。「2ます以内でつながる」でそれが次々に連結され、画像全体が1つの枠になって、
          はっきり変わった所（膝の位置など）に枠が付かなかった（利用者の報告 2026-12-05：AI で手直しした
@@ -607,7 +651,7 @@ const OV = (() => {
       + '紙を取り込んだ文書で細かなずれを拾いすぎるときは、「ずれの許容」を増やしてください');
     if (res.spread) notes.push('画像全体に細かな違い（圧縮のノイズ・描き直しなど）があり、ひとつながりになるため、'
       + 'はっきり変わった部分（色を塗った部分が密に集まった所）だけに枠を付けています。細かな違いは色の塗りで確かめてください');
-    if (res.moved) notes.push(`位置が数画素ずれただけの ${res.moved} か所は、変更に数えていません（色の塗りでは示しています）`);
+    if (res.moved) notes.push(`位置のずれ・文字の太さの違いだけの ${res.moved} か所は、紫で示し、変更には数えていません`);
     autoMsg += notes.map(t => `<br><span class="muted" style="color:#8a5a00">※ ${t}</span>`).join('');
     return (res.regions.length
       ? `<b style="color:#b42318">${res.regions.length} 箇所</b>の変更を検出<br><span class="muted">変化量: ${pctText(pct)}（文字・図の部分に対する割合）</span>`
@@ -1354,7 +1398,7 @@ const OV = (() => {
           if (o.layout !== 'side') {
             const cv = document.createElement('canvas'); cv.width = res.W; cv.height = res.H;
             const c = cv.getContext('2d'); c.putImageData(res.img, 0, 0); drawBoxesOn(c, res.regions, -1, ids);
-            parts.push(`<figure><img src="${Report.jpeg(cv, maxW)}" alt=""><figcaption>差分画像：赤＝左にだけある（削除・変更前）、青＝右にだけある（追加・変更後）、紫＝色が変わった、橙の枠＝変更箇所。変化量 ${r.pct.toFixed(2)}%${offTxt}</figcaption></figure>`);
+            parts.push(`<figure><img src="${Report.jpeg(cv, maxW)}" alt=""><figcaption>差分画像：赤＝左にだけある（削除・変更前）、青＝右にだけある（追加・変更後）、紫＝形は同じ（色・太さ・わずかな位置だけが違う。色以外は変更に数えない）、橙の枠＝変更箇所。変化量 ${r.pct.toFixed(2)}%${offTxt}</figcaption></figure>`);
             cv.width = cv.height = 0;
           }
           if (o.layout !== 'diff') {
