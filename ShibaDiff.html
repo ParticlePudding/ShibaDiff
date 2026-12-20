@@ -865,7 +865,16 @@ button:disabled,select:disabled,input:disabled{cursor:not-allowed}
 .m-fb:not(.m-mode):not(.m-tool):not(:disabled){box-shadow:inset 0 0 0 1px rgba(255,255,255,.28)}
 .m-fb:disabled{opacity:.28;box-shadow:none}
 /* 比較条件の中の長い説明は折り返す（ポップアップ全体は折り返さない設定のため、はみ出していた） */
-#oHfNote{white-space:normal}
+/* 比較条件：設定と、その説明をひとまとまりにする（説明がどの設定のものか分かるように。利用者の指示 2026-12-20） */
+.pop-grp{display:flex;flex-direction:column;gap:4px}
+.pop-row{display:flex;align-items:center;gap:6px}
+.pop-note{white-space:normal;font-size:11.5px;line-height:1.55;margin:0 0 0 2px;max-width:30em}
+.pop-tip{white-space:normal;font-size:12px;line-height:1.6;max-width:30em;background:#f6f8fa;border:1px solid var(--line2);border-radius:6px;padding:8px 10px;color:var(--text)}
+.pop-tip ul{margin:4px 0 0;padding-left:1.2em}
+.pop-tip li+li{margin-top:4px}
+.pop .qhelp{width:22px;height:22px;min-width:22px;border-radius:50%;padding:0;font-size:12px;font-weight:700;line-height:1;display:inline-flex;align-items:center;justify-content:center}
+.pop .qhelp[aria-expanded=true]{background:var(--accent-weak,#e8f0fe);border-color:var(--ctl)}
+.pop-sep{border-top:1px solid var(--line);padding-top:10px;margin-top:4px}
 .nt-close{padding:4px 6px;margin-left:2px}
 .nt-close .ic{margin:0}
 /* タブレットなど広い画面のスマホ用の画面：下から出る一覧は画面の真ん中に、読みやすい幅で出す */
@@ -1054,13 +1063,18 @@ html.m .pd-panel{width:100%;max-height:none;border-radius:0}
           <label><input type="checkbox" id="oBlank">空行を無視</label>
           <label><input type="checkbox" id="oZen">全角・半角を区別しない</label>
           <label><input type="checkbox" id="oPos">行のずれを合わせない（同じ行番号どうしを比較）</label>
-          <label>ヘッダー・フッター <select id="oHf" title="ページの端にあって毎ページ繰り返される行（版名・ページ番号・部署名など）を、比較から外すかどうか。重ね合わせ比較にも同じ設定が効きます"><option value="off">比較する</option><option value="auto">自動で見つけて外す</option><option value="mm">端の幅で外す</option></select></label>
-          <label id="oHfMm" hidden>　上端 <input type="number" id="oHfTop" min="0" max="100" step="1" value="20" style="width:5em" aria-label="上端から外す幅（mm）">mm ／ 下端 <input type="number" id="oHfBottom" min="0" max="100" step="1" value="20" style="width:5em" aria-label="下端から外す幅（mm）">mm ／ 左端 <input type="number" id="oHfLeft" min="0" max="100" step="1" value="0" style="width:5em" aria-label="左端から外す幅（mm）">mm ／ 右端 <input type="number" id="oHfRight" min="0" max="100" step="1" value="0" style="width:5em" aria-label="右端から外す幅（mm）">mm</label>
-          <label>比較しない列 <button type="button" id="oColsBtn" title="表（Excel・CSV・TSV）で、比較の対象から外す列を選びます（累計残高のように、1か所の変更で以降の全行が変わってしまう列を外すと、本当の変更が見えます）">列を選ぶ…</button> <span class="muted" id="oColsInfo">（なし）</span></label>
-          <div class="muted" id="oHfNote" style="margin:2px 0 0 2px;max-width:30em">ページの上下の端にあって毎ページ繰り返される行（版名・ページ番号・部署名など）を比べません。変更の件数にも数えません。<br>
-            ・使えるのは <b>PDF と Word</b> です（Excel・CSV・テキストにはヘッダー・フッターがありません）<br>
-            ・外した行は薄い色で表示し、行の頭に <b>H/F</b> の印を付けます。外した行の数は、変更の件数の横に出ます<br>
-            ・重ね合わせでも、同じ範囲を比べません</div>
+          <div class="pop-grp">
+            <div class="pop-row"><label>ヘッダー・フッター <select id="oHf" title="ページの端にあって毎ページ繰り返される行（版名・ページ番号・部署名など）を、比較から外すかどうか。重ね合わせ比較にも同じ設定が効きます"><option value="off">比較する</option><option value="auto">自動で見つけて外す</option><option value="mm">端の幅で外す</option></select></label>
+              <button type="button" class="qhelp" id="oHfHelp" aria-expanded="false" aria-controls="oHfTip" title="ヘッダー・フッターの詳しい説明">?</button></div>
+            <label id="oHfMm" hidden>　上端 <input type="number" id="oHfTop" min="0" max="100" step="1" value="20" style="width:5em" aria-label="上端から外す幅（mm）">mm ／ 下端 <input type="number" id="oHfBottom" min="0" max="100" step="1" value="20" style="width:5em" aria-label="下端から外す幅（mm）">mm ／ 左端 <input type="number" id="oHfLeft" min="0" max="100" step="1" value="0" style="width:5em" aria-label="左端から外す幅（mm）">mm ／ 右端 <input type="number" id="oHfRight" min="0" max="100" step="1" value="0" style="width:5em" aria-label="右端から外す幅（mm）">mm</label>
+            <div class="muted pop-note" id="oHfNote">ページ上下で繰り返される行（版名・ページ番号など）を比較から除外します。<br>対象：PDF / Word　除外行：薄く表示（先頭に <b>H/F</b> マーク）</div>
+            <div class="pop-tip" id="oHfTip" role="note" hidden>ページ上下で繰り返される行（版名・ページ番号・部署名など）を比較せず、変更件数にも数えません。
+              <ul><li>対象ファイル：PDF / Word（Excel・CSV・テキストは対象外）</li>
+              <li>除外行の表示：薄い色で表示し、行頭に <b>H/F</b> の印が付きます（除外数は変更件数の横に表示）</li>
+              <li>重ね合わせ：同じ範囲を比較しません</li>
+              <li>「端の幅で外す」：上下（横向きの図面では左右）の端から、指定した mm に入る行を外します</li></ul></div>
+          </div>
+          <label class="pop-sep">比較しない列 <button type="button" id="oColsBtn" title="表（Excel・CSV・TSV）で、比較の対象から外す列を選びます（累計残高のように、1か所の変更で以降の全行が変わってしまう列を外すと、本当の変更が見えます）">列を選ぶ…</button> <span class="muted" id="oColsInfo">（なし）</span></label>
         </div>
       </details>
       <div class="sep"></div>
@@ -6029,6 +6043,8 @@ ${uni ? `<table class="files"><tr><th>左</th><td>${info(S[0], h0)}</td></tr><tr
   }
   $('#oColsBtn').addEventListener('click', colsDialog);
   $('#oHf').addEventListener('change', () => Settings.set('hfSkip', $('#oHf').value));
+  // 「？」：ヘッダー・フッターの詳しい説明を開く・閉じる（常に出す説明は短くし、細かい点はここに入れる）
+  $('#oHfHelp').addEventListener('click', e => { const tip = $('#oHfTip'), on = tip.hidden; tip.hidden = !on; e.currentTarget.setAttribute('aria-expanded', String(on)); });
   for (const [id, k] of [['#oHfTop', 'hfTop'], ['#oHfBottom', 'hfBottom'], ['#oHfLeft', 'hfLeft'], ['#oHfRight', 'hfRight']])
     $(id).addEventListener('change', () => Settings.set(k, Math.max(0, Math.min(100, +$(id).value || 0))));
   /* ヘッダー・フッターの設定は、行の対応付けだけに効く。invalidate() は「比較しない列」も捨ててしまい、

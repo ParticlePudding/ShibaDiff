@@ -1491,6 +1491,8 @@ ${uni ? `<table class="files"><tr><th>左</th><td>${info(S[0], h0)}</td></tr><tr
   }
   $('#oColsBtn').addEventListener('click', colsDialog);
   $('#oHf').addEventListener('change', () => Settings.set('hfSkip', $('#oHf').value));
+  // 「？」：ヘッダー・フッターの詳しい説明を開く・閉じる（常に出す説明は短くし、細かい点はここに入れる）
+  $('#oHfHelp').addEventListener('click', e => { const tip = $('#oHfTip'), on = tip.hidden; tip.hidden = !on; e.currentTarget.setAttribute('aria-expanded', String(on)); });
   for (const [id, k] of [['#oHfTop', 'hfTop'], ['#oHfBottom', 'hfBottom'], ['#oHfLeft', 'hfLeft'], ['#oHfRight', 'hfRight']])
     $(id).addEventListener('change', () => Settings.set(k, Math.max(0, Math.min(100, +$(id).value || 0))));
   /* ヘッダー・フッターの設定は、行の対応付けだけに効く。invalidate() は「比較しない列」も捨ててしまい、

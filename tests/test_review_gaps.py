@@ -236,5 +236,26 @@ async def main():
         ck('差し替え：状態の表示も新しい組のもの', '全 1,500 ファイル' in r[3] and '相違 5' in r[3], r[3])
         t.finish()
 
+    # ---- ヘッダー・フッターの既定：初めて使うときは「比較する」。選んだ値は次に開いたときも残る（利用者の指示 2026-12-20） ----
+    async with Tool(D, 1440, 900) as t:
+        ck = t.check
+        r = await t.js("[document.querySelector('#oHf').value, document.querySelector('#ovHf').value, localStorage.getItem('doccmp:settings')]")
+        ck('初めて開いたとき、ヘッダー・フッターは「比較する」（テキスト・重ね合わせとも）', r[:2] == ['off', 'off'], r)
+        await t.tab('text'); await t.click('#oPop summary')
+        await t.page.select_option('#oHf', 'auto'); await t.settle()
+        ck('選んだ値はこのブラウザに保存する', await t.js("Settings.get('hfSkip') === 'auto' && JSON.parse(localStorage.getItem('doccmp:settings')).hfSkip === 'auto'"))
+        await t.page.reload(); await t.page.wait_for_load_state('load'); await t.settle()
+        try: await t.wait_for("document.querySelector('#oHf').value === 'auto' && document.querySelector('#ovHf').value === 'auto'", 10)
+        except TimeoutError: pass
+        r = await t.js("[document.querySelector('#oHf').value, document.querySelector('#ovHf').value]")
+        ck('選んだ値（自動で見つけて外す）は、開き直しても残る', r == ['auto', 'auto'], r)
+        await t.click('#oPop summary')
+        r = await t.js("[document.querySelector('#oHfTip').hidden, document.querySelector('#oHfNote').textContent]")
+        ck('比較条件：短い説明は常に出し、詳しい説明は「？」を押すまで隠す', r[0] is True and 'PDF / Word' in r[1], r)
+        await t.click('#oHfHelp')
+        r = await t.js("[document.querySelector('#oHfTip').hidden, document.querySelector('#oHfHelp').getAttribute('aria-expanded'), document.querySelector('#oHfTip').textContent.includes('比較しません')]")
+        ck('「？」で詳しい説明を開く（重ね合わせでは比較しないと書く）', r == [False, 'true', True], r)
+        t.finish()
+
 
 if __name__ == "__main__": asyncio.run(main())
