@@ -861,6 +861,9 @@ button:disabled,select:disabled,input:disabled{cursor:not-allowed}
 .pop-tip li+li{margin-top:4px}
 .pop .qhelp{width:22px;height:22px;min-width:22px;border-radius:50%;padding:0;font-size:12px;font-weight:700;line-height:1;display:inline-flex;align-items:center;justify-content:center}
 .pop .qhelp[aria-expanded=true]{background:var(--accent-weak,#e8f0fe);border-color:var(--ctl)}
+/* 端の幅：上端／下端と左端／右端の2行に分ける（1行ではポップアップが広がりすぎる。利用者の指示 2026-12-20） */
+.pop-mm{display:flex;flex-direction:column;gap:4px;margin-left:1em}
+.pop-mm[hidden]{display:none}
 .pop-sep{border-top:1px solid var(--line);padding-top:10px;margin-top:4px}
 .nt-close{padding:4px 6px;margin-left:2px}
 .nt-close .ic{margin:0}

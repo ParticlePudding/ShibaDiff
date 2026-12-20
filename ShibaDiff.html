@@ -871,6 +871,9 @@ button:disabled,select:disabled,input:disabled{cursor:not-allowed}
 .pop-tip li+li{margin-top:4px}
 .pop .qhelp{width:22px;height:22px;min-width:22px;border-radius:50%;padding:0;font-size:12px;font-weight:700;line-height:1;display:inline-flex;align-items:center;justify-content:center}
 .pop .qhelp[aria-expanded=true]{background:var(--accent-weak,#e8f0fe);border-color:var(--ctl)}
+/* 端の幅：上端／下端と左端／右端の2行に分ける（1行ではポップアップが広がりすぎる。利用者の指示 2026-12-20） */
+.pop-mm{display:flex;flex-direction:column;gap:4px;margin-left:1em}
+.pop-mm[hidden]{display:none}
 .pop-sep{border-top:1px solid var(--line);padding-top:10px;margin-top:4px}
 .nt-close{padding:4px 6px;margin-left:2px}
 .nt-close .ic{margin:0}
@@ -1063,7 +1066,7 @@ html.m .pd-panel{width:100%;max-height:none;border-radius:0}
           <div class="pop-grp">
             <div class="pop-row"><label>ヘッダー・フッター <select id="oHf" title="ページの端にあって毎ページ繰り返される行（版名・ページ番号・部署名など）を、比較から外すかどうか。重ね合わせ比較にも同じ設定が効きます"><option value="off">比較する</option><option value="auto">自動で見つけて外す</option><option value="mm">端の幅で外す</option></select></label>
               <button type="button" class="qhelp" id="oHfHelp" aria-expanded="false" aria-controls="oHfTip" title="ヘッダー・フッターの詳しい説明">?</button></div>
-            <label id="oHfMm" hidden>　上端 <input type="number" id="oHfTop" min="0" max="100" step="1" value="20" style="width:5em" aria-label="上端から外す幅（mm）">mm ／ 下端 <input type="number" id="oHfBottom" min="0" max="100" step="1" value="20" style="width:5em" aria-label="下端から外す幅（mm）">mm ／ 左端 <input type="number" id="oHfLeft" min="0" max="100" step="1" value="0" style="width:5em" aria-label="左端から外す幅（mm）">mm ／ 右端 <input type="number" id="oHfRight" min="0" max="100" step="1" value="0" style="width:5em" aria-label="右端から外す幅（mm）">mm</label>
+            <div id="oHfMm" class="pop-mm" hidden><span>上端 <input type="number" id="oHfTop" min="0" max="100" step="1" value="20" style="width:5em" aria-label="上端から外す幅（mm）">mm ／ 下端 <input type="number" id="oHfBottom" min="0" max="100" step="1" value="20" style="width:5em" aria-label="下端から外す幅（mm）">mm</span><span>左端 <input type="number" id="oHfLeft" min="0" max="100" step="1" value="0" style="width:5em" aria-label="左端から外す幅（mm）">mm ／ 右端 <input type="number" id="oHfRight" min="0" max="100" step="1" value="0" style="width:5em" aria-label="右端から外す幅（mm）">mm</span></div>
             <div class="pop-tip" id="oHfTip" role="note" hidden>ページ上下で繰り返される行（版名・ページ番号・部署名など）を比較せず、変更件数にも数えません。
               <ul><li>対象ファイル：PDF / Word（Excel・CSV・テキストは対象外）</li>
               <li>除外行の表示：薄い色で表示し、行頭に <b>H/F</b> の印が付きます（除外数は変更件数の横に表示）</li>
