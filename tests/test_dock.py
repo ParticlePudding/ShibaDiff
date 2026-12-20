@@ -27,7 +27,7 @@ async def main():
 
         # 結果を右へ移す → 右に上下に重なる（結果が上）、左の欄は消えて表示領域が広がる
         w0 = view[1] - view[0]
-        await t.click('#ovResPanel .dk-move'); await t.page.wait_for_timeout(400)
+        await t.click('#ovResPanel .dk-move'); await t.settle(cap=400)
         res, sett, view = await t.js(f"{BOX}('#ovResPanel')"), await t.js(f"{BOX}('#ovSetPanel')"), await t.js(f"{BOX}('#ovView')")
         ck('結果を右へ移せる', res[0] >= view[1], (res, view))
         ck('同じ側では上下に重ね、結果が上', res[3] <= sett[2] + 2 and abs(res[0] - sett[0]) < 2, (res, sett))
@@ -36,7 +36,7 @@ async def main():
         await t.shot('dock_stacked')
 
         # 設定をたたむ → 右端に札。札で開き直す
-        await t.click('#ovSetPanel .dk-fold'); await t.page.wait_for_timeout(300)
+        await t.click('#ovSetPanel .dk-fold'); await t.settle(cap=300)
         ck('たたむと設定のパネルは隠れる', not await t.page.is_visible('#ovSetPanel'))
         ck('右端の帯に札が出る', await t.js("(r => !r.hidden && r.querySelector('.dk-tab[data-dock=set]') && r.textContent.includes('表示の設定'))(document.querySelector('.dk-rail[data-side=right]'))"))
         ck('札にフォーカスが移る', await t.js("document.activeElement && document.activeElement.matches('.dk-tab[data-dock=set]')"))
@@ -50,28 +50,28 @@ async def main():
         ck('開き直しても配置が残る', await t.js(kept))
         await t.load(docs['v1'], docs['v2'])
         if await t.js('App.tab') != 'overlay': await t.tab('overlay')
-        await t.page.wait_for_timeout(500)
-        await t.click('.dk-tab[data-dock=set]'); await t.page.wait_for_timeout(300)
+        await t.settle(cap=500)
+        await t.click('.dk-tab[data-dock=set]'); await t.settle(cap=300)
         ck('札を押すと開く', await t.page.is_visible('#ovSetPanel') and await t.js("document.querySelector('.dk-rail[data-side=right]').hidden"))
         ck('開いたらたたむボタンにフォーカス', await t.js("document.activeElement === document.querySelector('#ovSetPanel .dk-fold')"))
 
         # 結果をたたむと、左右どちらの欄も…：右には設定だけ。結果の札は右の帯
-        await t.click('#ovResPanel .dk-fold'); await t.page.wait_for_timeout(300)
+        await t.click('#ovResPanel .dk-fold'); await t.settle(cap=300)
         ck('結果をたたむと右の帯に結果の札', await t.js("!!document.querySelector('.dk-rail[data-side=right] .dk-tab[data-dock=res]')"))
         # 表示方法ごとの項目の出し分けは、パネルを分けても効く
-        await t.click('#ovModes button[data-mode=blink]'); await t.page.wait_for_timeout(300)
+        await t.click('#ovModes button[data-mode=blink]'); await t.settle(cap=300)
         ck('点滅では感度を隠し、間隔を出す', not await t.page.is_visible('#ovThr') and await t.page.is_visible('#ovBlinkMs'))
-        await t.click('#ovModes button[data-mode=diff]'); await t.page.wait_for_timeout(300)
+        await t.click('#ovModes button[data-mode=diff]'); await t.settle(cap=300)
 
         # 保存データをすべて削除すると既定に戻る
         await t.click('#btnSettings')
         await t.page.wait_for_selector('#modal.on #setData'); await t.click('#setData')
-        await t.page.wait_for_timeout(300)
+        await t.settle(cap=300)
         await t.page.click('#modal.on .foot button:nth-child(2)')   # すべて削除
-        await t.page.wait_for_timeout(300)
+        await t.settle(cap=300)
         await t.page.click('#modal.on .foot button.primary')   # すべて削除する
-        await t.page.wait_for_timeout(300)
-        await t.page.keyboard.press('Escape'); await t.page.wait_for_timeout(300)
+        await t.settle(cap=300)
+        await t.page.keyboard.press('Escape'); await t.settle(cap=300)
         ck('すべて削除すると既定の配置（結果は左で開く）に戻る', await t.js("document.querySelector('#ovResPanel').parentNode.dataset.side === 'left' && !document.querySelector('#ovResPanel').hidden && document.querySelector('.dk-rail[data-side=right]').hidden"))
         t.finish()
 
@@ -80,7 +80,7 @@ async def main():
         ck = t.check
         await t.load(docs['v1'], docs['v2'])
         if await t.js('App.tab') != 'overlay': await t.tab('overlay')
-        await t.page.wait_for_timeout(1500)
+        await t.settle(cap=1500)
         view = await t.js(f"{BOX}('#ovView')")
         # スマートフォンでは、パネルは出さず、メニュー（表示の設定）と右下の「結果」から開く（mobile.js）
         ck('スマートフォン：パネルは出さず、表示領域を広く使う', not await t.page.is_visible('#ovResPanel') and not await t.page.is_visible('#ovSetPanel') and view[3] - view[2] > 500, view)

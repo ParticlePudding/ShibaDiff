@@ -180,10 +180,10 @@ async def main():
         await t.tab('page'); await t.wait_idle(800)
         await p.set_input_files('#annFile', os.path.join(D, '注釈_仕掛け.json'))
         for _ in range(8):
-            await p.wait_for_timeout(500)
+            await t.settle(cap=500)
             if await t.js("!!document.querySelector('#modal.on')"):
                 await t.js("(() => { const b = [...document.querySelectorAll('#modal button')].find(x => /読み込む/.test(x.textContent)); b && b.click(); })()")
-        await p.wait_for_timeout(1200)
+        await t.settle(cap=1200)
         ts = await t.toast()
         ck('注釈ファイル：object が入っていても丸ごと拒否せず、読める分を読む',
            '読み込みました' in ts, ts[:70])

@@ -41,14 +41,14 @@ async def main():
         api = await t.js("['newTextSide','openEditor','afterEdit'].filter(k => typeof App[k] === 'function')")
         ck('編集の入口（App の関数）もない', api == [], api)
         # 行のダブルクリックでも編集画面は開かない
-        await p.dblclick('#diffwrap .row >> nth=0'); await p.wait_for_timeout(300)
+        await p.dblclick('#diffwrap .row >> nth=0'); await t.settle(cap=300)
         ck('行をダブルクリックしても編集画面は開かない', not await p.is_visible('#modal.on'))
         # パッチ・文字コード・注釈の未保存確認は残る
         ck('パッチの出力は残っている', await t.js("!!document.querySelector('#tPatch')"))
         bu = "(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; })()"
         ck('編集がなくなったので、何も書いていなければ離脱の確認は出ない', await t.js(bu) is False)
         await t.js("Notes.set(Notes.textIds(TV.st.blocks, S[0].lines, S[1].lines)[0], { st: 'ask', text: '要確認' })")
-        await p.wait_for_timeout(400)
+        await t.settle(cap=400)
         ck('コメントの未保存の確認は残っている', await t.js(bu) is True)
         await t.js("Notes.clear(); Unsaved.clear()")
         st = await t.page.inner_text('#textStatus')
@@ -120,12 +120,12 @@ async def main():
         only_notes = w('only_notes.json', '{"app":"shibadiff","version":2,"notes":{"t:abc:0":{"st":"ok","text":"確認した"}}}')
         await t.tab('page')
         await p.set_input_files('#annFile', only_notes)
-        await p.wait_for_timeout(900)
+        await t.settle(cap=900)
         # 別の文書のコメントかを確かめる確認が出る（注釈ファイルに文書の名前がないため）→「読み込む」を選ぶ
         asked = await p.is_visible('#modal.on')
         if asked:
             await p.click('#modal.on .foot button.primary')
-            await p.wait_for_timeout(600)
+            await t.settle(cap=600)
         msg = await t.toast()
         ck('コメントだけの注釈ファイルも、拒否せずに読み込む',
            '形式ではありません' not in msg and 'コメント 1 件' in msg and await t.js('Object.keys(Notes.all()).length') == 1, (asked, msg[:100]))

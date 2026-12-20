@@ -10,17 +10,17 @@ async def main():
         # settings: wrap + ws + word unit
         await t.click('#btnSettings'); await t.shot('3_settings')
         await t.page.check('[data-k=wrap]'); await t.page.check('[data-k=showWs]')
-        await t.page.keyboard.press('Escape'); await t.page.wait_for_timeout(400)
+        await t.page.keyboard.press('Escape'); await t.settle(cap=400)
         await t.shot('4_wrap_ws')
-        await t.key('Alt+ArrowDown'); await t.key('Alt+ArrowDown'); await t.page.wait_for_timeout(300); await t.shot('5_wrap_nav')
+        await t.key('Alt+ArrowDown'); await t.key('Alt+ArrowDown'); await t.settle(cap=300); await t.shot('5_wrap_nav')
         st = await t.status()
         t.check('折り返し表示で差分を移動できる（1→3）', '変更箇所 3 / 6' in st, st[:40])
         t.check('折り返し表示で選択中の差分に印', await t.js("document.querySelectorAll('#wrapView .row.cur').length") > 0)
         await t.click('#btnSettings'); await t.page.uncheck('[data-k=wrap]'); await t.page.uncheck('[data-k=showWs]'); await t.page.keyboard.press('Escape')
         # code with word unit
         await t.load(SM+'R07_開発部_ソフトウェアエンジニア/profile.js', SM+'R07_開発部_ソフトウェアエンジニア/profile_refactored.js'); await t.shot('6_code_auto')
-        await t.click('#btnSettings'); await t.page.check('[data-k=showWs]'); await t.page.keyboard.press('Escape'); await t.page.wait_for_timeout(300); await t.shot('7_code_ws')
-        await t.click('#btnSettings'); await t.page.uncheck('[data-k=showWs]'); await t.page.select_option('[data-k=fontSize]','l'); await t.page.keyboard.press('Escape'); await t.page.wait_for_timeout(300)
+        await t.click('#btnSettings'); await t.page.check('[data-k=showWs]'); await t.page.keyboard.press('Escape'); await t.settle(cap=300); await t.shot('7_code_ws')
+        await t.click('#btnSettings'); await t.page.uncheck('[data-k=showWs]'); await t.page.select_option('[data-k=fontSize]','l'); await t.page.keyboard.press('Escape'); await t.settle(cap=300)
         # numbers
         await t.load(SM+'R03_経理部_経理主任/仕訳データ_会計ソフト出力.csv', SM+'R03_経理部_経理主任/仕訳データ_修正後.csv'); await t.shot('8_numbers_large')
         t.check('数字の差の札が出る', await t.js("document.querySelectorAll('.dnum').length") > 0)
@@ -40,10 +40,10 @@ async def main():
         # 古い注釈ファイルに日付印が入っていても、読み込まずに捨てる
         t.check('古い日付印の注釈は読み込まない', await t.js("PV.cleanAnnot({t:'stamp',x:10,y:10,name:'a'}) === null"))
         # data manager
-        await t.click('#btnSettings'); await t.click('#setData'); await t.page.wait_for_timeout(400); await t.shot('10_data')
+        await t.click('#btnSettings'); await t.click('#setData'); await t.settle(cap=400); await t.shot('10_data')
         n = await t.js("document.querySelectorAll('#dList [data-key]').length")
         t.check('保存データの一覧に設定・注釈が出る', n >= 3, n)
-        await t.page.keyboard.press('Escape'); await t.page.wait_for_timeout(300); await t.page.keyboard.press('Escape')
+        await t.page.keyboard.press('Escape'); await t.settle(cap=300); await t.page.keyboard.press('Escape')
         # overlay tolerance
         await t.tab('overlay')
         t.check('文字のあるPDFではずれの許容は0', await t.js("$('#ovTolPx').value") == '0')

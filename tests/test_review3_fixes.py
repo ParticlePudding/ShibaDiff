@@ -93,7 +93,7 @@ async def dl(t, sel):
 async def reload(t):
     await t.page.reload()
     await t.page.evaluate("window.showSaveFilePicker = undefined")
-    await t.page.wait_for_timeout(300)
+    await t.settle(cap=300)
 
 
 async def main():
@@ -116,27 +116,27 @@ async def main():
                 "localStorage.setItem('doccmp:ann:a.pdf|1|2', '{\"0\":[]}'); localStorage.setItem('doccmp:notes:a.pdf|1|2||b.pdf|3|4', '{\"t:abc:0\":{\"st\":\"ok\",\"text\":\"社外秘のメモ\"}}'); localStorage.setItem('doccmp:rot:a.pdf|1|2', '90')")
         keys = "Object.keys(localStorage).filter(k => /^doccmp:(ann|notes|rot):/.test(k)).length"
         await t.js(seed); await reload(t)
-        await t.click('#btnSettings'); await p.click('#modal [data-k="persist"]'); await p.wait_for_timeout(300)
+        await t.click('#btnSettings'); await p.click('#modal [data-k="persist"]'); await t.settle(cap=300)
         body = await p.inner_text('#modal .body')
         ck('オフにすると、保存済みのデータを残すか聞く（アプリのダイアログ）', await title() == '保存済みのデータ' and '変更点のコメント 1 件' in body and '注釈 1 件' in body and 'ページの回転 1 件' in body, body[:80])
-        await p.click('#modal .foot button:has-text("残す")'); await p.wait_for_timeout(300)
+        await p.click('#modal .foot button:has-text("残す")'); await t.settle(cap=300)
         ck('「残す」：データは残り、設定のダイアログに戻る', await t.js(keys) == 3 and await title() == '設定' and await t.js("Settings.get('persist')") is False)
         ck('戻った設定のダイアログは、操作した状態のまま（チェックが外れている）', await t.js("document.querySelector('#modal [data-k=\"persist\"]').checked") is False)
-        await p.click('#modal [data-k="persist"]'); await p.wait_for_timeout(200)   # オンに戻す
-        await p.click('#modal [data-k="persist"]'); await p.wait_for_timeout(300)   # もう一度オフ
-        await p.click('#modal .foot button:has-text("削除する")'); await p.wait_for_timeout(300)
+        await p.click('#modal [data-k="persist"]'); await t.settle(cap=200)   # オンに戻す
+        await p.click('#modal [data-k="persist"]'); await t.settle(cap=300)   # もう一度オフ
+        await p.click('#modal .foot button:has-text("削除する")'); await t.settle(cap=300)
         ck('「削除する」：注釈・変更点のコメント・回転をすべて消す', await t.js(keys) == 0 and await t.js("!!localStorage.getItem('doccmp:settings')"))
-        await p.keyboard.press('Escape'); await p.wait_for_timeout(200)
+        await p.keyboard.press('Escape'); await t.settle(cap=200)
         ck('設定を閉じると、ダイアログは残らない', not await p.is_visible('#modal.on') and await t.js('modalStack.length') == 0)
 
         # ---- ダイアログの重なり：開いている間に別のダイアログが開いても、下のダイアログを置き去りにしない ----
         await t.click('#btnHelp')
         await t.js("window.__m2 = modal({ title: '重ねたダイアログ', html: '<input type=\"text\" id=\"m2in\">', buttons: [{ label: 'OK', primary: true, value: 'ok' }] }); 0")
-        await p.wait_for_timeout(200)
+        await t.settle(cap=200)
         ck('上に重ねたダイアログが出る', await title() == '重ねたダイアログ' and await t.js('modalStack.length') == 2)
-        await p.keyboard.press('Escape'); await p.wait_for_timeout(200)
+        await p.keyboard.press('Escape'); await t.settle(cap=200)
         ck('Esc は上のダイアログだけを閉じ、下のダイアログ（ヘルプ）に戻る', await title() == 'ヘルプ' and await p.is_visible('#modal.on') and 'ファイルの読み込み' in await p.inner_text('#modal .body'))
-        await p.keyboard.press('Escape'); await p.wait_for_timeout(200)
+        await p.keyboard.press('Escape'); await t.settle(cap=200)
         ck('もう一度 Esc で下のダイアログも閉じる', not await p.is_visible('#modal.on') and await t.js('modalStack.length') == 0)
 
         # ---- パスワード付きPDF：伏せ字の入力欄、Enter で確定、「処理中」の幕に隠れない ----
@@ -145,7 +145,7 @@ async def main():
         ck('パスワードは伏せ字の1行の入力欄（textarea ではない）', await t.js("document.querySelector('#askPw').type") == 'password' and await t.js("document.activeElement.id") == 'askPw')
         hit = await t.js("(() => { const r = document.querySelector('#askPw').getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2).id; })()")
         ck('入力欄は「処理中」の幕に隠れず、クリックできる', hit == 'askPw', hit)
-        await p.click('#askPw'); await p.keyboard.type('wrong'); await p.keyboard.press('Enter'); await p.wait_for_timeout(1500)
+        await p.click('#askPw'); await p.keyboard.type('wrong'); await p.keyboard.press('Enter'); await t.settle(cap=1500)
         ck('Enter で確定。違うときは聞き直し、前の入力は残さない', 'パスワードが違います' in await title() and await p.input_value('#askPw') == '')
         await p.check('#askPwShow')
         ck('「入力した文字を表示する」で確かめられる', await t.js("document.querySelector('#askPw').type") == 'text')
@@ -155,9 +155,9 @@ async def main():
         ck('閉じたあとの画面に、入力したパスワードを残さない', await t.js("!document.querySelector('#askPw') || document.querySelector('#askPw').value === ''"))
         await p.set_input_files('.slot[data-side="1"] input[type=file]', f('pw.pdf'))
         await p.wait_for_selector('#modal.on #askPw', timeout=20000)
-        await p.click('#modal .foot button:has-text("キャンセル")'); await p.wait_for_timeout(1200)
+        await p.click('#modal .foot button:has-text("キャンセル")'); await t.settle(cap=1200)
         ck('キャンセルすれば読み込まず、理由を通知する', await t.js('S[1] === null') and 'パスワードが入力されませんでした' in await t.toast(), await t.toast())
-        await t.js("document.querySelector('#btnClear').click()"); await p.wait_for_timeout(300)
+        await t.js("document.querySelector('#btnClear').click()"); await t.settle(cap=300)
 
         # ---- Word：ヘッダー・フッター、変更履歴の通知 ----
         await t.load_one(0, f('契約書_履歴あり.docx'))
@@ -168,7 +168,7 @@ async def main():
         ck('Word：フッターを取り出し、ページ番号・日付のフィールドは印にする（保存した日で差分にならない）', '===== フッター =====' in L and '- ‹ページ番号› / ‹総ページ数› -　印刷日 ‹日付›' in L, L)
         ck('Word：変更履歴は承諾した状態（削除と、移動する前の文は読まない）', '契約金額は120万円とする。' in L and L.count('この文は移動した。') == 1, L)
         ck('Word：変更履歴が残っていることを通知する', '変更履歴が残っています' in toast and '挿入 2・削除 2' in toast, toast)
-        await t.js("App.loadPair([S[0].file, S[0].file]); 0"); await p.wait_for_timeout(900); await t.wait_idle(100)
+        await t.js("App.loadPair([S[0].file, S[0].file]); 0"); await t.settle(cap=900); await t.wait_idle(100)
         toast2 = await t.toast()
         ck('Word：左右まとめて読み込んだときは、左右の分を1つの通知にまとめる', '左の「契約書_履歴あり.docx」' in toast2 and '右の「契約書_履歴あり.docx」' in toast2, toast2)
         meta = await p.inner_text('.slot[data-side="0"] .slot-info .meta')
@@ -190,13 +190,13 @@ async def main():
         ck('Excel：数式のずらし方（列の範囲・文字列・シート名・関数名）', r == ['VLOOKUP(B3,Sheet2!B:D,3,FALSE)&"A1"', "'Sheet A1'!B4+LOG10(C4)+AB1!C5"], r)
 
         # ---- 検索：CJK部首補助の文字もそろえる ----
-        await t.js("document.querySelector('#btnClear').click()"); await p.wait_for_timeout(300)
+        await t.js("document.querySelector('#btnClear').click()"); await t.settle(cap=300)
         rad = os.path.join(OUT, 'radical.txt')
         open(rad, 'w', encoding='utf-8').write('歯科検診の結果\n上⻑印\n')
         await t.load(rad, rad)
-        await p.fill('#searchBox', '⻭科'); await p.click('#tFind'); await p.wait_for_timeout(200)
+        await p.fill('#searchBox', '⻭科'); await p.click('#tFind'); await t.settle(cap=200)
         ck('検索：部首補助の「⻭」で「歯」が見つかる', await t.js('TV.st.hit') == 0 and '1 / 1 件' in await t.toast(), await t.toast())
-        await p.fill('#searchBox', '上長'); await p.click('#tFind'); await p.wait_for_timeout(200)
+        await p.fill('#searchBox', '上長'); await p.click('#tFind'); await t.settle(cap=200)
         ck('検索：「長」で部首補助の「⻑」が見つかる', await t.js('TV.st.hit') == 1, await t.toast())
         await p.fill('#searchBox', '')
 
@@ -216,24 +216,24 @@ async def main():
         await t.tab('page')
         ann = await dl(t, '#annExport')
         await t.tab('text'); await t.load(f('c.txt'), f('d.txt')); await t.tab('page')
-        await p.set_input_files('#annFile', ann); await p.wait_for_timeout(500)
+        await p.set_input_files('#annFile', ann); await t.settle(cap=500)
         body = await p.inner_text('#modal .body') if await p.is_visible('#modal.on') else ''
         ck('別の文書を開いているときは、コメントを読み込む前に確かめる', await title() == '変更点のコメントの読み込み' and 'a.txt' in body and 'c.txt' in body, body[:90])
-        await p.click('#modal .foot button:has-text("読み込まない")'); await p.wait_for_timeout(400)
+        await p.click('#modal .foot button:has-text("読み込まない")'); await t.settle(cap=400)
         ck('「読み込まない」：別の文書の組にコメントを足さない', await t.js('Object.keys(Notes.all()).length') == 0, await t.toast())
-        await p.set_input_files('#annFile', ann); await p.wait_for_timeout(500)
-        await p.click('#modal .foot button.primary'); await p.wait_for_timeout(400)
+        await p.set_input_files('#annFile', ann); await t.settle(cap=500)
+        await p.click('#modal .foot button.primary'); await t.settle(cap=400)
         ck('「読み込む」を選べば足す', await t.js('Object.keys(Notes.all()).length') == 1)
         await t.js('Notes.clear()')
         await t.tab('text'); await t.load(f('a.txt'), f('b.txt')); await t.js('Notes.clear()'); await t.tab('page')
-        await p.set_input_files('#annFile', ann); await p.wait_for_timeout(600)
+        await p.set_input_files('#annFile', ann); await t.settle(cap=600)
         ck('同じ文書の組なら、確かめずに読み込む', not await p.is_visible('#modal.on') and await t.js("Object.values(Notes.all()).map(v => v.text)") == ['大文字に変わった理由を確認'], await t.toast())
 
         # ---- 左右の入れ替え：コメントが見えなくなることを知らせる ----
         await t.tab('text'); await t.js('App.showSlots(true)')
-        await p.click('#btnSwap'); await p.wait_for_timeout(300)
+        await p.click('#btnSwap'); await t.settle(cap=300)
         ck('入れ替えると、コメントが別の組に付いていることを通知する', 'コメント 1 件' in await t.toast() and await t.js('Object.keys(Notes.all()).length') == 0, await t.toast())
-        await p.click('#btnSwap'); await p.wait_for_timeout(300)
+        await p.click('#btnSwap'); await t.settle(cap=300)
         ck('もう一度入れ替えると、コメントは戻る', await t.js('Object.keys(Notes.all()).length') == 1)
         await t.js('Notes.clear()')
 
@@ -241,43 +241,43 @@ async def main():
         # 時間がかかりそう（1分を超える見込み。試験では基準を 0 にする）なら、見た目での対応付けを自動ではしない
         await t.js("PageMatch._limit(0); 0")
         await t.load(f('scan_a.pdf'), f('scan_b.pdf'))
-        await t.wait_for("App.tab === 'overlay'"); await p.wait_for_timeout(2500); await t.wait_idle()
+        await t.wait_for("App.tab === 'overlay'"); await t.settle(cap=2500); await t.wait_idle()
         info = await p.inner_text('#ovMatchInfo')
         ck('時間がかかりそうなら調べず、そう示す（調べていないのに「挿入・削除はありません」とは言わない）', await t.js('PageMatch.skipped()') and 'かかるため' in info and 'ありません' not in info and await p.is_visible('#ovRematch'), info)
         await t.js("window.__busy = false; new MutationObserver(() => { if (document.querySelector('#pvChanges').classList.contains('busy')) window.__busy = true; }).observe(document.querySelector('#pvChanges'), { attributes: true }); 0")
         await t.tab('page'); await t.wait_for("document.querySelector('#pvChanges').getAttribute('aria-busy') === 'false' && document.querySelectorAll('.pv-chg .cb').length > 0", 120)
         ck('ページ表示：変更箇所を調べている間、ボタンに印を出し、終わったら消す', await t.js('window.__busy') is True and not await t.js("document.querySelector('#pvChanges').classList.contains('busy')"))
-        await t.tab('overlay'); await p.wait_for_timeout(500)
+        await t.tab('overlay'); await t.settle(cap=500)
         await t.js("window.__r1 = OV.regionsFor(0, 0); 0")
-        await p.fill('#ovDx', '12'); await p.dispatch_event('#ovDx', 'change'); await p.wait_for_timeout(1500); await t.wait_idle()
+        await p.fill('#ovDx', '12'); await p.dispatch_event('#ovDx', 'change'); await t.settle(cap=1500); await t.wait_idle()
         ck('位置合わせを変えたら、ページ表示用の変更箇所を求め直す（覚えた結果を捨てる）', await t.js('OV.regionsFor(0, 0) !== window.__r1'))
         # 頼めば最後まで見た目で調べる
         await t.js("PageMatch._limit(60000); 0")
-        await p.click('#ovRematch'); await t.wait_for('!PageMatch.skipped()', 90); await p.wait_for_timeout(1500); await t.wait_idle()
+        await p.click('#ovRematch'); await t.wait_for('!PageMatch.skipped()', 90); await t.settle(cap=1500); await t.wait_idle()
         pairs = await t.js('PageMatch.ready().map(q => [q.l, q.r])')
         ck('見た目で対応を調べ直すと、削除されたページと挿入されたページを見つける', pairs == [[0, 0], [1, -1], [2, 1], [3, 2], [4, 3], [5, 4], [-1, 5], [6, 6], [7, 7]], pairs)
         info = await t.js("PageMatch.describe(PageMatch.ready())")
         ck('調べ直すと断りとボタンは消える（片側だけのページは対応付けの結果にある）', '右だけにあるページ：右の 6 ページ目' in info and '左だけにあるページ：左の 2 ページ目' in info and not await p.is_visible('#ovRematch') and not (await p.inner_text('#ovMatchInfo')).strip(), info)
         # ページ数が同じスキャンでも、最初から見た目で調べる（利用者の報告 2026-12-19「自動で見た目で判断はしなかったよ。押してもそんなに時間かからなかった」）
         await t.js("PageMatch.invalidate(); 0"); await t.load(f('scan_a.pdf'), f('scan_b.pdf')); await t.tab('overlay')
-        await t.wait_for('PageMatch.computed()', 60); await p.wait_for_timeout(1500); await t.wait_idle()
+        await t.wait_for('PageMatch.computed()', 60); await t.settle(cap=1500); await t.wait_idle()
         pairs = await t.js('PageMatch.ready().map(q => [q.l, q.r])'); info = await t.js("PageMatch.describe(PageMatch.ready())")
         ck('ページ数が同じスキャン：最初から見た目で調べ、削除・挿入されたページを見つける', pairs == [[0, 0], [1, -1], [2, 1], [3, 2], [4, 3], [5, 4], [-1, 5], [6, 6], [7, 7]] and '右の 6 ページ目' in info and not await p.is_visible('#ovRematch'), [pairs, info])
         # 重ね合わせの検査範囲：「上下の幅で外す」を選ぶと、その場で上端・下端の mm を入れられる（利用者の質問 2026-12-19）
         ck('検査範囲：ページ全体のときは mm の欄を出さない', not await p.is_visible('#ovHfMm'))
-        await p.select_option('#ovHf', 'mm'); await p.wait_for_timeout(300)
-        await p.fill('#ovHfTop', '15'); await p.dispatch_event('#ovHfTop', 'change'); await p.fill('#ovHfBottom', '12'); await p.dispatch_event('#ovHfBottom', 'change'); await p.wait_for_timeout(300)
+        await p.select_option('#ovHf', 'mm'); await t.settle(cap=300)
+        await p.fill('#ovHfTop', '15'); await p.dispatch_event('#ovHfTop', 'change'); await p.fill('#ovHfBottom', '12'); await p.dispatch_event('#ovHfBottom', 'change'); await t.settle(cap=300)
         ck('検査範囲：上下の幅で外すと mm の欄を出し、入れた値を設定に入れる（テキスト比較と共通）', await p.is_visible('#ovHfMm') and await t.js("[Settings.get('hfSkip'), Settings.get('hfTop'), Settings.get('hfBottom'), $('#oHfTop').value]") == ['mm', 15, 12, '15'])
-        await p.select_option('#ovHf', 'off'); await p.wait_for_timeout(300)
+        await p.select_option('#ovHf', 'off'); await t.settle(cap=300)
 
         # ---- フォルダ比較：↑↓ で行を選び、Enter で開く ----
         await t.load_folders(os.path.join(D, 'FD', 'L'), os.path.join(D, 'FD', 'R'))
         sel = "(() => { const tr = document.querySelector('#fdTable tbody tr.sel'); return tr ? [tr.querySelector('.path').textContent, tr.getAttribute('aria-selected')] : null; })()"
-        await p.keyboard.press('ArrowDown'); await p.wait_for_timeout(100)
+        await p.keyboard.press('ArrowDown'); await t.settle(cap=100)
         ck('フォルダ比較：↓ で最初の行を選ぶ', await t.js(sel) == ['1_a.txt', 'true'], await t.js(sel))
-        await p.keyboard.press('ArrowDown'); await p.keyboard.press('ArrowDown'); await p.keyboard.press('ArrowDown'); await p.wait_for_timeout(100)
+        await p.keyboard.press('ArrowDown'); await p.keyboard.press('ArrowDown'); await p.keyboard.press('ArrowDown'); await t.settle(cap=100)
         ck('フォルダ比較：↓ で次の行へ（最後の行で止まる）', (await t.js(sel))[0] == '3_c.txt', await t.js(sel))
-        await p.keyboard.press('ArrowUp'); await p.wait_for_timeout(100)
+        await p.keyboard.press('ArrowUp'); await t.settle(cap=100)
         ck('フォルダ比較：↑ で前の行へ', (await t.js(sel))[0] == '2_b.txt', await t.js(sel))
         await p.keyboard.press('Home'); r1 = (await t.js(sel))[0]; await p.keyboard.press('End'); r2 = (await t.js(sel))[0]
         ck('フォルダ比較：Home・End で先頭・末尾の行へ', [r1, r2] == ['1_a.txt', '3_c.txt'], [r1, r2])
@@ -293,14 +293,14 @@ async def main():
         bar = "document.querySelector('#tab-text .toolbar')"
         ck('狭い画面：ツールバーの右に続きがあることを示す', await t.js(bar + ".classList.contains('more-r') && !" + bar + ".classList.contains('more-l')"))
         # 送る量は、端まで行かない範囲にする（v1.5.15 で差分のコピー6ボタンをなくし、ツールバーが短くなった）
-        await t.js(bar + ".scrollLeft = 120"); await p.wait_for_timeout(300)
+        await t.js(bar + ".scrollLeft = 120"); await t.settle(cap=300)
         ck('狭い画面：スクロールすると、左にも続きがあることを示す', await t.js(bar + ".classList.contains('more-l') && " + bar + ".classList.contains('more-r')"), await t.js(f'[{bar}.scrollLeft, {bar}.scrollWidth, {bar}.clientWidth]'))
-        await p.click('#oPop summary'); await p.wait_for_timeout(300)
+        await p.click('#oPop summary'); await t.settle(cap=300)
         r = await t.js("(() => { const b = document.querySelector('#oPop .pop-body').getBoundingClientRect(); const el = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return [b.left >= 0 && b.right <= innerWidth && b.height > 80, !!el.closest('#oPop .pop-body')]; })()")
         ck('狭い画面：比較条件のポップアップが、切り取られずに画面の中に出る', r == [True, True], r)
-        await p.check('#oCase'); await p.wait_for_timeout(200)
+        await p.check('#oCase'); await t.settle(cap=200)
         ck('狭い画面：ポップアップの中の条件を変えられる', await p.inner_text('#oBadge') == '1')
-        await t.js(bar + ".scrollLeft = 99999"); await p.wait_for_timeout(300)
+        await t.js(bar + ".scrollLeft = 99999"); await t.settle(cap=300)
         ck('狭い画面：右端までスクロールすると右の目印が消え、ポップアップは閉じる', await t.js("!" + bar + ".classList.contains('more-r') && !document.querySelector('#oPop').open"))
         t.finish()
         print(f'== {n1 + len(t.results)} / {n1 + len(t.results)} OK', flush=True)  # 2つの画面幅の合計（run_all.py は最後の == の行を表示する）

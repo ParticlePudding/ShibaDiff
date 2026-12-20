@@ -41,7 +41,7 @@ async def main():
         for name, (l, r), lossy in [('劣化のある WebP', (a, b), True), ('劣化のない WebP', (al, bl), False)]:
             await t.load(l, r)
             if await t.js('App.tab') != 'overlay': await t.tab('overlay')
-            await t.wait_for("!!(OV.st.cur && OV.st.cur.regions)", 120); await t.page.wait_for_timeout(300)
+            await t.wait_for("!!(OV.st.cur && OV.st.cur.regions)", 120); await t.settle(cap=300)
             ck(f'{name}：形式を見分ける', await t.js("S[0].lossy === true && S[1].lossy === true") == lossy, await t.js("[S[0].lossy, S[1].lossy]"))
             regs = await t.js("OV.st.cur.regions.map(r => [r.x, r.y, r.w, r.h])")
             scale = await t.js("OV.st.cur.cl ? OV.st.cur.cl.width : 0") or W

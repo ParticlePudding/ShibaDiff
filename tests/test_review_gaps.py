@@ -121,7 +121,7 @@ async def main():
             ck(f'位置合わせ前：ずれた組には枠が出る（{nm}）', len(fr) >= 1, fr)
             for sel in ('#ovDx', '#ovDy'):
                 await t.page.fill(sel, str(v)); await t.js(f"document.querySelector('{sel}').dispatchEvent(new Event('change'))")
-            await t.page.wait_for_timeout(1200); await t.wait_idle(800)
+            await t.settle(cap=1200); await t.wait_idle(800)
             fr = await t.ov_frames()
             ck(f'位置合わせ後：はみ出した帯にも、端の文字にも枠を付けない（{nm}・X {v}・Y {v}）', fr == [], (await t.js("[OV.st.dx, OV.st.dy]"), fr))
 
@@ -130,25 +130,25 @@ async def main():
         if await t.js('App.tab') != 'text': await t.tab('text')
         async def opt(sel, v):
             await t.js(f"(() => {{ const e = document.querySelector('{sel}'); if (e.type === 'checkbox') e.checked = true; else e.value = '{v}'; e.dispatchEvent(new Event('change', {{ bubbles: true }})); }})()")
-            await t.page.wait_for_timeout(300)
+            await t.settle(cap=300)
         await opt('#oWs', 'all'); await opt('#oZen', 1); await opt('#oCase', 1)
         # 比較しない列は、画面のダイアログから選ぶ（内部の値を直接書き換えない）
-        await t.js("document.querySelector('#oColsBtn').click()"); await t.page.wait_for_timeout(400)
-        await t.page.check('#modal input[data-c="4"]'); await t.page.click('#modal .foot button.primary'); await t.page.wait_for_timeout(600); await t.wait_idle()
+        await t.js("document.querySelector('#oColsBtn').click()"); await t.settle(cap=400)
+        await t.page.check('#modal input[data-c="4"]'); await t.page.click('#modal .foot button.primary'); await t.settle(cap=600); await t.wait_idle()
         ck('表：比較しない列をダイアログで選ぶと、外したことを状態に出す', '1 列を比較から外しています' in await t.status(), await t.status())
         rows = await t.js("TV.st.rows.filter(r => r.t !== 'e').map(r => [r.t, S[0].lines[r.a], S[1].lines[r.b]])")
         ck('表：値が本当に変わった行（qty）だけが変更になる（全角半角・空白・大小文字・total 列だけの違いは変更にしない）',
            [r[1].split(',')[0] for r in rows] == ['2', '3'], rows)
-        await t.click('#tNotes'); await t.page.wait_for_timeout(400)
+        await t.click('#tNotes'); await t.settle(cap=400)
         clue = await t.js("[...document.querySelectorAll('#tvNotes .nt-item .tb-clue')].map(e => e.innerText)")
         ck('表：変わった列の手がかりは qty だけ（比較条件で同じになる列・比較しない列を挙げない）', clue == ['3列目「qty」: 5 → 6'], clue)
         ins = await t.js("""[...document.querySelectorAll('ins.cd')].map(e => e.textContent).filter(x => x.trim())""")
         ck('表：行の中の印は、変わった数字（6・8）にだけ付ける', sorted(set(ins)) == ['6', '8'], ins)
 
         # ---- TC-U05 末尾だけ違う長い名前（PC：幅 1024） ----
-        await t.page.set_viewport_size({'width': 1024, 'height': 768}); await t.page.wait_for_timeout(300)
+        await t.page.set_viewport_size({'width': 1024, 'height': 768}); await t.settle(cap=300)
         await t.load(*(os.path.join(D, f'共通の長いプロジェクト名_業務委託基本契約書_最終稿_{v}.pdf') for v in ('v1', 'v2')))
-        await t.page.wait_for_timeout(400)
+        await t.settle(cap=400)
         nm = await t.js("[0, 1].map(s => document.querySelector(`#hdrFiles .hf[data-side=\"${s}\"] .nm`).textContent)")
         ck('長い名前（幅 1024）：左右で違う部分（v1・v2）が見え、左右が同じ表示にならない', nm[0] != nm[1] and 'v1' in nm[0] and 'v2' in nm[1], nm)
         t.finish()
@@ -156,7 +156,7 @@ async def main():
     # ---- TC-U05（スマホ：幅 390） ----
     async with Tool(D, 390, 844, mobile=True) as t:
         await t.load(*(os.path.join(D, f'共通の長いプロジェクト名_業務委託基本契約書_最終稿_{v}.pdf') for v in ('v1', 'v2')))
-        await t.page.wait_for_timeout(500)
+        await t.settle(cap=500)
         nm = await t.js("[...document.querySelectorAll('#mTop .m-file .nm')].map(e => e.textContent)")
         t.check('長い名前（スマホ 390）：左右で違う部分（v1・v2）が見え、左右が同じ表示にならない', len(nm) == 2 and nm[0] != nm[1] and 'v1' in nm[0] and 'v2' in nm[1], nm)
         t.finish()
@@ -166,13 +166,13 @@ async def main():
         ck = t.check
         await t.load(C + '10_PDF_テキスト/見積書_初回.pdf', C + '10_PDF_テキスト/見積書_再提出.pdf')
         await t.tab('page'); await t.wait_idle(800)
-        await t.click('.pv-col[data-side="1"] .pvRot'); await t.page.wait_for_timeout(800); await t.wait_idle(500)
+        await t.click('.pv-col[data-side="1"] .pvRot'); await t.settle(cap=800); await t.wait_idle(500)
         ck('回転：右のページを 90° 回す', await t.js("PV.st.rot[1]") == 90)
         pg = t.page.locator('.pv-col[data-side="1"] .pv-page').first; bb = await pg.bounding_box()
         await t.click('[data-tool=rect]')
         x0, y0, x1, y1 = bb['x'] + bb['width'] * .25, bb['y'] + bb['height'] * .30, bb['x'] + bb['width'] * .55, bb['y'] + bb['height'] * .45
         await t.page.mouse.move(x0, y0); await t.page.mouse.down(); await t.page.mouse.move(x1, y1, steps=5); await t.page.mouse.up()
-        await t.page.wait_for_timeout(300)
+        await t.settle(cap=300)
         r = await t.js("""(() => { const e = [...document.querySelectorAll('.pv-col[data-side="1"] .pv-page > svg:not(.pv-chg) rect')].pop();
             if (!e) return null; const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; })()""")
         ok = r is not None and all(abs(p - q) < 6 for p, q in zip(r, (x0, y0, x1, y1)))
@@ -180,10 +180,10 @@ async def main():
         n = lambda: t.js("Object.values(PV.st.ann[1]).flat().filter(a => a.t === 'rect').length")
         ck('回転：注釈が 1 件', await n() == 1)
         await t.click('[data-tool=select]')
-        await t.page.mouse.click(x0 + 1, (y0 + y1) / 2); await t.page.wait_for_timeout(300)
-        await t.page.keyboard.press('Delete'); await t.page.wait_for_timeout(300)
+        await t.page.mouse.click(x0 + 1, (y0 + y1) / 2); await t.settle(cap=300)
+        await t.page.keyboard.press('Delete'); await t.settle(cap=300)
         ck('回転：枠を選んで Delete で消せる', await n() == 0, await t.js("PV.st.sel"))
-        await t.page.keyboard.press('Control+z'); await t.page.wait_for_timeout(300)
+        await t.page.keyboard.press('Control+z'); await t.settle(cap=300)
         ck('回転：Ctrl+Z で戻る', await n() == 1)
         t.finish()
 
@@ -200,7 +200,7 @@ async def main():
         async def start_big():
             await t.load(os.path.join(D, 'a.txt'), os.path.join(D, 'b.txt'))
             await t.page.set_input_files('.slot[data-side="0"] input[type=file]', big)
-            await t.page.wait_for_timeout(30)
+            await t.page.wait_for_timeout(30)  # 読み込みの途中で操作するため、ここは決め打ちで待つ（終わるまで待つと意味がない）
         settle = lambda: t.page.wait_for_timeout(5000)
         # 対照：何もしなければ、待つ間に大きなファイルが左に入る（待ち時間が足りていることの確かめ）
         await start_big(); await settle(); await t.wait_idle()
@@ -227,7 +227,7 @@ async def main():
         await t.page.set_input_files('.fd-slot[data-side="0"] input', os.path.join(D, '多_v1'))
         await t.wait_for("FD.st.running && FD.st.rows.length === 1500", 60)
         await t.page.set_input_files('.fd-slot[data-side="0"] input', os.path.join(D, '少_v3'))
-        await t.wait_for("FD.st.names[0] === '少_v3' && !FD.st.running", 120); await t.page.wait_for_timeout(800)
+        await t.wait_for("FD.st.names[0] === '少_v3' && !FD.st.running", 120); await t.settle(cap=800)
         r = await t.js("""[FD.st.rows.length, FD.st.rows.filter(r => r.st === 'wait').length,
             FD.st.rows.filter(r => r.a && r.a.size !== 16384).length, document.querySelector('#fdStatus').textContent,
             FD.st.rows.filter(r => r.a && r.b).map(r => r.st)]""")

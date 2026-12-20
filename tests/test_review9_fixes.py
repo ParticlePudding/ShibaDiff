@@ -69,9 +69,9 @@ async def main():
           return out; })()""")
         ck('表の数の差の札は行の終わりにまとめ、「C列」のように列を示す', info and all(x[1] for x in info) and all(re.match(r'^[A-Z]+列 Δ', x[0]) for x in info), info[:6])
         # 変更点の一覧の閉じるボタン
-        await t.click('#tNotes'); await t.page.wait_for_timeout(500)
+        await t.click('#tNotes'); await t.settle(cap=500)
         ck('変更点の一覧に閉じるボタンがある', await t.page.is_visible('#ntClose'))
-        await t.click('#ntClose'); await t.page.wait_for_timeout(300)
+        await t.click('#ntClose'); await t.settle(cap=300)
         ck('閉じるボタンで一覧が閉じる', not await t.js("document.querySelector('#diffwrap').classList.contains('notes-on')") and not await t.js("document.querySelector('#tNotes').classList.contains('on')"))
         # 重ね合わせ：数画素ずれただけの字は数えない
         make_shift()
@@ -92,22 +92,22 @@ async def main():
         ck('重ね合わせ：ずれだけで数えなかったことを結果の欄で知らせる', '太さの違いだけの 3 か所' in stats, stats)
         await t.tab('text')
         # ページ一覧の「?」の説明
-        await t.load(*PDF); await t.tab('page'); await t.page.wait_for_timeout(1500)
+        await t.load(*PDF); await t.tab('page'); await t.settle(cap=1500)
         src = await t.js("document.documentElement.outerHTML.includes('付いたます')")
         ck('ページ一覧の説明に誤字（付いたます）がない', not src)
         t.finish()
 
     async with Tool(O, 390, 844, mobile=True) as t:
         ck = t.check
-        await t.load(*PDF); await t.tab('overlay'); await t.page.wait_for_timeout(2500)
-        if not await t.page.is_visible('#mFab .m-mode'): await t.wait_for("OV.usable()", 60); await t.page.wait_for_timeout(1000)
-        await t.click('#mFab .m-mode'); await t.page.wait_for_timeout(300)
-        await t.click('#mSheet .m-act:has-text("透かし")'); await t.page.wait_for_timeout(1200)
+        await t.load(*PDF); await t.tab('overlay'); await t.settle(cap=2500)
+        if not await t.page.is_visible('#mFab .m-mode'): await t.wait_for("OV.usable()", 60); await t.settle(cap=1000)
+        await t.click('#mFab .m-mode'); await t.settle(cap=300)
+        await t.click('#mSheet .m-act:has-text("透かし")'); await t.settle(cap=1200)
         lab = await t.page.inner_text('#mFab .m-pg')
         ck('重ね合わせ：右下のページ番号は「左1・右1」の形', re.fullmatch(r'ページ 左(\d+|—)・右(\d+|—)', lab.strip()) is not None, lab)
-        await t.tab('page'); await t.page.wait_for_timeout(1500)
+        await t.tab('page'); await t.settle(cap=1500)
         await t.js("(() => { const x = document.querySelector('#pvShow'); x.value = '1'; x.dispatchEvent(new Event('change')); })()")
-        await t.page.wait_for_timeout(800)
+        await t.settle(cap=800)
         pg = await t.page.inner_text('#mFab .m-pg')
         tot = await t.js("document.querySelector('.pv-col[data-side=\"1\"] .pvTotal').textContent.trim()")
         ck('ページ表示：右だけ表示のときは右のページ数を出す', pg.strip().endswith(tot), (pg, tot))

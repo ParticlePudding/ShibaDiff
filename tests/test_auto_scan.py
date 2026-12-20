@@ -30,11 +30,11 @@ async def main():
         await t.wait_for("document.querySelector('#modal') && !document.querySelector('#modal').hidden && /全ページの差分を調べますか/.test(document.querySelector('#modal').textContent)", 120)
         body = await t.page.inner_text('#modal')
         ck('長くかかりそうなら、続けるかを尋ねる', 'かかる見込み' in body and '続けて調べる' in body, body[:120])
-        await t.page.get_by_role('button', name='あとで').click(); await t.page.wait_for_timeout(800)
+        await t.page.get_by_role('button', name='あとで').click(); await t.settle(cap=800)
         txt = await t.page.inner_text('#ovScanRes')
         ck('「あとで」なら止めて、あとから始められると示す', '自動では調べませんでした' in txt and not await t.js("OV.st.scanning"), txt)
         # 見方を変えて描き直しても、同じ組では再び尋ねない
-        await t.click('#ovModes button[data-mode="side"]'); await t.page.wait_for_timeout(2500)
+        await t.click('#ovModes button[data-mode="side"]'); await t.settle(cap=2500)
         ck('同じ組では再び尋ねない', not await t.page.is_visible('#modal') and not await t.js("OV.st.scanning"))
         t.finish()
     async with Tool(O, 1440, 900, auto_scan=True) as t:
@@ -52,7 +52,7 @@ async def main():
         await t.tab('overlay') if False else None
         await t.js("$('#ovAutoScan').click()")
         ck('外すと設定に残る', await t.js("Settings.get('ovAutoScan')") is False)
-        await t.load(A, B); await t.tab('overlay'); await t.page.wait_for_timeout(4000)
+        await t.load(A, B); await t.tab('overlay'); await t.settle(cap=4000)
         ck('外すと自動では調べない', not (await t.page.inner_text('#ovScanRes')).strip() and not await t.js("OV.st.scanning"))
         t.finish()
 

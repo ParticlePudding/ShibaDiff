@@ -42,11 +42,11 @@ async def main():
         fr = await t.ov_frames()
         t.check('重ね合わせ（PNG）：変わった 3 か所すべてに枠が付く', all(t.covered(fr, x, y) for x, y in ((42.3, 36.8), (24.2, 57.3), (78.0, 95.8))), fr)
         t.check('重ね合わせ（PNG）：変わっていない右上の余白には枠が付かない', not t.covered(fr, 92, 8, 0.5), fr)
-        await t.load(C + '10_PDF_テキスト/見積書_初回.pdf', C + '10_PDF_テキスト/見積書_再提出.pdf'); await t.page.wait_for_timeout(1500)
+        await t.load(C + '10_PDF_テキスト/見積書_初回.pdf', C + '10_PDF_テキスト/見積書_再提出.pdf'); await t.settle(cap=1500)
         s = await t.ov_stats()
         t.check('重ね合わせ（PDF）で3箇所を検出', s.startswith('3 箇所'), s[:40])
         for m in ['overlay', 'swipe', 'blink', 'side', 'diff']:
-            await t.click(f'#ovModes button[data-mode={m}]'); await t.page.wait_for_timeout(300)
+            await t.click(f'#ovModes button[data-mode={m}]'); await t.settle(cap=300)
             t.check(f'表示方法 {m} に切り替わる', await t.js(f"document.querySelector('#ovModes button[data-mode={m}]').classList.contains('on')"))
         await t.click('#ovScan')
         await t.wait_for("document.querySelector('#ovScanRes').textContent.includes('変更ありのページ')", 60)

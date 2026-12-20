@@ -63,7 +63,7 @@ async def main():
 
         # ---- 読めなかったときは、黙って止まらずに通知する（古い方式しか使えないブラウザを想定） ----
         await t.js("window.__h = DataTransferItem.prototype.getAsFileSystemHandle; DataTransferItem.prototype.getAsFileSystemHandle = undefined; 0")
-        await drop([inner('納品_v1')], 300); await p.wait_for_timeout(1200)
+        await drop([inner('納品_v1')], 300); await t.settle(cap=1200)
         toast = await t.toast()
         ck('フォルダを読めなかったときは、理由と「フォルダを選択」の案内を通知する', 'フォルダを読み込めませんでした' in toast and 'フォルダを選択' in toast, toast)
         ck('読めなかったあとも、「処理中」の表示が残らず、前のフォルダはそのまま', await t.js(idle) and await t.js("FD.st.names[0]") == '納品_v2')
@@ -72,17 +72,17 @@ async def main():
         # ---- 中止：読み込みに時間がかかるときは、やめられる ----
         await t.js("window.__g = FileSystemFileHandle.prototype.getFile; FileSystemFileHandle.prototype.getFile = async function () { await new Promise(r => setTimeout(r, 150)); return window.__g.call(this); }; 0")
         await drop([os.path.join(D, '大_v1')], 300)
-        await p.wait_for_selector('#busyCancel:not([hidden])', timeout=10000); await p.wait_for_timeout(700)
+        await p.wait_for_selector('#busyCancel:not([hidden])', timeout=10000); await p.wait_for_timeout(700)  # 読み込みの途中を見るので決め打ちで待つ
         msg = await p.inner_text('#busyMsg')
         ck('読み込み中は、読んだファイルの数を出す', 'ファイル）' in msg and '左' in msg, msg)
-        await p.click('#busyCancel'); await p.wait_for_timeout(600)
+        await p.click('#busyCancel'); await t.settle(cap=600)
         ck('「中止」で読み込みをやめ、画面を取り戻す', await t.js(idle) and '中止しました' in await t.toast() and await t.js("FD.st.names[0]") == '納品_v2', await t.toast())
         ck('中止のあと、「中止」ボタンは隠れる', await t.js("document.querySelector('#busyCancel').hidden"))
         # 左を読んでいる間に右をドロップしても、左の読み込みは止まらない
         await t.js("FileSystemFileHandle.prototype.getFile = async function () { await new Promise(r => setTimeout(r, 25)); return window.__g.call(this); }; 0")
         await t.js("document.querySelector('#toast').textContent = ''; 0")  # 前の確認（中止）の通知の文字を消しておく
         await drop([os.path.join(D, '大_v1')], 300)
-        await p.wait_for_selector('#busyCancel:not([hidden])', timeout=10000); await p.wait_for_timeout(300)
+        await p.wait_for_selector('#busyCancel:not([hidden])', timeout=10000); await p.wait_for_timeout(300)  # 読み込みの途中で操作するので決め打ちで待つ
         await drop([inner('納品_v1')], 1100)
         await t.wait_for("FD.st.names[1] === '納品_v1'", 30)
         ck('左の読み込み中に右をドロップしても、「中止」ボタンは左の分のために残る', await t.js("FD.st.names[0] !== '大_v1' && !document.querySelector('#busyCancel').hidden"))
@@ -92,7 +92,7 @@ async def main():
         # 開けないサブフォルダがあっても、そこだけ飛ばして残りを読む
         await t.js("window.__e = FileSystemDirectoryHandle.prototype.entries; FileSystemDirectoryHandle.prototype.entries = function () { if (this.name === '旧資料') throw new DOMException('denied', 'NotAllowedError'); return window.__e.call(this); }; 0")
         await drop([inner('納品_v1')], 300)
-        await t.wait_for(f"FD.st.names[0] === '納品_v1' && {idle}", 30); await p.wait_for_timeout(300)
+        await t.wait_for(f"FD.st.names[0] === '納品_v1' && {idle}", 30); await t.settle(cap=300)
         toast = await t.toast()
         ck('開けないサブフォルダがあっても、残りのファイルは一覧に入り、飛ばしたものを通知する', await t.js("FD.st.files[0].size") == 5 and '読み込めない項目が 1 件' in toast and '旧資料/' in toast, toast)
         await t.js("FileSystemDirectoryHandle.prototype.entries = window.__e; 0")
@@ -111,32 +111,32 @@ async def main():
         n = await t.js("document.querySelectorAll('#fdTable tbody tr[data-i]').length")
         more = await t.js("(document.querySelector('#fdTable tbody tr.more') || {}).textContent || ''")
         ck('表には先頭の 300 行だけを出し、残りの行数を示す', n == 300 and 'ほか 2,700 行' in more, (n, more))
-        await t.js("const w = document.querySelector('.fd-table-wrap'); w.scrollTop = w.scrollHeight; 0"); await p.wait_for_timeout(400)
+        await t.js("const w = document.querySelector('.fd-table-wrap'); w.scrollTop = w.scrollHeight; 0"); await t.settle(cap=400)
         ck('下までスクロールすると、続きの行を足す', await t.js("document.querySelectorAll('#fdTable tbody tr[data-i]').length") == 600)
-        await p.uncheck('.fdFilter[value="same"]'); await p.wait_for_timeout(300)
+        await p.uncheck('.fdFilter[value="same"]'); await t.settle(cap=300)
         r = await rows()
         ck('絞り込みは全件が対象（表に出していない行の「相違」も出る）', r == ['sub3/d1/file_00007.txt=相違'], r[:3])
-        await p.check('.fdFilter[value="same"]'); await p.wait_for_timeout(300)
+        await p.check('.fdFilter[value="same"]'); await t.settle(cap=300)
         await p.focus('.fd-table-wrap')
         idx = "[...document.querySelectorAll('#fdTable tbody tr[data-i]')].findIndex(x => x.classList.contains('sel'))"
-        await t.js("document.querySelectorAll('#fdTable tbody tr[data-i]')[299].click()"); await p.wait_for_timeout(100)
-        await p.keyboard.press('ArrowDown'); await p.wait_for_timeout(150)
+        await t.js("document.querySelectorAll('#fdTable tbody tr[data-i]')[299].click()"); await t.settle(cap=100)
+        await p.keyboard.press('ArrowDown'); await t.settle(cap=150)
         ck('↓ キーで、表に出している最後の行から、続きの行へそのまま進める', await t.js(idx) == 300, await t.js(idx))
-        await p.keyboard.press('PageDown'); await p.wait_for_timeout(150)
+        await p.keyboard.press('PageDown'); await t.settle(cap=150)
         ck('PageDown で 10 行進む', await t.js(idx) == 310, await t.js(idx))
         # v1.5.14 から、End は一覧の本当の最後の行へ移る（以前は、表に出している 300 行ごとの最後の行で止まった）
-        await p.keyboard.press('End'); await p.wait_for_timeout(400)
+        await p.keyboard.press('End'); await t.settle(cap=400)
         sel = await t.js("(() => { const trs = [...document.querySelectorAll('#fdTable tbody tr[data-i]')]; return [trs.length, trs.findIndex(x => x.classList.contains('sel'))]; })()")
         ck('End キーは、続きの行をすべて出して、一覧の最後の行へ移る', sel == [3000, 2999], sel)
-        await p.keyboard.press('PageUp'); await p.wait_for_timeout(150)
+        await p.keyboard.press('PageUp'); await t.settle(cap=150)
         ck('PageUp で 10 行戻る', await t.js(idx) == 2989, await t.js(idx))
         # 上へ移動したとき、選んだ行が固定している見出しの行の下に隠れない
         clear = "(() => { const tr = document.querySelector('#fdTable tbody tr.sel'), th = document.querySelector('#fdTable thead th'); return Math.round(tr.getBoundingClientRect().top - th.getBoundingClientRect().bottom); })()"
         for _ in range(40): await p.keyboard.press('ArrowUp')
-        await p.wait_for_timeout(200)
+        await t.settle(cap=200)
         gap = await t.js(clear)
         ck('↑ キーで上へ移動しても、選んだ行が見出しの行の下に隠れない', gap >= -1, gap)
-        await p.keyboard.press('Home'); await p.wait_for_timeout(200)
+        await p.keyboard.press('Home'); await t.settle(cap=200)
         ck('Home キーでも、先頭の行が見出しの行の下に隠れない', await t.js(clear) >= -1 and await t.js("[...document.querySelectorAll('#fdTable tbody tr[data-i]')].findIndex(x => x.classList.contains('sel'))") == 0, await t.js(clear))
         p_csv = await t.download('#fdCsv')
         ck('CSV は、表に出している行数に関係なく全件', len(open(p_csv, encoding='utf-8-sig').read().strip().splitlines()) == 3001)

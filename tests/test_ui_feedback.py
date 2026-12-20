@@ -56,15 +56,15 @@ async def main():
         await t.page.click('#btnSlots')
         await t.page.click('#oPop summary')
         ck('比較条件はポップアップにまとめた', await t.js("document.querySelector('#oPop').open") and await t.page.is_visible('#oCase'))
-        await t.page.check('#oCase'); await t.page.wait_for_timeout(300)
+        await t.page.check('#oCase'); await t.settle(cap=300)
         ck('変えた比較条件の数をボタンに出す', await t.page.inner_text('#oBadge') == '1')
         await t.page.mouse.click(700, 500)
         ck('外側をクリックするとポップアップが閉じる', not await t.js("document.querySelector('#oPop').open"))
         await t.page.uncheck('#oCase') if await t.page.is_visible('#oCase') else await t.js("document.querySelector('#oCase').checked=false; document.querySelector('#oCase').dispatchEvent(new Event('change'))")
         # 全画面
-        await t.page.click('#btnFull'); await t.page.wait_for_timeout(300)
+        await t.page.click('#btnFull'); await t.settle(cap=300)
         ck('全画面でヘッダを隠す', await t.js("document.body.classList.contains('fullview') && getComputedStyle(document.querySelector('#top')).display === 'none'"))
-        await t.page.keyboard.press('Escape'); await t.page.wait_for_timeout(300)
+        await t.page.keyboard.press('Escape'); await t.settle(cap=300)
         ck('Esc で全画面を終える', not await t.js("document.body.classList.contains('fullview')"))
         # ドロップ先：左半分・右半分
         await t.js("""(()=>{window.__dt=new DataTransfer(); __dt.items.add(new File(['abc\\n'],'drop.txt',{type:'text/plain'}));
@@ -86,7 +86,7 @@ async def main():
         await t.page.locator('#fdTable tbody tr', has_text='連絡文.txt').dblclick()
         await t.wait_for("App.mode === 'file' && S[0] && S[0].name === '連絡文.txt'", 20)
         ck('一覧から開くとファイル比較に移り、「フォルダ一覧」に戻るボタンが出る', await t.page.is_visible('#btnBackFolder'))
-        await t.page.click('#btnBackFolder'); await t.page.wait_for_timeout(300)
+        await t.page.click('#btnBackFolder'); await t.settle(cap=300)
         ck('「フォルダ一覧」で一覧に戻る', await t.js("App.mode") == 'folder' and await t.page.is_visible('#fdTable'))
 
         # ---- 重ね合わせの表示 ----
@@ -94,29 +94,29 @@ async def main():
         await t.wait_for("/箇所/.test(document.querySelector('#ovStats').textContent)", 60)
         vis = lambda: t.js("[...document.querySelectorAll('#tab-overlay [data-modes]')].filter(e=>!e.hidden).map(e=>e.querySelector('input,button')?.id||e.id).filter(Boolean)")
         ck('差分ハイライトのパネル：感度・枠・許容（濃さ・点滅は出さない）', (lambda v: 'ovThr' in v and 'ovTolPx' in v and 'ovOpacity' not in v and 'ovBlinkMs' not in v)(await vis()))
-        await t.click('#ovModes button[data-mode=blink]'); await t.page.wait_for_timeout(500)
+        await t.click('#ovModes button[data-mode=blink]'); await t.settle(cap=500)
         v = await vis(); ck('点滅のパネル：間隔・手動だけ（感度は出さない）', 'ovBlinkMs' in v and 'ovThr' not in v, v)
-        await t.page.check('#ovBlinkManual'); await t.page.wait_for_timeout(200)
-        on0 = await t.js("OV.st.blinkOn"); await t.page.wait_for_timeout(1500)
+        await t.page.check('#ovBlinkManual'); await t.settle(cap=200)
+        on0 = await t.js("OV.st.blinkOn"); await t.settle(cap=1500)
         ck('手動のときは自動で切り替わらない', await t.js("OV.st.blinkOn") == on0)
         await t.page.click('#ovView canvas'); ck('画像のクリックで切り替わる', await t.js("OV.st.blinkOn") != on0)
         await t.page.uncheck('#ovBlinkManual')
-        await t.click('#ovModes button[data-mode=overlay]'); await t.page.wait_for_timeout(500)
+        await t.click('#ovModes button[data-mode=overlay]'); await t.settle(cap=500)
         px0 = await t.js("(()=>{const c=document.querySelector('#ovView canvas'),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let r=0;for(let i=0;i<d.length;i+=4) if(d[i]>180&&d[i+1]<120) r++;return r})()")
-        await t.page.check('#ovTint'); await t.page.wait_for_timeout(500)
+        await t.page.check('#ovTint'); await t.settle(cap=500)
         px1 = await t.js("(()=>{const c=document.querySelector('#ovView canvas'),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let r=0;for(let i=0;i<d.length;i+=4) if(d[i]>180&&d[i+1]<120) r++;return r})()")
         ck('透かし重ねで色を付けられる（左の線が赤になる）', px1 > px0 + 1000, f'{px0} → {px1}')
-        await t.click('#ovModes button[data-mode=side]'); await t.page.wait_for_timeout(800)
+        await t.click('#ovModes button[data-mode=side]'); await t.settle(cap=800)
         # v1.5.15 から、ぴったり重なる画像では色の違いのしきい値を下げた（R11 B1）。この組は 9 → 10 箇所になり、
         # 差分ハイライトと並べて表示で同じ件数になること（FR-OV-24）を確かめる。
         # 2026-12-19 から、数画素ずれただけの所は数えない（FR-OV-33）。この組では「改訂 A→B」で後ろの「尺度 1:2」が右にずれた
         # 所がそれに当たり 10 → 9 箇所になる（「A→B」の書き換えそのものは別の箇所として数える）
         ck('並べて表示でも変更箇所を数える（差分ハイライトと同じ件数）', (await t.ov_stats()).startswith('9 箇所'), (await t.ov_stats())[:20])
         blue = "(()=>{const c=document.querySelectorAll('#ovView canvas')[1],d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let r=0;for(let i=0;i<d.length;i+=4) if(d[i]===26&&d[i+1]===115&&d[i+2]===232) r++;return r})()"
-        b1 = await t.js(blue); await t.page.uncheck('#ovSideHl'); await t.page.wait_for_timeout(300); b0 = await t.js(blue)
+        b1 = await t.js(blue); await t.page.uncheck('#ovSideHl'); await t.settle(cap=300); b0 = await t.js(blue)
         ck('並べて表示のハイライトを切り替えられる', b1 > 100 and b0 == 0, f'{b1} → {b0}')
         # 拡大して並べると、左右それぞれが横スクロールできる欄（.pcol）に入り、同じ場所を映す（v1.5.15）
-        await t.page.select_option('#ovZoom', '1.5'); await t.page.wait_for_timeout(500)
+        await t.page.select_option('#ovZoom', '1.5'); await t.settle(cap=500)
         r = await t.js("""(() => { const cols = [...document.querySelectorAll('#ovView .pcol')];
           if (cols.length !== 2) return { cols: cols.length };
           cols[0].scrollLeft = 0;
@@ -126,23 +126,23 @@ async def main():
           return { cols: cols.length, off, room, synced: cols[1].scrollLeft }; })()""")
         ck('拡大して並べても、左右それぞれ左端まで見えて、横スクロールが連動する',
            r.get('cols') == 2 and all(x == 0 for x in r['off']) and all(x > 0 for x in r['room']) and r['synced'] == 300, r)
-        await t.page.select_option('#ovZoom', 'fit'); await t.page.wait_for_timeout(300)
-        await t.click('#ovModes button[data-mode=diff]'); await t.page.wait_for_timeout(800)
-        await t.page.select_option('#ovZoom', 'fith'); await t.page.wait_for_timeout(300)
+        await t.page.select_option('#ovZoom', 'fit'); await t.settle(cap=300)
+        await t.click('#ovModes button[data-mode=diff]'); await t.settle(cap=800)
+        await t.page.select_option('#ovZoom', 'fith'); await t.settle(cap=300)
         h, vh = await t.js("document.querySelector('#ovView canvas').getBoundingClientRect().height"), await t.js("$('#ovView').clientHeight")
         ck('縦に合わせる', abs(h - (vh - 30)) < 3, f'{h:.0f} / {vh}')
         w0 = await t.js("document.querySelector('#ovView canvas').getBoundingClientRect().width")
-        await t.page.mouse.move(500, 400); await t.page.keyboard.down('Control'); await t.page.mouse.wheel(0, -300); await t.page.keyboard.up('Control'); await t.page.wait_for_timeout(300)
+        await t.page.mouse.move(500, 400); await t.page.keyboard.down('Control'); await t.page.mouse.wheel(0, -300); await t.page.keyboard.up('Control'); await t.settle(cap=300)
         w1 = await t.js("document.querySelector('#ovView canvas').getBoundingClientRect().width")
         ck('Ctrl＋ホイールで拡大（ブラウザの拡大より優先）', w1 > w0 * 1.3 and await t.js("window.devicePixelRatio") == 1, f'{w0:.0f} → {w1:.0f}')
-        y0 = await t.js("$('#ovView').scrollTop"); await t.page.mouse.wheel(0, 200); await t.page.wait_for_timeout(300)
+        y0 = await t.js("$('#ovView').scrollTop"); await t.page.mouse.wheel(0, 200); await t.settle(cap=300)
         ck('ホイールだけなら縦スクロール', await t.js("$('#ovView').scrollTop") > y0)
         await t.page.keyboard.press('h')
         s0 = await t.js("[$('#ovView').scrollLeft,$('#ovView').scrollTop]")
         await t.page.mouse.move(600, 400); await t.page.mouse.down(); await t.page.mouse.move(680, 470, steps=5); await t.page.mouse.up()
         s1 = await t.js("[$('#ovView').scrollLeft,$('#ovView').scrollTop]")
         ck('手のひらツールでドラッグすると表示位置が動く', s1[0] < s0[0] and s1[1] < s0[1], f'{s0} → {s1}')
-        w1 = await t.js("document.querySelector('#ovView canvas').getBoundingClientRect().width"); await t.page.mouse.wheel(0, 300); await t.page.wait_for_timeout(300)
+        w1 = await t.js("document.querySelector('#ovView canvas').getBoundingClientRect().width"); await t.page.mouse.wheel(0, 300); await t.settle(cap=300)
         ck('手のひらツールではホイールで縮小', await t.js("document.querySelector('#ovView canvas').getBoundingClientRect().width") < w1)
         await t.page.keyboard.press('h')
 
@@ -156,7 +156,7 @@ async def main():
             ck(f'{nm}：挿入された右の3ページ目を見つける', '右だけにあるページ：右の 3 ページ目' in info, info)
             seq = []
             for _ in range(4):
-                await t.wait_for("!document.querySelector('#busy').classList.contains('on')", 60); await t.page.wait_for_timeout(300)
+                await t.wait_for("!document.querySelector('#busy').classList.contains('on')", 60); await t.settle(cap=300)
                 seq.append((await t.js("+$('#ovLPage').value"), await t.js("+$('#ovRPage').value")))
                 await t.page.focus('#ovLPage'); await t.page.keyboard.press('PageDown')
             ck(f'{nm}：PageDown（選択欄にフォーカスがあっても）で、挿入ページを挟んで組ごとに送る', seq == [(0, 0), (1, 1), (-1, 2), (2, 3)], seq)
@@ -167,7 +167,7 @@ async def main():
         ck('重ね合わせのレポート（追加ページ・全ページの画像・CSP）', '重ね合わせ比較レポート' in h and '右で追加' in h and h.count('<img') == 6 and "img-src data:" in h)
 
         # ---- ページ表示：連動のずれ・対応付け・レポート ----
-        await t.tab('page'); await t.page.wait_for_timeout(1500)
+        await t.tab('page'); await t.settle(cap=1500)
         await t.js("document.querySelector('#pvSync').checked = true")
         r = await t.js("""(async()=>{const [L,R]=document.querySelectorAll('.pv-scroll'); const sl=[...L.querySelectorAll('.pv-slot')], sr=[...R.querySelectorAll('.pv-slot')];
           const cur=(sc,ss)=>{let b=0;for(let i=0;i<ss.length;i++) if(ss[i].offsetTop<=sc.scrollTop+8) b=i;return b};
@@ -177,10 +177,10 @@ async def main():
           return [a, cur(L,sl)]; })()""")
         ck('ページ表示の連動：左の4ページ目に、右は挿入を飛ばして5ページ目が合う', r[0] == 4, r)
         ck('ページ表示の連動：左を動かした直後に右を動かしても、左が付いてくる（ずれない）', r[1] == 3, r)
-        await t.js("document.querySelectorAll('.pv-scroll')[1].scrollTop = 0"); await t.page.wait_for_timeout(300)
+        await t.js("document.querySelectorAll('.pv-scroll')[1].scrollTop = 0"); await t.settle(cap=300)
         svg = t.page.locator('.pv-col[data-side="1"] svg').first; bb = await svg.bounding_box()
-        await t.click('[data-tool=note]'); await t.page.mouse.click(bb['x'] + 80, bb['y'] + 80); await t.page.wait_for_timeout(300)
-        await t.page.fill('.pv-noteinput textarea', '要確認<script>x</script>'); await t.page.click('.pv-noteinput .ok'); await t.page.wait_for_timeout(300)
+        await t.click('[data-tool=note]'); await t.page.mouse.click(bb['x'] + 80, bb['y'] + 80); await t.settle(cap=300)
+        await t.page.fill('.pv-noteinput textarea', '要確認<script>x</script>'); await t.page.click('.pv-noteinput .ok'); await t.settle(cap=300)
         await t.click('#pvReport'); p = await t.download('#modal .foot button:has-text("注釈のあるページだけ")'); h = open(p, encoding='utf-8').read()
         ck('注釈のレポート（付箋の内容・画像・文字はエスケープ。既定は左右の対応ページを並べる）', '注釈レポート' in h and '要確認&lt;script&gt;' in h and h.count('<img') == 2 and h.count('class="pair"') == 1, h.count('<img'))
         t.finish()

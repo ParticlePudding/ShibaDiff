@@ -114,16 +114,16 @@ async def main():
 
         # ---- 1ページどうし（画像どうし）は、入れ替えの起こりようがないので「調べていません」と出さない ----
         await t.load(f('img_a.png'), f('img_b.png'))
-        await t.wait_for("App.tab === 'overlay'"); await t.wait_for("PageMatch.computed()", 60); await p.wait_for_timeout(300)
+        await t.wait_for("App.tab === 'overlay'"); await t.wait_for("PageMatch.computed()", 60); await t.settle(cap=300)
         info = await t.js("PageMatch.describe(PageMatch.ready()) || ''")
         ck('対応付け：画像どうし（1ページどうし）では「挿入・削除はありません」。調べ直すボタンは出さない', info.strip() == 'ページの挿入・削除はありません' and not await p.is_visible('#ovRematch'), info)
-        await t.tab('text'); await t.js("document.querySelector('#btnClear').click()"); await p.wait_for_timeout(300)
+        await t.tab('text'); await t.js("document.querySelector('#btnClear').click()"); await t.settle(cap=300)
 
         # ---- ダイアログ：中身の初期化で例外が出ても、閉じられないダイアログを残さない ----
-        await t.js("modal({ title: '失敗するダイアログ', html: 'x', onOpen: () => { throw new Error('onOpen の中の失敗（テスト用）'); } }); 0"); await p.wait_for_timeout(200)
+        await t.js("modal({ title: '失敗するダイアログ', html: 'x', onOpen: () => { throw new Error('onOpen の中の失敗（テスト用）'); } }); 0"); await t.settle(cap=200)
         ck('ダイアログ：初期化に失敗したら閉じる（modalStack に残さない）', await t.js('modalStack.length') == 0 and not await p.is_visible('#modal.on'))
         await t.click('#btnHelp'); ok = await p.inner_text('#modal h3') == 'ヘルプ' and await t.js('modalStack.length') == 1
-        await p.keyboard.press('Escape'); await p.wait_for_timeout(200)
+        await p.keyboard.press('Escape'); await t.settle(cap=200)
         ck('ダイアログ：そのあとも、ふつうに開いて閉じられる', ok and await t.js('modalStack.length') == 0)
 
         # ---- ZIP：無圧縮の項目も実際の大きさで確かめる。壊れた構造を、読めた分だけで進めない ----
@@ -132,7 +132,7 @@ async def main():
         ck('ZIP：無圧縮の項目だけの Office 文書は、これまでどおり読める', await t.js('S[1].lines') == ['正常な本文'], await t.js('S[1].lines'))
 
         async def broken(name):
-            await p.set_input_files('.slot[data-side="0"] input[type=file]', f(name)); await p.wait_for_timeout(700); await t.wait_idle(100)
+            await p.set_input_files('.slot[data-side="0"] input[type=file]', f(name)); await t.settle(cap=700); await t.wait_idle(100)
             return await t.toast(), await t.js('S[0] && S[0].name')
         for name, what in (('壊_大きさ不一致.docx', '無圧縮の項目の大きさが一覧と合わない'), ('壊_終わりを越える.docx', 'データがファイルの終わりを越える'),
                            ('壊_方式不一致.docx', '一覧と項目の先頭で圧縮方式が違う'), ('壊_一覧.docx', '項目の一覧（中央ディレクトリ）が別のデータになっている')):
@@ -168,17 +168,17 @@ async def main():
 
         # ---- フォルダ比較：読めなかったファイルを「相違」にしない ----
         await t.tab('folder'); await p.uncheck('#fdContent')
-        await t.load_folders(os.path.join(D, 'FD', 'L'), os.path.join(D, 'FD', 'R')); await p.wait_for_timeout(500)
+        await t.load_folders(os.path.join(D, 'FD', 'L'), os.path.join(D, 'FD', 'R')); await t.settle(cap=500)
         # 読み込んだあとで、左の c.txt を書き換える（大きさは同じ）。ブラウザは、選んだあとに変わったファイルを読ませない
         time.sleep(1.1); open(os.path.join(D, 'FD', 'L', 'c.txt'), 'w').write('CCCC\n')
-        await p.check('#fdContent'); await t.wait_for("FD.st.rows.length === 3 && !FD.st.running", 30); await p.wait_for_timeout(300)
+        await p.check('#fdContent'); await t.wait_for("FD.st.rows.length === 3 && !FD.st.running", 30); await t.settle(cap=300)
         rows = await t.js("[...document.querySelectorAll('#fdTable tbody tr[data-i]')].map(r => r.querySelector('.path').textContent + '=' + r.querySelector('.st').textContent)")
         ck('フォルダ比較：読めなかったファイルは「読み取りエラー（未比較）」（「相違」にしない）', sorted(rows) == ['a.txt=同一', 'b.txt=相違', 'c.txt=読み取りエラー（未比較）'], rows)
         st = await t.js("document.querySelector('#fdStatus').textContent")
         ck('フォルダ比較：件数にも「読み取りエラー」を出す', '読み取りエラー 1' in st and '相違 1' in st, st)
         tip = await t.js("document.querySelector('#fdTable .st-error').title")
         ck('フォルダ比較：読めなかった理由を、状態の札に出す', tip.startswith('読めなかった理由：') and len(tip) > 10, tip)
-        await p.uncheck('.fdFilter[value="diff"]'); await p.uncheck('.fdFilter[value="same"]'); await p.wait_for_timeout(300)
+        await p.uncheck('.fdFilter[value="diff"]'); await p.uncheck('.fdFilter[value="same"]'); await t.settle(cap=300)
         rows = await t.js("[...document.querySelectorAll('#fdTable tbody tr[data-i]')].map(r => r.querySelector('.path').textContent)")
         ck('フォルダ比較：読み取りエラーは、絞り込みで隠れない', rows == ['c.txt'], rows)
         csv = open(await t.download('#fdCsv'), encoding='utf-8-sig').read()

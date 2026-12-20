@@ -46,13 +46,13 @@ async def main():
         h = await report(t, '#ovReport', 'すべてのページ', light)
         ck('ページの一覧を外せる', 'ページの一覧' not in h)
         sizes = [len(m) for m in re.findall(r'src="(data:image/jpeg[^"]+)"', h)]
-        await t.page.wait_for_timeout(100)
+        await t.settle(cap=100)
         h2 = await report(t, '#ovReport', 'すべてのページ', lambda: t.page.check('#modal input[data-k=quality][value=high]'))
         sizes2 = [len(m) for m in re.findall(r'src="(data:image/jpeg[^"]+)"', h2)]
         ck('画質：軽量は高精細より小さい', sum(sizes) < sum(sizes2) * 0.7, (sum(sizes), sum(sizes2)))
 
         # ---- 手のひらツールでのスワイプ ----
-        await t.click('#ovModes button[data-mode=swipe]'); await t.page.wait_for_timeout(800)
+        await t.click('#ovModes button[data-mode=swipe]'); await t.settle(cap=800)
         await t.js("$('#ovSwipe').value = 50; $('#ovSwipe').dispatchEvent(new Event('input'))")
         if not await t.js("OV.st.hand"): await t.click('#ovHand')
         box = await t.js("(()=>{const r=document.querySelector('#ovView canvas').getBoundingClientRect();return [r.left,r.top,r.width,r.height]})()")
@@ -71,7 +71,7 @@ async def main():
         await t.click('#ovHand')
 
         # ---- 注釈（左右に並べる） ----
-        await t.tab('page'); await t.page.wait_for_timeout(1200)
+        await t.tab('page'); await t.settle(cap=1200)
         await t.js("PV.st.ann[0][0]=[{t:'note',x:100,y:100,text:'左のメモ',bg:'#fff59d'}]; PV.st.ann[1][3]=[{t:'rect',c:'#e53935',lw:2,x:50,y:50,w:100,h:60}]")
         h = await report(t, '#pvReport', '注釈のあるページだけ', lambda: t.page.check('#modal input[data-k=layout][value=side]'))
         ck('注釈：左右の対応するページを並べる（右の4ページ目＝挿入ページの次は左の3ページ目と組）', h.count('class="pair"') == 2 and '左 3 ページ ／ 右 4 ページ' in h and '左のメモ' in h, re.findall(r'左 \S+ ページ ／ 右 \S+ ページ', h))

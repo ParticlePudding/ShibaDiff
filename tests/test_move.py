@@ -64,7 +64,7 @@ async def main():
             await t.wait_idle(900)
             if not await t.js("document.querySelectorAll('#tvNotes .nt-item').length"):
                 await t.click('#tNotes')
-            await p.wait_for_timeout(700)
+            await t.settle(cap=700)
             return await t.js(ST)
 
         # ---- そのまま動かした段落 ----
@@ -81,11 +81,11 @@ async def main():
         cur0 = await t.js('TV.st.cur')
         mv0 = int(await t.js("document.querySelector('#tvNotes .mv-clue').dataset.mv"))
         await p.click('#tvNotes .mv-clue')
-        await p.wait_for_timeout(600)
+        await t.settle(cap=600)
         cur1 = await t.js('TV.st.cur')
         ck('「⇄ 移動」を押すと、移動の相手の差分へ移る', cur1 == mv0 and cur1 != cur0, [cur0, mv0, cur1])
         await p.click(f'#tvNotes .nt-item:nth-of-type({cur1 + 1}) .mv-clue')
-        await p.wait_for_timeout(600)
+        await t.settle(cap=600)
         ck('相手側の「⇄ 移動」で元の差分へ戻れる', await t.js('TV.st.cur') == cur0, [cur0, await t.js('TV.st.cur')])
 
         # ---- 動かしたうえで書き換えた段落 ----

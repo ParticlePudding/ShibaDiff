@@ -37,15 +37,15 @@ async def main():
         # 通り過ぎたページは、描いた画素の合計が上限（4800万画素）までは残す（戻ったときに待たせない）
         ck('通り過ぎたページの描画は上限まで残す（メモリ）', await t.js(f"!!{SLOTS}[0].v && {SLOTS}.reduce((n, s) => n + [...s.body.children].reduce((m, c) => m + (c.width ? c.width * c.height : 0), 0), 0) <= 48e6"))
         # PageUp／PageDown で前後のページへ
-        await t.page.focus('#ovView'); await t.page.keyboard.press('PageUp'); await t.page.wait_for_timeout(900)
+        await t.page.focus('#ovView'); await t.page.keyboard.press('PageUp'); await t.settle(cap=900)
         ck('PageUp で前のページ（挿入ページ）へ', await t.js("OV.st.curSlot.k") == 2)
-        await t.page.keyboard.press('PageDown'); await t.page.wait_for_timeout(900)
+        await t.page.keyboard.press('PageDown'); await t.settle(cap=900)
         ck('PageDown で次のページへ', await t.js("OV.st.curSlot.k") == 3)
         # ページ番号の欄で選ぶと、そのページまでスクロール
         await t.page.select_option('#ovLPage', '4')
         # 移動している間（滑らかなスクロールの途中）の「今のページ」を、30ms ごとに記録する
         await t.js("window.__ks = []; window.__kt = setInterval(() => window.__ks.push(OV.st.curSlot ? OV.st.curSlot.k : -1), 30); 0")
-        await t.page.wait_for_timeout(1500)
+        await t.settle(cap=1500)
         ks = await t.js("(clearInterval(window.__kt), window.__ks)")
         ck('ページ番号を選ぶとそのページへスクロール', await t.js("OV.st.curSlot.k") == 5)
         ck('移動の途中で通るページを「今のページ」にしない（ページ番号の欄が次々と変わらない）', len(ks) > 10 and set(ks) == {5}, sorted(set(ks)))
@@ -63,18 +63,18 @@ async def main():
                 ck('スワイプの境界は表示中のページすべてに反映', await t.js(f"{SLOTS}.filter(s => s.v && s.v.drawSwipe).length") >= 1)
         # 拡大しても全ページ並んだまま
         w0 = await t.js("OV.st.curSlot.body.querySelector('canvas').getBoundingClientRect().width")
-        await t.click('#ovZIn'); await t.page.wait_for_timeout(300)
+        await t.click('#ovZIn'); await t.settle(cap=300)
         w1 = await t.js("OV.st.curSlot.body.querySelector('canvas').getBoundingClientRect().width")
         ck('全ページ表示でも拡大できる（仮の枠も一緒に）', w1 > w0 * 1.2 and await t.js("[...document.querySelectorAll('.ov-ph')].every(e => parseFloat(e.style.width) > 0)"), (w0, w1))
-        await t.click('#ovRegNext'); await t.page.wait_for_timeout(300)
+        await t.click('#ovRegNext'); await t.settle(cap=300)
         # 位置合わせを変えると今のページだけ描き直す
         other = await t.js(f"{SLOTS}.find(s => s.v && s !== OV.st.curSlot)?.k ?? -1")
-        await t.page.fill('#ovDx', '5'); await t.page.dispatch_event('#ovDx', 'change'); await t.page.wait_for_timeout(1500)
+        await t.page.fill('#ovDx', '5'); await t.page.dispatch_event('#ovDx', 'change'); await t.settle(cap=1500)
         ck('位置合わせは今のページの組に効く', await t.js("OV.st.curSlot.v.dx") == 5 and await t.js("OV.st.align.get(OV.st.l + ':' + OV.st.r)[0]") == 5)
         if other >= 0: ck('ほかのページの位置合わせは変えない', await t.js(f"{SLOTS}[{other}].v ? {SLOTS}[{other}].v.dx !== 5 : true"))
         await t.shot('ov_scroll_zoom')
         # 1ページ表示に戻す
-        await t.click('#ovViewSw button[data-v=single]'); await t.page.wait_for_timeout(1500)
+        await t.click('#ovViewSw button[data-v=single]'); await t.settle(cap=1500)
         ck('1ページ表示に戻すと今のページを1枚だけ表示', await t.js("!OV.st.slots && OV.st.l === 4 && document.querySelectorAll('#ovView canvas').length === 1"), await t.js("[OV.st.l, document.querySelectorAll('#ovView canvas').length]"))
         # 全ページ表示のまま別のファイルを読み込んでも先頭から
         await t.click('#ovViewSw button[data-v=scroll]')

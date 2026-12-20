@@ -64,7 +64,11 @@ class Tool:
                                                   device_scale_factor=self.dpr, has_touch=self.mobile, is_mobile=self.mobile)
         self.page = await self.ctx.new_page()
         # 画面（DOM）が最後に変わった時刻。settle() が「落ち着いたか」を見るのに使う
-        await self.ctx.add_init_script("window.__lastMut = 0; new MutationObserver(() => { window.__lastMut = performance.now(); }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });")
+        # 短いタイマー（1.5 秒以下の setTimeout）が残っている間も「まだ」とみなす（入力の間引き・遅れて描く処理を待つため）
+        await self.ctx.add_init_script("""(() => { const T = window.__timers = new Set(), st = window.setTimeout, ct = window.clearTimeout;
+          window.setTimeout = function (f, d, ...a) { const short = !(d > 1500); let id; id = st.call(window, function () { T.delete(id); return typeof f === 'function' ? f.apply(this, arguments) : undefined; }, d, ...a); if (short) T.add(id); return id; };
+          window.clearTimeout = function (id) { T.delete(id); return ct.call(window, id); }; })()""")
+        await self.ctx.add_init_script("window.__lastMut = 0; new MutationObserver(() => { window.__lastMut = performance.now(); }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true }); ['scroll', 'transitionrun', 'transitionend', 'animationstart', 'animationend'].forEach(e => addEventListener(e, () => { window.__lastMut = performance.now(); }, true));")
         if self.ov_scroll is False:
             await self.ctx.add_init_script("try { if (!localStorage.getItem('doccmp:settings')) localStorage.setItem('doccmp:settings', JSON.stringify({ovScroll: false, ver: 2})); } catch (e) {}")
         self.page.on('console', lambda m: self.errors.append(f'console.{m.type}: {m.text}') if m.type in ('error',) else None)
@@ -108,7 +112,7 @@ class Tool:
     # 落ち着くまで待つ：①「処理中」の表示が消え、アプリの時間のかかる処理（描画・比較・読み込み。window.__pending）が 0 になる
     # ②そのあと quiet ミリ秒、処理も画面の変化もない。②は最大 cap ミリ秒まで（点滅表示など、画面が変わり続けるときのため）
     # 決め打ちの待ち時間（wait_for_timeout）の代わりに使う。速く終われば早く進み、遅い環境では終わるまで待つ
-    SETTLED = "(q => !document.querySelector('#busy').classList.contains('on') && (!window.__pending || (__pending.n === 0 && performance.now() - __pending.last >= q)) && performance.now() - (window.__lastMut || 0) >= q)"
+    SETTLED = "(q => (document.querySelector('#modal').classList.contains('on') || !document.querySelector('#busy').classList.contains('on') && (!window.__pending || (__pending.n === 0 && performance.now() - __pending.last >= q))) && performance.now() - Math.max(window.__lastMut || 0, window.__settle0 || 0) >= q && !(window.__timers && window.__timers.size))"
 
     async def settle(self, cap=1000, quiet=150, timeout=120):
         if os.environ.get('SETTLE_LOG'):
@@ -118,10 +122,13 @@ class Tool:
         return await self._settle(cap, quiet, timeout)
 
     async def _settle(self, cap, quiet, timeout):
-        try: await self.wait_for("!document.querySelector('#busy').classList.contains('on') && (!window.__pending || __pending.n === 0)", timeout)
+        # 確認・入力のダイアログが開いているときは、利用者の答えを待っている処理があっても待たない
+        try: await self.wait_for("document.querySelector('#modal').classList.contains('on') || !document.querySelector('#busy').classList.contains('on') && (!window.__pending || __pending.n === 0)", timeout)
         except TimeoutError:
             raise TimeoutError('処理が終わらない：' + str(await self.page.evaluate("window.__pending && JSON.stringify(__pending.active)")))
         t0 = time.time()
+        # 静かな時間は、待ちはじめた時刻からも数える（操作の効き目＝スクロールなどが始まる前に「静か」と判定しないように）
+        await self.page.evaluate("window.__settle0 = performance.now()")
         while (time.time() - t0) * 1000 < cap:
             if await self.page.evaluate(f"{self.SETTLED}({quiet})"): return True
             await asyncio.sleep(0.05)

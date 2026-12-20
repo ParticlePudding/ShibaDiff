@@ -21,14 +21,14 @@ async def main():
 
         # すべて削除で開いている間の設定も初期値に戻る
         await t.js("Settings.set('fontSize','l'); Settings.set('wrap', true)")
-        await t.click('#btnSettings'); await t.click('#setData'); await t.page.wait_for_timeout(300)
-        await t.page.click('#modal .foot button >> nth=1'); await t.page.wait_for_timeout(300)
+        await t.click('#btnSettings'); await t.click('#setData'); await t.settle(cap=300)
+        await t.page.click('#modal .foot button >> nth=1'); await t.settle(cap=300)
         check('すべて削除は、アプリのダイアログで確かめる（ブラウザの confirm は使わない）', await t.page.inner_text('#modal h3') == 'すべて削除')
-        await t.page.click('#modal .foot button.primary'); await t.page.wait_for_timeout(300)
+        await t.page.click('#modal .foot button.primary'); await t.settle(cap=300)
         check('確かめたあとは、保存データの一覧に戻る', await t.page.inner_text('#modal h3') == '保存されているデータ' and await t.js("Object.keys(localStorage).filter(k => k.startsWith('doccmp:')).length") == 0)
         r = await t.js("[Settings.get('fontSize'), Settings.get('wrap') ? '' : '', document.documentElement.dataset.fs]")
         check('すべて削除で設定が初期化', r == ['m', '', 'm'], r)
-        await t.page.keyboard.press('Escape'); await t.page.wait_for_timeout(200); await t.page.keyboard.press('Escape')
+        await t.page.keyboard.press('Escape'); await t.settle(cap=200); await t.page.keyboard.press('Escape')
 
         # 末尾の改行の有無は、読み込んだファイルのまま扱う（v1.5.15 で編集機能をなくしたので、ファイルで確かめる）
         await t.load(FIXTURES + 'R07/noeol_a.txt', FIXTURES + 'R07/crlf_a.txt')
@@ -124,10 +124,10 @@ async def round2(t):
     check('通常の docx は読める', 'DOCX' in await t.status())
 
     # 7. ライセンス全文を表示できる
-    await t.click('#btnSettings'); await t.click('#setLicenses'); await t.page.wait_for_timeout(300)
+    await t.click('#btnSettings'); await t.click('#setLicenses'); await t.settle(cap=300)
     lic = await t.page.inner_text('#modal pre.licenses')
     check('ライセンス：本体の MIT と pdf.js・core-js の全文', all(x in lic for x in ['ShibaDiff (MIT License)', 'Copyright (c) 2026 ParticlePudding', 'Apache License', 'Version 2.0', 'Denis Pushkarev']), lic[:60])
-    await t.page.keyboard.press('Escape'); await t.page.wait_for_timeout(300); await t.page.keyboard.press('Escape')
+    await t.page.keyboard.press('Escape'); await t.settle(cap=300); await t.page.keyboard.press('Escape')
 
 
 asyncio.run(main())

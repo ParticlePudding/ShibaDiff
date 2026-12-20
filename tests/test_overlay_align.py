@@ -72,7 +72,7 @@ async def large_sheet(t):
         t.check(f'A0スキャン（{res}）：画面が2秒以上固まらない', lt < 2000, f'最長 {lt}ms')
     t.check('PDF はワーカーで処理する（メインスレッドで処理する fake worker にならない）', await t.js("typeof globalThis.pdfjsWorker") == "undefined")
     # これまでに何組も読み込んだが、動いているワーカーは今開いている左右の2つだけ（閉じた文書のワーカーは終了している）
-    await t.page.wait_for_timeout(500)
+    await t.settle(cap=500)
     t.check('閉じた文書の PDF ワーカーは終了している', len(t.page.workers) == 2, len(t.page.workers))
     await t.js("Settings.set('ovRes','std')")
 

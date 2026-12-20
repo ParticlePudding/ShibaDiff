@@ -120,12 +120,12 @@ async def main():
         await t.load(os.path.join(D, '規程_第1版.pdf'), os.path.join(D, '規程_第2版_本文変更.pdf'))
         await t.wait_idle(1800)
         await t.js("$('#oPos').checked = true; $('#oPos').dispatchEvent(new Event('change', {bubbles:true}))")
-        await p.wait_for_timeout(1400)
+        await t.settle(cap=1400)
         r = await t.js(ST)
         ck('行のずれを合わせないときは、ヘッダー・フッターを外していないと示す（印も件数も出さない）',
            r['印'] == 0 and '比較から外しています' not in r['状態'], [r['印'], r['状態'][:120]])
         await t.js("$('#oPos').checked = false; $('#oPos').dispatchEvent(new Event('change', {bubbles:true}))")
-        await p.wait_for_timeout(1400)
+        await t.settle(cap=1400)
 
         # ---- 4. レポートに H/F の印を出す ----
         r = await t.js(ST)
@@ -148,10 +148,10 @@ async def main():
         await t.load(os.path.join(D, '元帳_前.csv'), os.path.join(D, '元帳_後.csv'))
         await t.wait_idle(1200)
         await t.js("TV.st.skipCols.add(3); TV.compare()")
-        await p.wait_for_timeout(900)
+        await t.settle(cap=900)
         before = await t.js("[TV.st.skipCols.size, TV.st.blocks.length]")
         await t.js("Settings.set('hfSkip','auto')")
-        await p.wait_for_timeout(1200)
+        await t.settle(cap=1200)
         after = await t.js("[TV.st.skipCols.size, TV.st.blocks.length]")
         ck('ヘッダー・フッターの設定を変えても、選んだ「比較しない列」が残る',
            after[0] == 1 and after[1] == before[1], [before, after])
@@ -170,7 +170,7 @@ async def main():
         await t.wait_idle(1200)
         if not await t.js("document.querySelectorAll('#tvNotes .nt-item').length"):
             await t.click('#tNotes')
-        await p.wait_for_timeout(700)
+        await t.settle(cap=700)
         r = await t.js(ST)
         ck('まとまりの一部だけが移動のときは、「移動」と言い切らない（残りは本当の増減）',
            any('一部が移動' in k for k in r['種類']), r['種類'])

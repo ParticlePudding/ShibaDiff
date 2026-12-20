@@ -99,12 +99,12 @@ async def main():
 
         # ---- 感度を上げれば、利用者の指定どおり薄い差も拾う（採用の下限も下がる）----
         await t.js("(() => { const e = $('#ovThr'); e.value = 160; e.dispatchEvent(new Event('input', {bubbles:true})); })()")
-        await t.page.wait_for_timeout(3200)
+        await t.settle(cap=3200)
         hi = await t.js(Z)
         ck('感度を最大にすると「部長」の列も拾う（採用の下限が感度に従う）',
            any(covered(hi['枠'], 67.2, y) for y in (13.5, 16.4, 19.2, 22.1)), hi['枠'])
         await t.js("(() => { const e = $('#ovThr'); e.value = 105; e.dispatchEvent(new Event('input', {bubbles:true})); })()")
-        await t.page.wait_for_timeout(2500)
+        await t.settle(cap=2500)
 
         # ---- 見落とし：ベクターPDF の小さな数字（6pt）を拾う ----
         await t.load(os.path.join(D, '版下_旧.pdf'), os.path.join(D, '版下_新.pdf'))
@@ -129,7 +129,7 @@ async def main():
         cl = await t.js("[...document.querySelectorAll('#ovNotes .ov-clue')].map(e => e.textContent)")
         ck('変更箇所の一覧に、その行の文字を「変更前 → 変更後」で添える',
            cl and any('運航前点検' in x and '→' in x for x in cl), cl[:3])
-        await t.page.click('#ovReport'); await t.page.wait_for_timeout(800)
+        await t.page.click('#ovReport'); await t.settle(cap=800)
         h = open(await t.download('#modal .foot button:has-text("変更のあるページだけ")'), encoding='utf-8').read()
         ck('レポートにも「その行の文字」の列が入る',
            'その行の文字（変更前 → 変更後）' in h and h.count('<td class="clue">') >= 1,

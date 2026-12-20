@@ -35,16 +35,16 @@ async def where(t):
 
 async def run(t, label):
     ck = t.check
-    await t.js("OV.st.l = 0; OV.st.r = 0; $('#ovLPage').value = '0'; $('#ovLPage').dispatchEvent(new Event('change'))"); await t.page.wait_for_timeout(2500)
-    await t.click('#ovRegNext'); await t.page.wait_for_timeout(3500)
+    await t.js("OV.st.l = 0; OV.st.r = 0; $('#ovLPage').value = '0'; $('#ovLPage').dispatchEvent(new Event('change'))"); await t.settle(cap=2500)
+    await t.click('#ovRegNext'); await t.settle(cap=3500)
     ck(f'{label}：変更のない1ページから、次の変更で2ページの1つ目へ', await where(t) == [1, 1, 0, 2], await where(t))
-    await t.click('#ovRegNext'); await t.page.wait_for_timeout(1200)
+    await t.click('#ovRegNext'); await t.settle(cap=1200)
     ck(f'{label}：2つ目', await where(t) == [1, 1, 1, 2], await where(t))
-    await t.click('#ovRegNext'); await t.page.wait_for_timeout(3500)
+    await t.click('#ovRegNext'); await t.settle(cap=3500)
     ck(f'{label}：変更のない3ページは飛ばして4ページへ', await where(t) == [3, 3, 0, 1], await where(t))
-    await t.click('#ovRegNext'); await t.page.wait_for_timeout(3500)
+    await t.click('#ovRegNext'); await t.settle(cap=3500)
     ck(f'{label}：最後の箇所で止まる', await where(t) == [3, 3, 0, 1] and '最後の変更箇所' in (await t.toast() or ''), [await where(t), await t.toast()])
-    await t.click('#ovRegPrev'); await t.page.wait_for_timeout(3500)
+    await t.click('#ovRegPrev'); await t.settle(cap=3500)
     ck(f'{label}：前の変更で2ページの最後の箇所へ', await where(t) == [1, 1, 1, 2], await where(t))
 
 
@@ -52,25 +52,25 @@ async def main():
     make()
     async with Tool(O, 1440, 900) as t:
         ck = t.check
-        await t.load(A, B); await t.tab('overlay'); await t.page.wait_for_timeout(1500)
+        await t.load(A, B); await t.tab('overlay'); await t.settle(cap=1500)
         await run(t, '差分ハイライト')
         # 確認の状態：押したその場でボタンが切り替わる
         r = await t.js("""(() => { const b = document.querySelector('#ovNotes .nt-st button[data-st="ok"]'); if (!b) return null;
             const t0 = performance.now(); b.click(); return [b.classList.contains('on'), performance.now() - t0]; })()""")
         ck('確認済を押すと、その場でボタンが切り替わる', r and r[0] and r[1] < 100, r)
-        await t.page.wait_for_timeout(600)
+        await t.settle(cap=600)
         ck('少し後に、枠の番号にも反映される（一覧の札）', '確認済' in await t.page.inner_text('#ovNotes'))
-        await t.click('#ovModes button[data-mode="side"]'); await t.page.wait_for_timeout(2500)
+        await t.click('#ovModes button[data-mode="side"]'); await t.settle(cap=2500)
         await run(t, '並べて表示')
         r = await t.js("""(() => { const b = document.querySelector('#ovNotes .nt-st button[data-st="ask"]'); if (!b) return null;
             const t0 = performance.now(); b.click(); return [b.classList.contains('on'), performance.now() - t0]; })()""")
         ck('並べて表示：要確認を押すと、その場で切り替わる', r and r[0] and r[1] < 100, r)
-        await t.page.wait_for_timeout(600)
+        await t.settle(cap=600)
         ck('並べて表示：色付けした画像を今のページの分だけ覚える', await t.js("!!(OV.st.cur && OV.st.cur.side && OV.st.cur.side.hlCache)"))
         # 全ページ表示でもページをまたぐ
-        await t.click('#ovViewSw button[data-v="scroll"]'); await t.page.wait_for_timeout(3000)
+        await t.click('#ovViewSw button[data-v="scroll"]'); await t.settle(cap=3000)
         await run(t, '全ページ表示・並べて')
-        await t.click('#ovViewSw button[data-v="single"]'); await t.page.wait_for_timeout(800)
+        await t.click('#ovViewSw button[data-v="single"]'); await t.settle(cap=800)
         t.finish()
 
 

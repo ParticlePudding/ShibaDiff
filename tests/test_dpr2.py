@@ -25,7 +25,7 @@ async def main():
         ck('重ね合わせ：枠がある（見積書は 3 箇所）', len(pts) == 3, pts)
         got = []
         for i, (x, y) in enumerate(reversed(pts)):
-            await t.page.mouse.click(x, y); await t.page.wait_for_timeout(300)
+            await t.page.mouse.click(x, y); await t.settle(cap=300)
             got.append(await t.js("OV.st.cur.regIdx"))
         ck('重ね合わせ：枠の上をクリックすると、その枠が選ばれる（拡大率 2 でもずれない）', got == list(reversed(range(len(pts)))), got)
 
@@ -36,7 +36,7 @@ async def main():
         await t.click('[data-tool=rect]')
         x0, y0, x1, y1 = bb['x'] + bb['width'] * .30, bb['y'] + bb['height'] * .20, bb['x'] + bb['width'] * .60, bb['y'] + bb['height'] * .35
         await t.page.mouse.move(x0, y0); await t.page.mouse.down(); await t.page.mouse.move(x1, y1, steps=5); await t.page.mouse.up()
-        await t.page.wait_for_timeout(300)
+        await t.settle(cap=300)
         a = await t.js("(PV.st.ann[1][0] || []).find(a => a.t === 'rect')")
         ok = bool(a) and all(abs(p - q) < 0.01 for p, q in (
             (a['x'] / vb[0], .30), (a['y'] / vb[1], .20), ((a['x'] + a['w']) / vb[0], .60), ((a['y'] + a['h']) / vb[1], .35)))

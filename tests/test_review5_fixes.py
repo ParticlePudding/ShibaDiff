@@ -32,7 +32,7 @@ async def main():
         async def opt(sel, on):
             """比較条件のチェックを切り替える（吹き出しの中にあるので、値を入れて change を送る）"""
             await t.js(f"(() => {{ const e = document.querySelector('{sel}'); if (e.checked !== {str(on).lower()}) {{ e.checked = {str(on).lower()}; e.dispatchEvent(new Event('change', {{ bubbles: true }})); }} }})()")
-            await p.wait_for_timeout(300)
+            await t.settle(cap=300)
 
         # ---- 行の対応付け：削除と番号の繰り上げ ----
         body = lambda k: f'本文{k}。' + f'この請求項{k}に固有の構成要素は、第{k}の部材と第{k}の制御部とを備える装置である。' * 3
@@ -109,7 +109,7 @@ async def main():
             rc, msg = sh(f'cd "{d}" && ' + cmd.format(p=pt))
             ck(f'日本語の名前・Shift_JIS のパッチ：{how} で当てた結果が右のファイルと一致', rc == 0 and open(os.path.join(d, nm), 'rb').read() == open(pb, 'rb').read(), msg)
         await t.load(C + '07_Word/' + sorted(os.listdir(C + '07_Word'))[0], C + '07_Word/' + sorted(os.listdir(C + '07_Word'))[1])
-        await t.download('#tPatch'); await p.wait_for_timeout(200)
+        await t.download('#tPatch'); await t.settle(cap=200)
         ck('Word の差分を出力したときは、元のファイルには当てられない旨を通知する', '当てられません' in await t.toast(), await t.toast())
 
         # ---- 文字コード ----
@@ -119,7 +119,7 @@ async def main():
         sj = w('sjis.txt', '見積書\n品名：ボルト（ステンレス）\n数量：１２０個\n', 'shift_jis', '\r\n')
         await t.load(sj, sj)
         await t.open_slots('.slot[data-side="0"] select[data-act="enc"]')
-        await p.select_option('.slot[data-side="0"] select[data-act="enc"]', 'utf-8'); await p.wait_for_timeout(500)
+        await p.select_option('.slot[data-side="0"] select[data-act="enc"]', 'utf-8'); await t.settle(cap=500)
         ck('文字コードを選び直して文字化けしたら、読めない文字の数を通知する', '文字化けが 29 か所' in await t.toast(), await t.toast())
         ck('通知に「正しく比較できない」と書く（保存の機能は v1.5.15 でなくした）', '正しく比較できません' in await t.toast(), await t.toast())
 
@@ -138,15 +138,15 @@ async def main():
         await t.load(w('n_a.txt', '一行目\n二行目\n三行目\n'), w('n_b.txt', '一行目\n二行目（変更）\n三行目\n'))
         bu = "(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; })()"
         r0 = await t.js(bu); await t.js("toast('')")
-        await t.js("Notes.set(Notes.textIds(TV.st.blocks, S[0].lines, S[1].lines)[0], { st: 'ask', text: '要確認' })"); await p.wait_for_timeout(400)
+        await t.js("Notes.set(Notes.textIds(TV.st.blocks, S[0].lines, S[1].lines)[0], { st: 'ask', text: '要確認' })"); await t.settle(cap=400)
         r1 = await t.js(bu); msg = await t.toast()
         ck('保存していないコメントがあると、ページを離れる前に確認が出る（ないときは出ない）', r0 is False and r1 is True, (r0, r1))
         ck('最初に書いたときに、保存されないことを一度知らせる', 'このブラウザには保存しません' in msg, msg)
         await t.open_slots('.slot[data-side="1"] [data-act="close"]')
-        await p.click('.slot[data-side="1"] [data-act="close"]'); await p.wait_for_timeout(300)
+        await p.click('.slot[data-side="1"] [data-act="close"]'); await t.settle(cap=300)
         body = await p.inner_text('#modal .body') if await p.is_visible('#modal.on') else ''
         ck('保存していないコメントがある文書を閉じる前に、確認を出す', 'まだファイルに保存されていません' in body, body)
-        await p.click('#modal.on .foot button.primary'); await p.wait_for_timeout(300)
+        await p.click('#modal.on .foot button.primary'); await t.settle(cap=300)
         await t.load_one(1, os.path.join(D, 'n_b.txt'))
         ck('閉じたら、その組のコメントは消える（開き直しても戻らない）', await t.js('Object.keys(Notes.all()).length') == 0)
         await t.js('Unsaved.clear()')
@@ -189,14 +189,14 @@ async def main():
             if extra: dr.text((200, 70), '※必須', fill=(190, 30, 30), font=f)
             im.save(path); return path
         await t.load(screen(os.path.join(D, '画面_前.png'), (150, 150, 150), (90, 170, 230)), screen(os.path.join(D, '画面_後.png'), (70, 70, 70), (20, 90, 200), True))
-        await t.wait_for("/箇所/.test(document.querySelector('#ovStats').textContent)", 60); await p.wait_for_timeout(400)
+        await t.wait_for("/箇所/.test(document.querySelector('#ovStats').textContent)", 60); await t.settle(cap=400)
         s = await t.ov_stats(); n = await t.js('OV.st.cur.regions.length')
         # v1.5.15 で言い方を変えた（「紙を取り込んだ画像」とだけ区別する）
         ck('画面の取り込みどうし（ぴったり重なる PNG）：ラベルの文字を濃くした変更も拾う', n >= 5 and 'ぴったり重なる画像' in s and '紙を取り込んだ画像の比較では' not in s, (n, s[:80]))
         await p.click('#ovScan'); await t.wait_for("document.querySelectorAll('#ovScanRes tr[data-k]').length > 0", 60)
         r = await t.js("(() => { const tr = document.querySelector('#ovScanRes tr[data-k]'); return [tr.tabIndex, (tr.querySelector('.pv') || {}).textContent || '', document.querySelector('#busyLive').textContent]; })()")
         ck('一括の結果：行は Tab で選べ、変化量を数値でも示し、読み上げにも伝える', r[0] == 0 and r[1].endswith('%') and '変更ありのページ 1 / 1' in r[2], r)
-        await p.focus('#ovScanRes tr[data-k]'); await p.keyboard.press('Enter'); await p.wait_for_timeout(300)
+        await p.focus('#ovScanRes tr[data-k]'); await p.keyboard.press('Enter'); await t.settle(cap=300)
         ck('一括の結果の行は、Enter で開ける', await t.js("OV.st.mode") == 'diff')
 
         # ---- ページ表示：変更箇所の番号札は、文字のない場所に置く ----
@@ -211,7 +211,7 @@ async def main():
                 dr.text((60, 60 + i * 56), s2, fill=(20, 20, 20), font=f)
             im.save(path); return path
         await t.load(dense(os.path.join(D, 'pv_a.png'), False), dense(os.path.join(D, 'pv_b.png'), True)); await t.tab('page')
-        await t.wait_for("document.querySelectorAll('.pv-chg .cb').length >= 2", 60); await p.wait_for_timeout(800)
+        await t.wait_for("document.querySelectorAll('.pv-chg .cb').length >= 2", 60); await t.settle(cap=800)
         r = await t.js("""(() => { const g = document.querySelector('.pv-chg .cb'), rs = g.querySelectorAll('rect'), b = rs[0], l = rs[1], n = k => +l.getAttribute(k), m = k => +b.getAttribute(k);
           const cv = g.closest('.pv-page, .page, div').parentNode.querySelector('canvas') || document.querySelector('.pv-pane canvas');
           const k = cv.width / (cv.getBoundingClientRect().width / (g.ownerSVGElement.getBoundingClientRect().width / g.ownerSVGElement.viewBox.baseVal.width)), d = cv.getContext('2d').getImageData(Math.round(n('x') * k), Math.round(n('y') * k), Math.max(1, Math.round(n('width') * k)), Math.max(1, Math.round(n('height') * k))).data;
@@ -228,12 +228,12 @@ async def main():
         st = await t.load_folders(os.path.join(D, 'fd/L/order-webapp-2.3.0/order-webapp-2.3.0'), os.path.join(D, 'fd/R/order-webapp-2.4.0'))
         ck('対応するファイルがあるときは、案内を出さない', '1つもありません' not in st, st)
         await p.locator('#fdTable tbody tr', has_text='main.ts').dblclick()
-        await t.wait_for("App.mode === 'file' && S[0] && S[0].name === 'main.ts'", 20); await p.wait_for_timeout(400)
+        await t.wait_for("App.mode === 'file' && S[0] && S[0].name === 'main.ts'", 20); await t.settle(cap=400)
         foc = await t.js("document.activeElement && document.activeElement.id")
         ck('一覧から開いたファイルは、フォルダの中の場所（相対パス）を持ち、比較結果にフォーカスが移る', await t.js("S[0].rel") == 'src/main.ts' and foc in ('paneL', 'wrapView'), foc)
         pt = await t.download('#tPatch'); head = open(pt, encoding='utf-8').read().split('\n')[:3]
         ck('一覧から開いたファイルのパッチは、見出しが相対パス', head == ['diff --git a/src/main.ts b/src/main.ts', '--- a/src/main.ts', '+++ b/src/main.ts'], head)
-        await p.click('#btnBackFolder'); await p.wait_for_timeout(300)
+        await p.click('#btnBackFolder'); await t.settle(cap=300)
         ck('一覧に戻ると、一覧にフォーカスが戻る', await t.js("document.activeElement.classList.contains('fd-table-wrap')"))
 
         # ---- PDF：上付きの数字、部首の字体 ----
@@ -254,12 +254,12 @@ async def main():
         bar = "document.querySelector('#tab-text .toolbar')"
         box = await t.js(f"(() => {{ const b = {bar}, r = b.getBoundingClientRect(); return [b.classList.contains('more-r'), r.right, r.top + r.height / 2, b.scrollLeft]; }})()")
         st0 = await t.js("[document.querySelector('#oFold').checked, TV.st.unified, document.querySelector('#modal').classList.contains('on')]")
-        await p.mouse.click(box[1] - 12, box[2]); await p.wait_for_timeout(700)
+        await p.mouse.click(box[1] - 12, box[2]); await t.settle(cap=700)
         sl = await t.js(f"{bar}.scrollLeft")
         st1 = await t.js("[document.querySelector('#oFold').checked, TV.st.unified, document.querySelector('#modal').classList.contains('on')]")
         ck('狭い画面：ツールバーの右端の目印を押すと、ツールバーが送られる（下のボタンは押されない）', box[0] and sl > box[3] + 50 and st0 == st1, (box, sl, st0, st1))
-        await t.js(f"{bar}.scrollLeft = 0"); await p.wait_for_timeout(200)
-        await p.mouse.move(box[1] - 200, box[2]); await p.mouse.wheel(0, 240); await p.wait_for_timeout(300)
+        await t.js(f"{bar}.scrollLeft = 0"); await t.settle(cap=200)
+        await p.mouse.move(box[1] - 200, box[2]); await p.mouse.wheel(0, 240); await t.settle(cap=300)
         ck('狭い画面：ツールバーの上の縦ホイールでも送れる', await t.js(f"{bar}.scrollLeft") > 100, await t.js(f"{bar}.scrollLeft"))
         t.finish()
 

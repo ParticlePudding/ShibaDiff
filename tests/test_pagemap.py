@@ -64,7 +64,7 @@ async def main():
         await t.wait_idle()
         await p.mouse.click(*(await t.js("""(() => { const r = document.querySelector('#locmap').getBoundingClientRect();
           return [Math.round(r.left + r.width / 2), Math.round(r.top + r.height * 0.75)]; })()""")))
-        await p.wait_for_timeout(400)
+        await t.settle(cap=400)
         f = await t.js("(() => { const p = document.querySelector('#paneL'); return p.scrollTop / (p.scrollHeight - p.clientHeight); })()")
         ck('位置マップ：帯の 75% の高さを押すと、その辺りへ動く', 0.6 < f < 0.9, f)
 
@@ -76,12 +76,12 @@ async def main():
             await t.wait_idle(1200)
             ck(f'[{tab}] ページ一覧は最初は閉じている', await t.js(f"document.querySelector('{el}').hidden") is True)
             await p.click(btn)
-            await p.wait_for_timeout(500)
+            await t.settle(cap=500)
             ck(f'[{tab}] ボタンで開き、押した状態になる',
                await t.js(f"document.querySelector('{el}').hidden") is False
                and await t.js(f"document.querySelector('{btn}').getAttribute('aria-pressed')") == 'true')
             await t.wait_for(f"document.querySelectorAll('{el} .pm-cell.pm-ready').length >= 1", 60)
-            await p.wait_for_timeout(2500)
+            await t.settle(cap=2500)
             r = await t.js(f"""(() => {{ const c = document.querySelector('{el} .pm-cell');
               const cv = c.querySelector('canvas');
               return {{ cells: document.querySelectorAll('{el} .pm-cell').length,
@@ -96,7 +96,7 @@ async def main():
                 ck('[overlay] ページ一覧の件数が、結果の件数と同じ',
                    (await t.ov_stats()).startswith(r['badge'] + ' 箇所'), (r['badge'], (await t.ov_stats())[:20]))
             await p.click(btn)
-            await p.wait_for_timeout(200)
+            await t.settle(cap=200)
             ck(f'[{tab}] もう一度押すと閉じる', await t.js(f"document.querySelector('{el}').hidden") is True)
 
         # 複数ページ：クリックでそのページへ移り、片側だけのページには印が付く
@@ -107,7 +107,7 @@ async def main():
         await t.wait_for("document.querySelectorAll('#ovMap .pm-cell').length >= 2", 30)
         n = await t.js("document.querySelectorAll('#ovMap .pm-cell').length")
         await p.click('#ovMap .pm-cell >> nth=1')
-        await p.wait_for_timeout(1500)
+        await t.settle(cap=1500)
         cur = await t.js("[...document.querySelectorAll('#ovMap .pm-cell')].findIndex(c => c.classList.contains('on'))")
         ck('ページ一覧：ますを押すとそのページへ移り、選択中の印が付く', n >= 2 and cur == 1, (n, cur))
         lab = await t.js("""[...document.querySelectorAll('#ovMap .pm-cell')].map(c => [c.className.includes('pm-add') ? '追加' : c.className.includes('pm-del') ? '削除' : '', (c.querySelector('.pm-n') || {}).textContent])""")
@@ -116,7 +116,7 @@ async def main():
         # キーボードで選べる
         await p.focus('#ovMap .pm-cell.on')
         await p.keyboard.press('ArrowDown')
-        await p.wait_for_timeout(200)
+        await t.settle(cap=200)
         ck('ページ一覧：↑↓でますを選べる',
            await t.js("document.activeElement.classList.contains('pm-cell') && +document.activeElement.dataset.k === 2")
            if n > 2 else True)
@@ -124,7 +124,7 @@ async def main():
         # 最後まで送っても落ちない
         t0 = time.time()
         await t.js("document.querySelector('#ovMap .pm-list').scrollTop = 1e9")
-        await p.wait_for_timeout(1500)
+        await t.settle(cap=1500)
         ck('ページ一覧：最後まで送っても落ちない', await t.js("!!document.querySelector('#ovMap .pm-cell')") and time.time() - t0 < 10)
 
         t.finish()

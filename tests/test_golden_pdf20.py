@@ -49,7 +49,7 @@ async def main():
         has = await t.js("!!document.querySelector('#hfOnBtn')")
         ck('ページ番号の違いが多いとき「ヘッダー・フッターを外す」を出す', has, await t.status())
         if has:
-            await t.click('#hfOnBtn'); await t.page.wait_for_timeout(800); await t.wait_idle()
+            await t.click('#hfOnBtn'); await t.settle(cap=800); await t.wait_idle()
             n1 = int(re.search(r'変更箇所 \S+ / (\d+)', await t.status()).group(1))
             ck('押すと外す設定になり、変更の数が減る', await t.js("Settings.get('hfSkip')") == 'auto' and n1 < n0, (n0, n1))
             ck('外しても本文の変更は残る（1,250,000 → 1,380,000）', await t.js(
@@ -79,7 +79,7 @@ async def main():
             fr = await t.ov_frames()
             ck(f'既定：重ね合わせで 1,250,000 の行（{k + 1} ページ・上から {yy:.0f}%）に枠が付く',
                any(zy - 1 <= yy <= zy + zh + 1 for zx, zy, zw, zh in fr), (round(yy, 1), fr))
-        await t.click('#ovRegNext'); await t.page.wait_for_timeout(1500); await t.wait_idle()
+        await t.click('#ovRegNext'); await t.settle(cap=1500); await t.wait_idle()
         ck('既定：「次の変更」で変更のあるページの枠を選ぶ', await t.js("!!(OV.st.cur && OV.st.cur.regIdx >= 0 && OV.st.cur.regions.length)"))
         await t.click('#ovReport'); p = await t.download('#modal .foot button:has-text("変更のあるページだけ")')
         h = open(p, encoding='utf-8').read()

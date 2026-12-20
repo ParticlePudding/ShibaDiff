@@ -109,21 +109,21 @@ async def main():
         n = await t.js("S[0].lines.filter(l => l.includes('箱の中の文字')).length")
         ck('Word：テキストボックスの文字を1回だけ取り出す（Fallback を読まない）', n == 1, await t.js("S[0].lines"))
         # ---- ZIP の CRC ----
-        await t.page.set_input_files('.slot[data-side="0"] input[type=file]', os.path.join(D, 'crc_bad.docx')); await t.page.wait_for_timeout(1500); await t.wait_idle()
+        await t.page.set_input_files('.slot[data-side="0"] input[type=file]', os.path.join(D, 'crc_bad.docx')); await t.settle(cap=1500); await t.wait_idle()
         note = await t.js("document.body.innerText")
         ck('ZIP：中身が壊れている（CRC が合わない）ファイルは読み込まない', await t.js("S[0].name") != 'crc_bad.docx' and '壊れています' in note, await t.js("S[0] && S[0].name"))
         # ---- CSV の比較しない列 ----
         await t.load(os.path.join(D, 'q_a.csv'), os.path.join(D, 'q_b.csv')); await t.tab('text')
-        await t.js("TV.st.skipCols.add(1); TV.compare()"); await t.page.wait_for_timeout(800)
+        await t.js("TV.st.skipCols.add(1); TV.compare()"); await t.settle(cap=800)
         ck('CSV：比較しない列だけが違う行は、引用符付きの値があっても違いにしない', await t.js("TV.st.blocks.length") == 0, await t.js("TV.st.blocks.length"))
-        await t.js("TV.st.skipCols.clear(); TV.compare()"); await t.page.wait_for_timeout(500)
+        await t.js("TV.st.skipCols.clear(); TV.compare()"); await t.settle(cap=500)
         # ---- Excel の別シート参照 ----
-        await t.load(os.path.join(D, 'xs_a.xlsx'), os.path.join(D, 'xs_b.xlsx')); await t.tab('text'); await t.page.wait_for_timeout(800)
+        await t.load(os.path.join(D, 'xs_a.xlsx'), os.path.join(D, 'xs_b.xlsx')); await t.tab('text'); await t.settle(cap=800)
         changed = await t.js("TV.st.blocks.map(b => b).length")
         rows = await t.js("TV.st.view.filter(r => r.t === 'c').length")
         ck('Excel：行を1行足しただけなら、別シート参照（=Sheet2!A5）の数式を変更にしない', rows == 0, (changed, rows, await t.js("S[1].lines")))
         # ---- 1904 年基準 ----
-        await t.load_one(0, os.path.join(D, 'd1904.xlsx')); await t.page.wait_for_timeout(500)
+        await t.load_one(0, os.path.join(D, 'd1904.xlsx')); await t.settle(cap=500)
         ck('Excel：1904 年基準の日付を 4 年ずらさずに読む', any('2026/12/19' in l for l in await t.js("S[0].lines")), await t.js("S[0].lines"))
         # ---- フォルダから開いたファイルの欄 ----
         await t.js("S[0].rel = 'sub/dir/a.xlsx'; App.updateSlot(0); 0")
@@ -132,9 +132,9 @@ async def main():
         # ---- 読み込みの競合 ----
         await t.js("window.__done = false; 0")
         await t.page.set_input_files('.slot[data-side="0"] input[type=file]', os.path.join(D, 'big.txt'))
-        await t.page.wait_for_timeout(30)
+        await t.page.wait_for_timeout(30)  # 読み込みの途中で次を読むので決め打ちで待つ
         await t.js("""(() => { const f = new File(['小さなファイル\\n'], 'small.txt', { type: 'text/plain' }); App.loadFile(0, f).then(() => window.__done = true); return 0; })()""")
-        await t.wait_for("window.__done === true", 60); await t.page.wait_for_timeout(3000); await t.wait_idle()
+        await t.wait_for("window.__done === true", 60); await t.settle(cap=3000); await t.wait_idle()
         ck('読み込みの競合：あとから読んだ小さなファイルを、先に始めた大きなファイルで上書きしない', await t.js("S[0].name") == 'small.txt', await t.js("S[0].name"))
 
         t.finish(allowed_errors=("ZIPの中身が壊れています",))
@@ -146,7 +146,7 @@ async def main():
         await t.wait_for("!!(OV.st.cur && OV.st.cur.regions)", 90); await t.wait_idle()
         for k in (1, 2):
             await t.js(f"$('#ovLPage').value = '{k}'; $('#ovLPage').dispatchEvent(new Event('change')); 0")
-            await t.wait_for(f"!!(OV.st.cur && OV.st.cur.l === {k} && OV.st.cur.regions)", 90); await t.wait_idle(); await t.page.wait_for_timeout(500)
+            await t.wait_for(f"!!(OV.st.cur && OV.st.cur.l === {k} && OV.st.cur.regions)", 90); await t.wait_idle(); await t.settle(cap=500)
         np = await t.js("JSON.stringify([...OV.st.notPaper])")
         al = await t.js("JSON.stringify(OV.st.align.get('1:1'))")
         ck('スキャン：白紙に近い表紙が「ずれ 0」でも、紙ではないと決めない', '"0:0"' not in np, np)
@@ -170,13 +170,13 @@ async def main():
     async with Tool(O, 1440, 900, ov_scroll=True) as t:
         ck = t.check
         await t.load(PP.A, PP.B); await t.tab('overlay'); await t.wait_for('PageMatch.computed()', 60); await t.wait_idle()
-        await t.click('#ovModes button[data-mode="side"]'); await t.page.wait_for_timeout(1500); await t.wait_idle()
+        await t.click('#ovModes button[data-mode="side"]'); await t.settle(cap=1500); await t.wait_idle()
         for _ in range(12):
-            await t.page.mouse.move(700, 500); await t.page.mouse.wheel(0, 1500); await t.page.wait_for_timeout(700)
+            await t.page.mouse.move(700, 500); await t.page.mouse.wheel(0, 1500); await t.settle(cap=700)
         await t.wait_idle()
         px = await t.js("OV._slotPx()")
         ck('並べて表示：描いたページの画素を数えられる（列の中の絵も数える）', px > 0, px)
-        await t.js("OV._keep(1); OV._trim(); 0"); await t.page.wait_for_timeout(300)
+        await t.js("OV._keep(1); OV._trim(); 0"); await t.settle(cap=300)
         after = await t.js("OV._slotPx()")
         ph = await t.js("[...document.querySelectorAll('.ov-ph')].filter(x => !x.classList.contains('ov-blank')).every(x => x.style.height && !/NaN/.test(x.style.height))")
         ck('並べて表示：上限を超えたら、遠いページの描画を手放す', after < px, (px, after))

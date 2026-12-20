@@ -69,7 +69,7 @@ async def main():
         # ---- (b) 変わった列の名前とセル番地 ----
         if not await t.js("document.querySelectorAll('#tvNotes .nt-item').length"):
             await t.click('#tNotes')
-        await p.wait_for_timeout(800)
+        await t.settle(cap=800)
         cl = await t.js("[...document.querySelectorAll('#tvNotes .tb-clue')].map(e => e.textContent)")
         ck('変わった列の「番号・見出し名・セル番地」を添える（題名の行ではなく見出しの行を使う）',
            cl and any('新価格' in x and 'D3' in x for x in cl), cl[:3])
@@ -84,7 +84,7 @@ async def main():
           return { 押せる: !!b && !b.disabled, 表示: (document.querySelector('#oColsInfo')||{}).textContent }; })()""")
         ck('表のときは「列を選ぶ…」が押せる', info['押せる'] and info['表示'] == '（なし）', info)
         await t.js("(() => { TV.st.skipCols = new Set([5]); TV.compare(); })()")
-        await p.wait_for_timeout(1000)
+        await t.settle(cap=1000)
         after = await t.js("(() => { const c = {}; for (const r of TV.st.rows) c[r.t] = (c[r.t]||0)+1; return c; })()")
         ck('残高の列を外すと、消した1行が「左のみ」として素直に出る',
            (after.get('d') or 0) == 1 and (after.get('c') or 0) <= 2, [before, after])

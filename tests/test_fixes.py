@@ -79,7 +79,7 @@ async def main():
         st = await t.status()
         t.check('拡張子を偽装した画像を「同一」と言わない', '⚠' in st and '同一' not in st, st[:60])
         await t.page.set_input_files('.slot[data-side="1"] input[type=file]', SM + 'R09_品質管理部_テストエンジニア/壊れたPDF.pdf')
-        await t.page.wait_for_timeout(1500)
+        await t.settle(cap=1500)
         msg = await t.toast()
         t.check('壊れたPDFは理由を表示し、前のファイルを残す', 'PDFファイルが壊れている' in msg and 'そのまま残っています' in msg, msg)
         t.check('壊れたPDFを読んでも右は前のファイルのまま', await t.js("S[1].name") == 'BOMなし.txt')

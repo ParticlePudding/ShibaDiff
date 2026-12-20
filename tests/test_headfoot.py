@@ -95,7 +95,7 @@ async def main():
            '※ 違う' in off['状態'] and 'ヘッダー・フッター' in off['状態'], off['状態'][:120])
 
         await t.js("Settings.set('hfSkip','auto')")
-        await p.wait_for_timeout(1500)
+        await t.settle(cap=1500)
         au = await t.js(ST)
         ck('PDF：自動で見つけて外すと、版名とページ番号の差分が消える（本文の1か所だけが残る）',
            au['箇所'] == 1 and au['行'].get('c', 0) == 1, [au['箇所'], au['行']])
@@ -105,23 +105,23 @@ async def main():
 
         # ---- PDF：上下の幅で外す ----
         await t.js("Settings.set('hfSkip','mm'); Settings.set('hfTop',15); Settings.set('hfBottom',15)")
-        await p.wait_for_timeout(1500)
+        await t.settle(cap=1500)
         mm = await t.js(ST)
         ck('PDF：上下15mm で外しても、本文の1か所だけが残る', mm['箇所'] == 1, [mm['箇所'], mm['行']])
         ck('PDF：上下15mm で外す行は、自動のときと同じ12行', mm['外した行'] == [12, 12], mm['外した行'])
         await t.js("Settings.set('hfTop',0); Settings.set('hfBottom',0)")
-        await p.wait_for_timeout(1200)
+        await t.settle(cap=1200)
         z = await t.js(ST)
         ck('PDF：上下0mm なら1行も外さない', z['外した行'] == [0, 0] and z['箇所'] == off['箇所'], [z['外した行'], z['箇所']])
 
         # ---- つまみの同期と比較条件の印 ----
         await t.js("Settings.set('hfSkip','auto')")
-        await p.wait_for_timeout(800)
+        await t.settle(cap=800)
         ck('比較条件と重ね合わせのつまみが同期する',
            await t.js("$('#oHf').value === 'auto' && (!$('#ovHf') || $('#ovHf').value === 'auto')"))
         ck('比較条件の印に数える', (await t.js("$('#oBadge').textContent")) == '1', await t.js("$('#oBadge').textContent"))
         await t.js("$('#ovHf').value='off'; $('#ovHf').dispatchEvent(new Event('change',{bubbles:true}))")
-        await p.wait_for_timeout(900)
+        await t.settle(cap=900)
         ck('重ね合わせ側で変えると、比較条件側にも反映する',
            await t.js("Settings.get('hfSkip') === 'off' && $('#oHf').value === 'off'"))
 
@@ -131,7 +131,7 @@ async def main():
         await t.wait_idle(1200)
         wo = await t.js(ST)
         await t.js("Settings.set('hfSkip','auto')")
-        await p.wait_for_timeout(1200)
+        await t.settle(cap=1200)
         wa = await t.js(ST)
         ck('Word：ヘッダー・フッターの節の行を外す', wa['外した行'][0] >= 2 and wa['外した行'][1] >= 2, wa['外した行'])
         ck('Word：外すと、本文の変更（120→130万円）だけが残る',
@@ -160,7 +160,7 @@ async def main():
         await t.wait_idle(1500)
         n0 = await t.js("(OV.st.cur && OV.st.cur.regions || []).length")
         await t.js("Settings.set('hfSkip','auto')")
-        await t.page.wait_for_timeout(4500)
+        await t.settle(cap=4500)
         n1 = await t.js("(OV.st.cur && OV.st.cur.regions || []).length")
         st = await t.ov_stats()
         t.check('重ね合わせ：検査範囲を狭めると、1ページ目の版名とページ番号の枠が消える', n1 < n0, [n0, n1])
