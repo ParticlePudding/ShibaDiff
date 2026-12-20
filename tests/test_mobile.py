@@ -100,7 +100,7 @@ async def main():
         ck('メニューに比較条件・検索・保存が名前付きで並ぶ', all(w in txt for w in ['比較条件', '検索', 'レポートを保存', '大文字・小文字を区別しない', '最初の変更', '変更一覧']), txt[:200])
         secs = await t.js("[...document.querySelectorAll('#mSheet .m-sec')].map(e => e.textContent)")
         ck('テキストのメニューは 検索→表示→比較条件→変更の移動→保存 の順', secs[:5] == ['検索', '表示', '比較条件', '変更の移動', '保存'], secs)
-        ck('比較条件の長い説明（ヘッダー・フッター）はメニューに出さない', not await t.page.is_visible('#mSheet #oHfNote'))
+        ck('比較条件の長い説明（ヘッダー・フッター）はメニューに出さない（「？」を押すまで隠す）', not await t.page.is_visible('#mSheet #oHfTip'))
         ck('検索欄はメニューの中で使える', await t.js("!!document.querySelector('#mSheet #searchBox')"))
         # メニューの中のチェックは、そのまま比較に効く
         await t.click('#mSheet label:has(#oFold)'); await t.settle(cap=500)

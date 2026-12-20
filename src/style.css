@@ -846,8 +846,6 @@ button:disabled,select:disabled,input:disabled{cursor:not-allowed}
 .m-grab::before{content:"";width:40px;height:5px;border-radius:3px;background:var(--line)}
 .m-head{touch-action:none}
 #mSheet .m-panel.drag{transition:none}
-/* スマホのメニューでは、比較条件の長い説明（ヘッダー・フッター）は出さない（ヘルプに同じ説明がある） */
-.m-body #oHfNote{display:none}
 .toolbar label.off,.m-check label.off{opacity:.45}
 .m-fl.m-cnt{min-width:4.2em;text-align:center;font-variant-numeric:tabular-nums}
 .m-mode .ic:last-child{width:14px;height:14px;margin-left:-2px;opacity:.7}
@@ -858,7 +856,6 @@ button:disabled,select:disabled,input:disabled{cursor:not-allowed}
 /* 比較条件：設定と、その説明をひとまとまりにする（説明がどの設定のものか分かるように。利用者の指示 2026-12-20） */
 .pop-grp{display:flex;flex-direction:column;gap:4px}
 .pop-row{display:flex;align-items:center;gap:6px}
-.pop-note{white-space:normal;font-size:11.5px;line-height:1.55;margin:0 0 0 2px;max-width:30em}
 .pop-tip{white-space:normal;font-size:12px;line-height:1.6;max-width:30em;background:#f6f8fa;border:1px solid var(--line2);border-radius:6px;padding:8px 10px;color:var(--text)}
 .pop-tip ul{margin:4px 0 0;padding-left:1.2em}
 .pop-tip li+li{margin-top:4px}
