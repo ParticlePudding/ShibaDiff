@@ -25,6 +25,18 @@ function looksSame(x, y) {
 }
 const esc = s => showCtl(s).replace(/[&<>"]/g, c => c === '&' ? '&amp;' : c === '<' ? '&lt;' : c === '>' ? '&gt;' : '&quot;');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+/* 描画・比較・読み込みなど、時間のかかる処理が今いくつ動いているか。画面には使わない。
+   自動テストが「処理が終わって落ち着いたか」を、決め打ちの待ち時間ではなく、これで確かめる（window.__pending） */
+const Pending = {
+  n: 0, last: 0, active: {},
+  run(fn, self, args) {
+    const k = fn.name; Pending.n++; Pending.active[k] = (Pending.active[k] || 0) + 1;
+    let p; try { p = Promise.resolve(fn.apply(self, args)); } catch (e) { p = Promise.reject(e); }
+    return p.finally(() => { Pending.n--; if (!--Pending.active[k]) delete Pending.active[k]; Pending.last = performance.now(); });
+  }
+};
+window.__pending = Pending;
+
 const nextFrame = () => new Promise(r => requestAnimationFrame(() => r()));
 
 /* 指で操作する画面（スマートフォン・タブレット）か。ドロップの案内を「タップ」に変える・使えないフォルダ比較を隠すのに使う。

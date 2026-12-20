@@ -43,8 +43,11 @@ async def main():
         saved = await t.js("JSON.parse(localStorage.getItem('doccmp:ovDock'))")
         ck('配置をこのブラウザに保存する', saved == {'res': {'side': 'right', 'open': True}, 'set': {'side': 'right', 'open': False}}, saved)
         # 読み込み直しても配置が残る
-        await t.page.reload(); await t.page.wait_for_timeout(500)
-        ck('開き直しても配置が残る', await t.js("document.querySelector('#ovSetPanel').hidden && document.querySelector('#ovResPanel').parentNode.dataset.side === 'right'"))
+        await t.page.reload(); await t.page.wait_for_load_state('load')
+        kept = "document.querySelector('#ovSetPanel').hidden && document.querySelector('#ovResPanel').parentNode.dataset.side === 'right'"
+        try: await t.wait_for(f"window.App && !!document.querySelector('.dk-rail[data-side=right] .dk-tab[data-dock=set]') && {kept}", 15)
+        except TimeoutError: pass
+        ck('開き直しても配置が残る', await t.js(kept))
         await t.load(docs['v1'], docs['v2'])
         if await t.js('App.tab') != 'overlay': await t.tab('overlay')
         await t.page.wait_for_timeout(500)

@@ -181,7 +181,8 @@ const App = (() => {
     if (t.length) notice(`${t.join('と')}には変更履歴が残っています。変更をすべて承諾した状態の文字で比較します（削除された文字は比較に出ません）`, false, 8000);
   }
 
-  async function loadFile(side, file) {
+  function loadFile(...a) { return Pending.run(loadFile_, this, a); } // 処理中の数を数える（自動テスト用）
+  async function loadFile_(side, file) {
     if (!await confirmForget([side], '別のファイルを読み込む', false)) return;
     dropNotices(side);  // その側の前のファイルについての案内だけを捨てる（反対側の案内は残す）
     const g = ++loadGen[side];
@@ -205,7 +206,8 @@ const App = (() => {
     flushNotices();
   }
   // rel：フォルダ比較の一覧から開いたときの、フォルダからの相対パス（ファイル欄の説明と、パッチの見出しに使う）
-  async function loadPair(files, rel) {
+  function loadPair(...a) { return Pending.run(loadPair_, this, a); } // 処理中の数を数える（自動テスト用）
+  async function loadPair_(files, rel) {
     if (!await confirmForget([0, 1], '別のファイルを読み込む', false)) return false;
     dropNotices();  // 左右とも読み込み直すので、前の案内はすべて捨てる
     const g = [0, 1].map(i => ++loadGen[i]);

@@ -125,7 +125,8 @@ const PageMatch = (() => {
   /* ---- 計算 ---- */
   // visual：利用者が頼んだ。時間がかかりそうでも最後まで見た目で調べる
   let LIMIT_MS = 60000; // 自動で調べる時間の目安（これより長くかかりそうなら、頼まれるまで調べない）
-  async function compute(onProgress, visual = false) {
+  function compute(...a) { return Pending.run(compute_, this, a); } // 処理中の数を数える（自動テスト用）
+  async function compute_(onProgress, visual = false) {
     const key = keyOf();
     if (!key) { st.key = ''; st.pairs = null; return null; }
     if (st.key === key && st.pairs && (!visual || !st.skipped)) return st.pairs;

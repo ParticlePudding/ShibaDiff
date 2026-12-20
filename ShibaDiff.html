@@ -1650,6 +1650,18 @@ function looksSame(x, y) {
 }
 const esc = s => showCtl(s).replace(/[&<>"]/g, c => c === '&' ? '&amp;' : c === '<' ? '&lt;' : c === '>' ? '&gt;' : '&quot;');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+/* 描画・比較・読み込みなど、時間のかかる処理が今いくつ動いているか。画面には使わない。
+   自動テストが「処理が終わって落ち着いたか」を、決め打ちの待ち時間ではなく、これで確かめる（window.__pending） */
+const Pending = {
+  n: 0, last: 0, active: {},
+  run(fn, self, args) {
+    const k = fn.name; Pending.n++; Pending.active[k] = (Pending.active[k] || 0) + 1;
+    let p; try { p = Promise.resolve(fn.apply(self, args)); } catch (e) { p = Promise.reject(e); }
+    return p.finally(() => { Pending.n--; if (!--Pending.active[k]) delete Pending.active[k]; Pending.last = performance.now(); });
+  }
+};
+window.__pending = Pending;
+
 const nextFrame = () => new Promise(r => requestAnimationFrame(() => r()));
 
 /* 指で操作する画面（スマートフォン・タブレット）か。ドロップの案内を「タップ」に変える・使えないフォルダ比較を隠すのに使う。
@@ -3518,7 +3530,11 @@ const PDF = (() => {
     let doc;
     try { doc = await task.promise; } catch (e) { stop(); throw e; }
     const destroy = doc.destroy.bind(doc);
-    doc.destroy = async () => { try { await destroy(); } finally { stop(); } };
+    /* 閉じた文書の描画は、pdf.js の約束（promise）が成功も失敗もしないまま残ることがある（ワーカーを止めるため）。
+       開いてすぐ別のファイルに替えると、前の文書を描いていた重ね合わせの処理が終わらずに残っていた。
+       閉じたら「閉じました」の失敗で終わらせる（呼び出し側は、ファイルが替わったときの失敗を黙って捨てる） */
+    let closed; doc._closed = new Promise((_, rej) => { closed = rej; }); doc._closed.catch(() => { });
+    doc.destroy = async () => { closed(Object.assign(new Error('文書を閉じました'), { name: 'DocClosed' })); try { await destroy(); } finally { stop(); } };
     return doc;
   }
   const SUP = { 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹', '+': '⁺', '-': '⁻', '−': '⁻', '(': '⁽', ')': '⁾', n: 'ⁿ', ' ': ' ' };
@@ -3531,13 +3547,13 @@ const PDF = (() => {
   async function text(doc, onProgress, info) {
     const out = [], geo = info && info.geo ? info.geo : null;
     for (let i = 1; i <= doc.numPages; i++) {
-      const page = await doc.getPage(i);
+      const page = await (doc._closed ? Promise.race([doc.getPage(i), doc._closed]) : doc.getPage(i));
       const vp = (() => { try { return page.getViewport({ scale: 1 }); } catch (e) { return { width: 595, height: 842 }; } })();
       const ph = vp.height, pw = vp.width;
       /* disableNormalization: pdf.js は既定で、取り出した文字に NFKC をかける（µ U+00B5 → μ U+03BC、合字 ﬁ → fi、
          ノーブレークスペース → 空白 など）。比較ツールでは、元のファイルにある文字をそのまま見せないと、
          「µ を μ に直した」という改訂が差分に出ない（薬事・計測の文書では見落としになる）。そこで正規化を切る */
-      const tc = await page.getTextContent({ disableNormalization: true });
+      const tc = await (doc._closed ? Promise.race([page.getTextContent({ disableNormalization: true }), doc._closed]) : page.getTextContent({ disableNormalization: true }));
       out.push(`===== ページ ${i} =====`); if (geo) geo.push(null);
       // 行の判定は、その行の基準（本文の大きさの文字の位置 baseY・高さ baseH）で行う。上付き・下付き（小さい文字が上下に少しずれる）は
       // 同じ行に入れる。前の文字との差だけで見ると、上付き文字のところで行が割れ、変わっていない文が別の行になって差分に出る
@@ -3581,7 +3597,8 @@ const PDF = (() => {
      図面のページにまでずれの許容が入って小さな変更を見落とさないように。ChatGPT のコードレビュー 4.2） */
   async function isScan(doc, no = 1) {
     try {
-      const pg = await doc.getPage(no), ops = await pg.getOperatorList();
+      const live = p => doc._closed ? Promise.race([p, doc._closed]) : p; // 閉じたら待つのをやめる（open の説明を参照）
+      const pg = await live(doc.getPage(no)), ops = await live(pg.getOperatorList());
       const OPS = globalThis.pdfjsLib.OPS, fn = ops.fnArray;
       let img = 0, draw = 0;
       for (const f of fn) {
@@ -3595,7 +3612,7 @@ const PDF = (() => {
     const res = [];
     const ready = new Set(); // 描画の命令と部品（フォント・画像）がそろっているページ（下の exact の説明を参照）
     for (let i = 1; i <= doc.numPages; i++) {
-      const p = await doc.getPage(i);
+      const p = await (doc._closed ? Promise.race([doc.getPage(i), doc._closed]) : doc.getPage(i));
       const vp = p.getViewport({ scale: 1 });
       const n = i;
       res.push({
@@ -3610,11 +3627,12 @@ const PDF = (() => {
            画面に出すだけの描画（ページ表示）は、これまでどおり途中で処理を返す（大きなページでも操作が止まらないように） */
         async draw(canvas, scale, opt) {
           if (canvas._task) { try { canvas._task.cancel(); } catch (e) { } canvas._task = null; }
-          const pg = await doc.getPage(n);
+          const live = p => doc._closed ? Promise.race([p, doc._closed]) : p; // 閉じたら待つのをやめる（open の説明を参照）
+          const pg = await live(doc.getPage(n));
           if (opt && opt.exact && !ready.has(n)) {
             const v0 = pg.getViewport({ scale: 0.02 }), c0 = document.createElement('canvas');
             c0.width = Math.max(1, Math.round(v0.width)); c0.height = Math.max(1, Math.round(v0.height));
-            try { await pg.render({ canvasContext: c0.getContext('2d'), viewport: v0 }).promise; ready.add(n); } catch (e) { /* 本番の描画で同じ失敗が出る */ }
+            try { await live(pg.render({ canvasContext: c0.getContext('2d'), viewport: v0 }).promise); ready.add(n); } catch (e) { if (e && e.name === 'DocClosed') throw e; /* 本番の描画で同じ失敗が出る */ }
           }
           const v = pg.getViewport({ scale });
           canvas.width = Math.max(1, Math.round(v.width)); canvas.height = Math.max(1, Math.round(v.height));
@@ -3624,7 +3642,7 @@ const PDF = (() => {
           globalThis.__sdExact = !!(opt && opt.exact);
           try { task = pg.render({ canvasContext: ctx, viewport: v, background: 'white' }); } finally { globalThis.__sdExact = false; }
           canvas._task = task;
-          try { await task.promise; } catch (e) { if (e && e.name === 'RenderingCancelledException') return false; throw e; }
+          try { await live(task.promise); } catch (e) { if (e && e.name === 'RenderingCancelledException') return false; throw e; }
           finally { if (canvas._task === task) canvas._task = null; }
           return true;
         }
@@ -3845,7 +3863,8 @@ const PageMatch = (() => {
   /* ---- 計算 ---- */
   // visual：利用者が頼んだ。時間がかかりそうでも最後まで見た目で調べる
   let LIMIT_MS = 60000; // 自動で調べる時間の目安（これより長くかかりそうなら、頼まれるまで調べない）
-  async function compute(onProgress, visual = false) {
+  function compute(...a) { return Pending.run(compute_, this, a); } // 処理中の数を数える（自動テスト用）
+  async function compute_(onProgress, visual = false) {
     const key = keyOf();
     if (!key) { st.key = ''; st.pairs = null; return null; }
     if (st.key === key && st.pairs && (!visual || !st.skipped)) return st.pairs;
@@ -6184,7 +6203,8 @@ const PV = (() => {
   }
   let observers = [null, null];
   const buildGen = [0, 0]; // ページを読んでいる間にファイルが替わったら、古い組み立てをやめる（Gemini のコードレビュー No.13）
-  async function build(side) {
+  function build(...a) { return Pending.run(build_, this, a); } // 処理中の数を数える（自動テスト用）
+  async function build_(side) {
     const g = ++buildGen[side];
     st.dirty[side] = false;
     const col = cols[side], sc = scrollEl(side);
@@ -6246,7 +6266,8 @@ const PV = (() => {
       if (s.visible) { renderSlot(side, +s.slot.dataset.i); drawChanges(side, +s.slot.dataset.i); }
     }
   }
-  async function renderSlot(side, i) {
+  function renderSlot(...a) { return Pending.run(renderSlot_, this, a); } // 処理中の数を数える（自動テスト用）
+  async function renderSlot_(side, i) {
     const sd = st.sides[side]; if (!sd) return;
     const s = sd.slots[i];
     let scale = sd.z * (window.devicePixelRatio || 1);
@@ -6393,7 +6414,8 @@ const PV = (() => {
         `<text x="${lx + pad}" y="${ly + fs * 1.1}" font-size="${fs}" fill="#fff" font-weight="700" font-family="BIZ UDPGothic,Meiryo,sans-serif">${esc(lab)}</text></g>`;
     }).join('');
   }
-  async function drawChanges(side, i) {
+  function drawChanges(...a) { return Pending.run(drawChanges_, this, a); } // 処理中の数を数える（自動テスト用）
+  async function drawChanges_(side, i) {
     const sd = st.sides[side]; if (!sd || !sd.slots[i]) return;
     const s = sd.slots[i];
     if (!st.showChg || !st.sides[0] || !st.sides[1] || !s.visible || App.tab !== 'page') { if (!st.showChg) s.chg.innerHTML = ''; return; }
@@ -7171,7 +7193,8 @@ const OV = (() => {
   }
   // スキャンでページ数が同じとき：利用者が頼んだら、見た目（縮小画像）で対応を調べ直す。
   // 1ページ削除して別の場所に1ページ挿入した改訂は、ページ数が同じでも途中の組がずれるため
-  async function rematch() {
+  function rematch(...a) { return Pending.run(rematch_, this, a); } // 処理中の数を数える（自動テスト用）
+  async function rematch_() {
     const info = $('#ovMatchInfo');
     info.textContent = 'ページの対応を見た目で調べています…';
     const pairs = await PageMatch.compute((k, n) => { info.textContent = `ページの対応を見た目で調べています… ${k} / ${n}`; }, true).catch(() => null);
@@ -8050,7 +8073,8 @@ const OV = (() => {
     view.innerHTML = NOT_OV();
     const b = $('#ovGoText'); if (b) b.onclick = () => App.setTab('text');
   };
-  async function update() {
+  function update(...a) { return Pending.run(update_, this, a); } // 処理中の数を数える（自動テスト用）
+  async function update_() {
     st.dirty = false; stopBlink();
     const gen = ++st.gen;
     if (hasBinary()) { dropSlots(); st.cur = null; view.innerHTML = BINARY; $('#ovStats').textContent = '—'; $('#ovMatchInfo') && ($('#ovMatchInfo').textContent = ''); return; }
@@ -8178,7 +8202,8 @@ const OV = (() => {
   const wanted = (s, c) => s.near || (s.k - c <= AHEAD && c - s.k <= BEHIND);
   // 近くにあるページを、今のページに近い順に1つずつ描く
   let pumping = false;
-  async function pump(gen) {
+  function pump(...a) { return Pending.run(pump_, this, a); } // 処理中の数を数える（自動テスト用）
+  async function pump_(gen) {
     if (pumping) return; pumping = true;
     try {
       const pl = await pages(0).catch(() => null), pr = await pages(1).catch(() => null);
@@ -8266,7 +8291,8 @@ const OV = (() => {
   }
   view.addEventListener('scroll', () => { if (st.slots) onScroll(); }, { passive: true });
   // 1ページだけ描き直す（位置合わせを変えたとき）
-  async function redrawSlot(s) {
+  function redrawSlot(...a) { return Pending.run(redrawSlot_, this, a); } // 処理中の数を数える（自動テスト用）
+  async function redrawSlot_(s) {
     const gen = st.gen, pl = await pages(0).catch(() => null), pr = await pages(1).catch(() => null);
     const d = await prepare(pl, pr, s.p.l, s.p.r, gen);
     if (d && st.slots && gen === st.gen) { const t = $('.tag.diff', s.head); if (t) t.remove(); fillSlot(s, compose(d)); }
@@ -9104,7 +9130,8 @@ const OV = (() => {
   st.scroll = !!Settings.get('ovScroll');
   $$('#ovViewSw button').forEach(b => setOn(b, (b.dataset.v === 'scroll') === st.scroll));
   // ページの対応付けを（必要なら裏で）調べ、終わったら、連動中なら右のページを左に対応するページへ合わせ直す
-  async function refreshMatch() {
+  function refreshMatch(...a) { return Pending.run(refreshMatch_, this, a); } // 処理中の数を数える（自動テスト用）
+  async function refreshMatch_() {
     const before = PageMatch.ready(), gen = st.gen;
     const pairs = await ensureMatch();
     if (pairs && !before && App.tab === 'overlay' && st.scroll) { update(); return; }
@@ -9114,7 +9141,8 @@ const OV = (() => {
       if (p && (p.r !== st.r || p.l !== st.l)) { st.l = p.l; st.r = p.r; update(); }
     }
   }
-  async function activate() {
+  function activate(...a) { return Pending.run(activate_, this, a); } // 処理中の数を数える（自動テスト用）
+  async function activate_() {
     if (st.dirty) update();
     refreshMatch();
     syncMap();
@@ -9260,7 +9288,8 @@ const FD = (() => {
     }
     return true;
   }
-  async function run() {
+  function run(...a) { return Pending.run(run_, this, a); } // 処理中の数を数える（自動テスト用）
+  async function run_() {
     if (!st.files[0] || !st.files[1]) return toast('比べるフォルダを、左右それぞれ選んでください');
     const gen = ++st.gen; // 比較中にフォルダが変わったら、前の比較は打ち切る
     st.running = true;
@@ -9665,7 +9694,8 @@ const App = (() => {
     if (t.length) notice(`${t.join('と')}には変更履歴が残っています。変更をすべて承諾した状態の文字で比較します（削除された文字は比較に出ません）`, false, 8000);
   }
 
-  async function loadFile(side, file) {
+  function loadFile(...a) { return Pending.run(loadFile_, this, a); } // 処理中の数を数える（自動テスト用）
+  async function loadFile_(side, file) {
     if (!await confirmForget([side], '別のファイルを読み込む', false)) return;
     dropNotices(side);  // その側の前のファイルについての案内だけを捨てる（反対側の案内は残す）
     const g = ++loadGen[side];
@@ -9689,7 +9719,8 @@ const App = (() => {
     flushNotices();
   }
   // rel：フォルダ比較の一覧から開いたときの、フォルダからの相対パス（ファイル欄の説明と、パッチの見出しに使う）
-  async function loadPair(files, rel) {
+  function loadPair(...a) { return Pending.run(loadPair_, this, a); } // 処理中の数を数える（自動テスト用）
+  async function loadPair_(files, rel) {
     if (!await confirmForget([0, 1], '別のファイルを読み込む', false)) return false;
     dropNotices();  // 左右とも読み込み直すので、前の案内はすべて捨てる
     const g = [0, 1].map(i => ++loadGen[i]);

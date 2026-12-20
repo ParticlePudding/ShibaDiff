@@ -57,7 +57,11 @@ const PDF = (() => {
     let doc;
     try { doc = await task.promise; } catch (e) { stop(); throw e; }
     const destroy = doc.destroy.bind(doc);
-    doc.destroy = async () => { try { await destroy(); } finally { stop(); } };
+    /* 閉じた文書の描画は、pdf.js の約束（promise）が成功も失敗もしないまま残ることがある（ワーカーを止めるため）。
+       開いてすぐ別のファイルに替えると、前の文書を描いていた重ね合わせの処理が終わらずに残っていた。
+       閉じたら「閉じました」の失敗で終わらせる（呼び出し側は、ファイルが替わったときの失敗を黙って捨てる） */
+    let closed; doc._closed = new Promise((_, rej) => { closed = rej; }); doc._closed.catch(() => { });
+    doc.destroy = async () => { closed(Object.assign(new Error('文書を閉じました'), { name: 'DocClosed' })); try { await destroy(); } finally { stop(); } };
     return doc;
   }
   const SUP = { 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹', '+': '⁺', '-': '⁻', '−': '⁻', '(': '⁽', ')': '⁾', n: 'ⁿ', ' ': ' ' };
@@ -70,13 +74,13 @@ const PDF = (() => {
   async function text(doc, onProgress, info) {
     const out = [], geo = info && info.geo ? info.geo : null;
     for (let i = 1; i <= doc.numPages; i++) {
-      const page = await doc.getPage(i);
+      const page = await (doc._closed ? Promise.race([doc.getPage(i), doc._closed]) : doc.getPage(i));
       const vp = (() => { try { return page.getViewport({ scale: 1 }); } catch (e) { return { width: 595, height: 842 }; } })();
       const ph = vp.height, pw = vp.width;
       /* disableNormalization: pdf.js は既定で、取り出した文字に NFKC をかける（µ U+00B5 → μ U+03BC、合字 ﬁ → fi、
          ノーブレークスペース → 空白 など）。比較ツールでは、元のファイルにある文字をそのまま見せないと、
          「µ を μ に直した」という改訂が差分に出ない（薬事・計測の文書では見落としになる）。そこで正規化を切る */
-      const tc = await page.getTextContent({ disableNormalization: true });
+      const tc = await (doc._closed ? Promise.race([page.getTextContent({ disableNormalization: true }), doc._closed]) : page.getTextContent({ disableNormalization: true }));
       out.push(`===== ページ ${i} =====`); if (geo) geo.push(null);
       // 行の判定は、その行の基準（本文の大きさの文字の位置 baseY・高さ baseH）で行う。上付き・下付き（小さい文字が上下に少しずれる）は
       // 同じ行に入れる。前の文字との差だけで見ると、上付き文字のところで行が割れ、変わっていない文が別の行になって差分に出る
@@ -120,7 +124,8 @@ const PDF = (() => {
      図面のページにまでずれの許容が入って小さな変更を見落とさないように。ChatGPT のコードレビュー 4.2） */
   async function isScan(doc, no = 1) {
     try {
-      const pg = await doc.getPage(no), ops = await pg.getOperatorList();
+      const live = p => doc._closed ? Promise.race([p, doc._closed]) : p; // 閉じたら待つのをやめる（open の説明を参照）
+      const pg = await live(doc.getPage(no)), ops = await live(pg.getOperatorList());
       const OPS = globalThis.pdfjsLib.OPS, fn = ops.fnArray;
       let img = 0, draw = 0;
       for (const f of fn) {
@@ -134,7 +139,7 @@ const PDF = (() => {
     const res = [];
     const ready = new Set(); // 描画の命令と部品（フォント・画像）がそろっているページ（下の exact の説明を参照）
     for (let i = 1; i <= doc.numPages; i++) {
-      const p = await doc.getPage(i);
+      const p = await (doc._closed ? Promise.race([doc.getPage(i), doc._closed]) : doc.getPage(i));
       const vp = p.getViewport({ scale: 1 });
       const n = i;
       res.push({
@@ -149,11 +154,12 @@ const PDF = (() => {
            画面に出すだけの描画（ページ表示）は、これまでどおり途中で処理を返す（大きなページでも操作が止まらないように） */
         async draw(canvas, scale, opt) {
           if (canvas._task) { try { canvas._task.cancel(); } catch (e) { } canvas._task = null; }
-          const pg = await doc.getPage(n);
+          const live = p => doc._closed ? Promise.race([p, doc._closed]) : p; // 閉じたら待つのをやめる（open の説明を参照）
+          const pg = await live(doc.getPage(n));
           if (opt && opt.exact && !ready.has(n)) {
             const v0 = pg.getViewport({ scale: 0.02 }), c0 = document.createElement('canvas');
             c0.width = Math.max(1, Math.round(v0.width)); c0.height = Math.max(1, Math.round(v0.height));
-            try { await pg.render({ canvasContext: c0.getContext('2d'), viewport: v0 }).promise; ready.add(n); } catch (e) { /* 本番の描画で同じ失敗が出る */ }
+            try { await live(pg.render({ canvasContext: c0.getContext('2d'), viewport: v0 }).promise); ready.add(n); } catch (e) { if (e && e.name === 'DocClosed') throw e; /* 本番の描画で同じ失敗が出る */ }
           }
           const v = pg.getViewport({ scale });
           canvas.width = Math.max(1, Math.round(v.width)); canvas.height = Math.max(1, Math.round(v.height));
@@ -163,7 +169,7 @@ const PDF = (() => {
           globalThis.__sdExact = !!(opt && opt.exact);
           try { task = pg.render({ canvasContext: ctx, viewport: v, background: 'white' }); } finally { globalThis.__sdExact = false; }
           canvas._task = task;
-          try { await task.promise; } catch (e) { if (e && e.name === 'RenderingCancelledException') return false; throw e; }
+          try { await live(task.promise); } catch (e) { if (e && e.name === 'RenderingCancelledException') return false; throw e; }
           finally { if (canvas._task === task) canvas._task = null; }
           return true;
         }

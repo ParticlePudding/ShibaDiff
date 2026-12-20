@@ -152,7 +152,8 @@ const PV = (() => {
   }
   let observers = [null, null];
   const buildGen = [0, 0]; // ページを読んでいる間にファイルが替わったら、古い組み立てをやめる（Gemini のコードレビュー No.13）
-  async function build(side) {
+  function build(...a) { return Pending.run(build_, this, a); } // 処理中の数を数える（自動テスト用）
+  async function build_(side) {
     const g = ++buildGen[side];
     st.dirty[side] = false;
     const col = cols[side], sc = scrollEl(side);
@@ -214,7 +215,8 @@ const PV = (() => {
       if (s.visible) { renderSlot(side, +s.slot.dataset.i); drawChanges(side, +s.slot.dataset.i); }
     }
   }
-  async function renderSlot(side, i) {
+  function renderSlot(...a) { return Pending.run(renderSlot_, this, a); } // 処理中の数を数える（自動テスト用）
+  async function renderSlot_(side, i) {
     const sd = st.sides[side]; if (!sd) return;
     const s = sd.slots[i];
     let scale = sd.z * (window.devicePixelRatio || 1);
@@ -361,7 +363,8 @@ const PV = (() => {
         `<text x="${lx + pad}" y="${ly + fs * 1.1}" font-size="${fs}" fill="#fff" font-weight="700" font-family="BIZ UDPGothic,Meiryo,sans-serif">${esc(lab)}</text></g>`;
     }).join('');
   }
-  async function drawChanges(side, i) {
+  function drawChanges(...a) { return Pending.run(drawChanges_, this, a); } // 処理中の数を数える（自動テスト用）
+  async function drawChanges_(side, i) {
     const sd = st.sides[side]; if (!sd || !sd.slots[i]) return;
     const s = sd.slots[i];
     if (!st.showChg || !st.sides[0] || !st.sides[1] || !s.visible || App.tab !== 'page') { if (!st.showChg) s.chg.innerHTML = ''; return; }

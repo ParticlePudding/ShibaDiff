@@ -63,6 +63,8 @@ class Tool:
         self.ctx = await self.browser.new_context(viewport={'width': self.w, 'height': self.h}, accept_downloads=True,
                                                   device_scale_factor=self.dpr, has_touch=self.mobile, is_mobile=self.mobile)
         self.page = await self.ctx.new_page()
+        # 画面（DOM）が最後に変わった時刻。settle() が「落ち着いたか」を見るのに使う
+        await self.ctx.add_init_script("window.__lastMut = 0; new MutationObserver(() => { window.__lastMut = performance.now(); }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });")
         if self.ov_scroll is False:
             await self.ctx.add_init_script("try { if (!localStorage.getItem('doccmp:settings')) localStorage.setItem('doccmp:settings', JSON.stringify({ovScroll: false, ver: 2})); } catch (e) {}")
         self.page.on('console', lambda m: self.errors.append(f'console.{m.type}: {m.text}') if m.type in ('error',) else None)
@@ -103,35 +105,58 @@ class Tool:
             await asyncio.sleep(0.1)
         raise TimeoutError(expr)
 
-    async def wait_idle(self, extra=300):
-        await self.wait_for("!document.querySelector('#busy').classList.contains('on')")
-        await self.page.wait_for_timeout(extra)
+    # 落ち着くまで待つ：①「処理中」の表示が消え、アプリの時間のかかる処理（描画・比較・読み込み。window.__pending）が 0 になる
+    # ②そのあと quiet ミリ秒、処理も画面の変化もない。②は最大 cap ミリ秒まで（点滅表示など、画面が変わり続けるときのため）
+    # 決め打ちの待ち時間（wait_for_timeout）の代わりに使う。速く終われば早く進み、遅い環境では終わるまで待つ
+    SETTLED = "(q => !document.querySelector('#busy').classList.contains('on') && (!window.__pending || (__pending.n === 0 && performance.now() - __pending.last >= q)) && performance.now() - (window.__lastMut || 0) >= q)"
 
-    async def load_one(self, side, path):
+    async def settle(self, cap=1000, quiet=150, timeout=120):
+        if os.environ.get('SETTLE_LOG'):
+            t0 = time.time(); r = await self._settle(cap, quiet, timeout); dt = time.time() - t0
+            if dt > 1.0: import traceback; print(f'[settle {dt:.1f}s cap={cap}] ' + ' <- '.join(f'{f.name}:{f.lineno}' for f in traceback.extract_stack()[-4:-1]), flush=True)
+            return r
+        return await self._settle(cap, quiet, timeout)
+
+    async def _settle(self, cap, quiet, timeout):
+        try: await self.wait_for("!document.querySelector('#busy').classList.contains('on') && (!window.__pending || __pending.n === 0)", timeout)
+        except TimeoutError:
+            raise TimeoutError('処理が終わらない：' + str(await self.page.evaluate("window.__pending && JSON.stringify(__pending.active)")))
+        t0 = time.time()
+        while (time.time() - t0) * 1000 < cap:
+            if await self.page.evaluate(f"{self.SETTLED}({quiet})"): return True
+            await asyncio.sleep(0.05)
+        return False
+
+    async def wait_idle(self, extra=300):
+        await self.settle(cap=max(extra, 150))
+
+    async def load_one(self, side, path, settle=True):
         t0 = time.time()
         await self.page.set_input_files(f'.slot[data-side="{side}"] input[type=file]', path)
         await self.wait_for(f"!!(S[{side}] && S[{side}].name === {os.path.basename(path)!r})")
-        await self.wait_idle()
+        # settle=False：続けてもう片側を読み込むとき。片側だけの描画（すぐ捨てられる）の終わりは待たない
+        if settle: await self.wait_idle()
+        else: await self.wait_for("!document.querySelector('#busy').classList.contains('on')")
         return round(time.time() - t0, 2)
 
     async def load(self, left, right):
         """左右に読み込み、読み込み秒数を返す"""
-        a = await self.load_one(0, left); b = await self.load_one(1, right)
+        a = await self.load_one(0, left, settle=False); b = await self.load_one(1, right)
         return a, b
 
     async def tab(self, name):
         # スマートフォン用の画面（幅 760px 以下）では、下のタブで切り替える
         if await self.page.evaluate("document.documentElement.classList.contains('m')"):
             if name == 'folder':
-                await self.page.evaluate("App.setMode('folder')"); await self.page.wait_for_timeout(300); return
-            await self.page.click(f'#mNav button[data-tab={name}]'); await self.page.wait_for_timeout(1200 if name != 'text' else 300)
-            await self.wait_idle(200); return
+                await self.page.evaluate("App.setMode('folder')"); await self.settle(cap=300); return
+            await self.page.click(f'#mNav button[data-tab={name}]')
+            await self.wait_for(f"App.tab === {name!r}", 10); await self.settle(cap=1500 if name != 'text' else 500); return
         if name == 'folder':  # フォルダ比較は「モード」の切り替え
-            await self.page.click('#modeSw button[data-mode=folder]'); await self.page.wait_for_timeout(300); return
+            await self.page.click('#modeSw button[data-mode=folder]'); await self.settle(cap=300); return
         if await self.page.evaluate("App.mode") != 'file':
-            await self.page.click('#modeSw button[data-mode=file]'); await self.page.wait_for_timeout(300)
-        await self.page.click(f'#tabs button[data-tab={name}]'); await self.page.wait_for_timeout(1200 if name != 'text' else 300)
-        await self.wait_idle(200)
+            await self.page.click('#modeSw button[data-mode=file]'); await self.settle(cap=300)
+        await self.page.click(f'#tabs button[data-tab={name}]')
+        await self.wait_for(f"App.tab === {name!r}", 10); await self.settle(cap=1500 if name != 'text' else 500)
 
     async def status(self):
         return (await self.page.inner_text('#textStatus')).replace('\n', ' ')
@@ -161,10 +186,10 @@ class Tool:
 
     async def click(self, sel, **kw):
         await self.open_slots(sel)
-        await self.page.click(sel, **kw); await self.page.wait_for_timeout(250)
+        await self.page.click(sel, **kw); await self.settle(cap=250, quiet=80)
 
     async def key(self, k):
-        await self.page.keyboard.press(k); await self.page.wait_for_timeout(200)
+        await self.page.keyboard.press(k); await self.settle(cap=200, quiet=80)
 
     async def js(self, expr):
         return await self.page.evaluate(expr)

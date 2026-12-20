@@ -99,7 +99,8 @@ const FD = (() => {
     }
     return true;
   }
-  async function run() {
+  function run(...a) { return Pending.run(run_, this, a); } // 処理中の数を数える（自動テスト用）
+  async function run_() {
     if (!st.files[0] || !st.files[1]) return toast('比べるフォルダを、左右それぞれ選んでください');
     const gen = ++st.gen; // 比較中にフォルダが変わったら、前の比較は打ち切る
     st.running = true;

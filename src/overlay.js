@@ -138,7 +138,8 @@ const OV = (() => {
   }
   // スキャンでページ数が同じとき：利用者が頼んだら、見た目（縮小画像）で対応を調べ直す。
   // 1ページ削除して別の場所に1ページ挿入した改訂は、ページ数が同じでも途中の組がずれるため
-  async function rematch() {
+  function rematch(...a) { return Pending.run(rematch_, this, a); } // 処理中の数を数える（自動テスト用）
+  async function rematch_() {
     const info = $('#ovMatchInfo');
     info.textContent = 'ページの対応を見た目で調べています…';
     const pairs = await PageMatch.compute((k, n) => { info.textContent = `ページの対応を見た目で調べています… ${k} / ${n}`; }, true).catch(() => null);
@@ -1017,7 +1018,8 @@ const OV = (() => {
     view.innerHTML = NOT_OV();
     const b = $('#ovGoText'); if (b) b.onclick = () => App.setTab('text');
   };
-  async function update() {
+  function update(...a) { return Pending.run(update_, this, a); } // 処理中の数を数える（自動テスト用）
+  async function update_() {
     st.dirty = false; stopBlink();
     const gen = ++st.gen;
     if (hasBinary()) { dropSlots(); st.cur = null; view.innerHTML = BINARY; $('#ovStats').textContent = '—'; $('#ovMatchInfo') && ($('#ovMatchInfo').textContent = ''); return; }
@@ -1145,7 +1147,8 @@ const OV = (() => {
   const wanted = (s, c) => s.near || (s.k - c <= AHEAD && c - s.k <= BEHIND);
   // 近くにあるページを、今のページに近い順に1つずつ描く
   let pumping = false;
-  async function pump(gen) {
+  function pump(...a) { return Pending.run(pump_, this, a); } // 処理中の数を数える（自動テスト用）
+  async function pump_(gen) {
     if (pumping) return; pumping = true;
     try {
       const pl = await pages(0).catch(() => null), pr = await pages(1).catch(() => null);
@@ -1233,7 +1236,8 @@ const OV = (() => {
   }
   view.addEventListener('scroll', () => { if (st.slots) onScroll(); }, { passive: true });
   // 1ページだけ描き直す（位置合わせを変えたとき）
-  async function redrawSlot(s) {
+  function redrawSlot(...a) { return Pending.run(redrawSlot_, this, a); } // 処理中の数を数える（自動テスト用）
+  async function redrawSlot_(s) {
     const gen = st.gen, pl = await pages(0).catch(() => null), pr = await pages(1).catch(() => null);
     const d = await prepare(pl, pr, s.p.l, s.p.r, gen);
     if (d && st.slots && gen === st.gen) { const t = $('.tag.diff', s.head); if (t) t.remove(); fillSlot(s, compose(d)); }
@@ -2071,7 +2075,8 @@ const OV = (() => {
   st.scroll = !!Settings.get('ovScroll');
   $$('#ovViewSw button').forEach(b => setOn(b, (b.dataset.v === 'scroll') === st.scroll));
   // ページの対応付けを（必要なら裏で）調べ、終わったら、連動中なら右のページを左に対応するページへ合わせ直す
-  async function refreshMatch() {
+  function refreshMatch(...a) { return Pending.run(refreshMatch_, this, a); } // 処理中の数を数える（自動テスト用）
+  async function refreshMatch_() {
     const before = PageMatch.ready(), gen = st.gen;
     const pairs = await ensureMatch();
     if (pairs && !before && App.tab === 'overlay' && st.scroll) { update(); return; }
@@ -2081,7 +2086,8 @@ const OV = (() => {
       if (p && (p.r !== st.r || p.l !== st.l)) { st.l = p.l; st.r = p.r; update(); }
     }
   }
-  async function activate() {
+  function activate(...a) { return Pending.run(activate_, this, a); } // 処理中の数を数える（自動テスト用）
+  async function activate_() {
     if (st.dirty) update();
     refreshMatch();
     syncMap();
