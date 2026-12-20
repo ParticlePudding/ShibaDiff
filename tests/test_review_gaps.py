@@ -4,7 +4,9 @@
 ・TC-C13 比較条件を重ねた表（空白・大小文字・全角半角・比較しない列を画面から選ぶ）：変わった列の手がかりと、行の中の印
 ・TC-P05 ページを回転して注釈：描いた場所に出る・Delete と Ctrl+Z
 ・TC-R07 フォルダの比較中に、左のフォルダを差し替える
-・TC-U05 末尾だけ違う長いファイル名を、狭い幅で左右同じ表示にしない"""
+・TC-U05 末尾だけ違う長いファイル名を、狭い幅で左右同じ表示にしない
+・TC-C05 PowerPoint の mc:AlternateContent の図形の文字を1回だけ取り出す（Fallback を読まない）
+・TC-R02 大きなファイルの読み込み中に「閉じる」「入れ替え」「すべて閉じる」：読み終えた古いファイルが、あとから出てこない"""
 import asyncio, sys, os, re
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from harness import Tool, OUT as O, SAMPLES as SM
@@ -52,6 +54,36 @@ def make():
             q = os.path.join(p, f'f{i:04d}.bin')
             if not os.path.exists(q):
                 with open(q, 'wb') as fp: fp.write(tag * 16384)
+
+    # PowerPoint：図形を mc:AlternateContent で包み、Choice と Fallback の両方に同じ文字を入れる（Office が古い版向けに書く形）
+    q = os.path.join(D, 'altc.pptx')
+    if not os.path.exists(q):
+        import zipfile
+        from pptx import Presentation
+        from pptx.util import Inches
+        pr = Presentation(); sl = pr.slides.add_slide(pr.slide_layouts[6])
+        sl.shapes.add_textbox(Inches(1), Inches(1), Inches(4), Inches(1)).text_frame.text = '図形の中の文字'
+        sl.shapes.add_textbox(Inches(1), Inches(3), Inches(4), Inches(1)).text_frame.text = 'ふつうの文字'
+        tmp = q + '.tmp'; pr.save(tmp)
+        with zipfile.ZipFile(tmp) as zi, zipfile.ZipFile(q, 'w', zipfile.ZIP_DEFLATED) as zo:
+            for it in zi.infolist():
+                b = zi.read(it.filename)
+                if it.filename == 'ppt/slides/slide1.xml':
+                    x = b.decode('utf-8')
+                    i = x.index('<p:sp>'); j = x.index('</p:sp>', i) + len('</p:sp>'); sp = x[i:j]
+                    alt = ('<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">'
+                           f'<mc:Choice xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" Requires="a14">{sp}</mc:Choice>'
+                           f'<mc:Fallback>{sp}</mc:Fallback></mc:AlternateContent>')
+                    b = (x[:i] + alt + x[j:]).encode('utf-8')
+                zo.writestr(it, b)
+        os.remove(tmp)
+
+    # 読み込みに時間のかかるテキスト（40 万行）
+    q = os.path.join(D, 'big.txt')
+    if not os.path.exists(q):
+        with open(q, 'w', encoding='utf-8') as fp: fp.write(''.join(f'{i} 行目の文章です。読み込みに時間がかかるように、たくさん並べます。\n' for i in range(400000)))
+    for nm, body in (('a.txt', '左の小さなファイル\n'), ('b.txt', '右の小さなファイル\n')):
+        with open(os.path.join(D, nm), 'w', encoding='utf-8') as fp: fp.write(body)
 
     # 末尾だけ違う長い名前
     import shutil
@@ -153,6 +185,38 @@ async def main():
         ck('回転：枠を選んで Delete で消せる', await n() == 0, await t.js("PV.st.sel"))
         await t.page.keyboard.press('Control+z'); await t.page.wait_for_timeout(300)
         ck('回転：Ctrl+Z で戻る', await n() == 1)
+        t.finish()
+
+    # ---- TC-C05 PowerPoint の Fallback ----
+    async with Tool(D, 1440, 900) as t:
+        ck = t.check
+        await t.load(os.path.join(D, 'altc.pptx'), os.path.join(D, 'altc.pptx'))
+        n = await t.js("S[0].lines.filter(l => l.includes('図形の中の文字')).length")
+        ck('PowerPoint：AlternateContent の図形の文字を 1 回だけ取り出す（Fallback を読まない）', n == 1, await t.js("S[0].lines"))
+        ck('PowerPoint：ほかの図形の文字も取り出す', await t.js("S[0].lines.some(l => l.includes('ふつうの文字'))"))
+
+        # ---- TC-R02 読み込み中に閉じる・入れ替える・すべて閉じる ----
+        big = os.path.join(D, 'big.txt')
+        async def start_big():
+            await t.load(os.path.join(D, 'a.txt'), os.path.join(D, 'b.txt'))
+            await t.page.set_input_files('.slot[data-side="0"] input[type=file]', big)
+            await t.page.wait_for_timeout(30)
+        settle = lambda: t.page.wait_for_timeout(5000)
+        # 対照：何もしなければ、待つ間に大きなファイルが左に入る（待ち時間が足りていることの確かめ）
+        await start_big(); await settle(); await t.wait_idle()
+        ck('対照：何もしなければ、待つ間に大きなファイルが読み終わる', await t.js("S[0] && S[0].name") == 'big.txt')
+        await start_big()
+        await t.js("document.querySelector('.slot[data-side=\"0\"] button[data-act=close]').click()"); await settle(); await t.wait_idle()
+        r = await t.js("[S[0] && S[0].name, S[1] && S[1].name]")
+        ck('読み込み中に左を「閉じる」：読み終えた大きなファイルが、あとから左に出てこない', r == [None, 'b.txt'], r)
+        await start_big()
+        await t.js("document.querySelector('#btnSwap').click()"); await settle(); await t.wait_idle()
+        r = await t.js("[S[0] && S[0].name, S[1] && S[1].name]")
+        ck('読み込み中に「入れ替え」：入れ替えた結果のまま（大きなファイルで上書きしない）', r == ['b.txt', 'a.txt'], r)
+        await start_big()
+        await t.js("document.querySelector('#btnClear').click()"); await settle(); await t.wait_idle()
+        r = await t.js("[S[0] && S[0].name, S[1] && S[1].name]")
+        ck('読み込み中に「すべて閉じる」：どちらも空のまま', r == [None, None], r)
         t.finish()
 
     # ---- TC-R07 フォルダの比較中に、左を差し替える ----

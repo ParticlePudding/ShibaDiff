@@ -241,6 +241,14 @@ async def main():
         for i in range(3): await t.page.mouse.wheel(0, -120); await t.page.wait_for_timeout(120)
         await t.page.wait_for_timeout(500)
         ck('上へ戻すと帯を出す', not await t.js("document.body.classList.contains('bars-hidden')") and await t.page.is_visible('#mTop') and await t.page.is_visible('#mNav'))
+        # 下までスクロールすると、最後の行が右下の浮いた操作より上に来る（隠れない）
+        await t.page.wait_for_timeout(300)
+        r = await t.js("""(((sel, item) => { document.body.classList.add('bars-hidden'); const v = document.querySelector(sel); v.scrollTop = v.scrollHeight; const it = [...v.querySelectorAll(item)].pop(), f = document.querySelector('#mFab');
+            return [Math.round(it.getBoundingClientRect().bottom), Math.round(f.getBoundingClientRect().top)]; })('#wrapView', '.row'))"""); await t.page.wait_for_timeout(200)
+        r = await t.js("""(((sel, item) => { document.body.classList.add('bars-hidden'); const v = document.querySelector(sel); v.scrollTop = v.scrollHeight; const it = [...v.querySelectorAll(item)].pop(), f = document.querySelector('#mFab');
+            return [Math.round(it.getBoundingClientRect().bottom), Math.round(f.getBoundingClientRect().top)]; })('#wrapView', '.row'))""")
+        ck('テキスト：下までスクロールすると、最後の行が右下の操作に隠れない（上下の帯を隠したとき）', r[0] <= r[1], r)
+        await t.js("document.querySelector('#wrapView').scrollTop = 0"); await t.page.wait_for_timeout(300); await t.js("document.body.classList.remove('bars-hidden')")
         await t.shot('mobile_bars')
         # 並べて表示（全ページ）：先の数ページは先に描いておき、通り過ぎたページも捨てずに残す（戻ったときに待たせない）
         await t.tab('overlay'); await t.js("document.body.classList.remove('bars-hidden')")
@@ -252,6 +260,12 @@ async def main():
         # 通り過ぎたページは、描いた画素の合計が上限（4800 万画素）に収まる間は残す。超えたら遠いページから仮の枠に戻す
         # （以前は列の中の絵を数えておらず、何ページでも残していた。Gemini コードレビュー No.7）
         r = await t.js("[OV._slotPx(), OV.st.slots.slice(5, 11).every(s => s.v && !s.body.querySelector('.ov-ph')), OV.st.slots.filter(s => !s.v).map(s => [...s.body.querySelectorAll('.ov-ph')].map(x => Math.round(x.getBoundingClientRect().height)))]")
+        rb = await t.js("""(((sel, item) => { document.body.classList.add('bars-hidden'); const v = document.querySelector(sel); v.scrollTop = v.scrollHeight; const it = [...v.querySelectorAll(item)].pop(), f = document.querySelector('#mFab');
+            return [Math.round(it.getBoundingClientRect().bottom), Math.round(f.getBoundingClientRect().top)]; })('#ovView', 'canvas, .ov-ph'))"""); await t.page.wait_for_timeout(300)
+        rb = await t.js("""(((sel, item) => { document.body.classList.add('bars-hidden'); const v = document.querySelector(sel); v.scrollTop = v.scrollHeight; const it = [...v.querySelectorAll(item)].pop(), f = document.querySelector('#mFab');
+            return [Math.round(it.getBoundingClientRect().bottom), Math.round(f.getBoundingClientRect().top)]; })('#ovView', 'canvas, .ov-ph'))""")
+        ck('重ね合わせ：下までスクロールすると、最後のページの下端が右下の操作に隠れない（上下の帯を隠したとき）', rb[0] <= rb[1], rb)
+        await t.js("document.body.classList.remove('bars-hidden')")
         ck('並べて表示：通り過ぎた近くのページは残しておく（戻ったときに描き直さない）', r[1], r)
         ck('並べて表示：描いた画素の合計は上限（4800 万画素）以内', r[0] <= 48e6, r[0])
         ck('並べて表示：手放したページは、ページと同じ大きさの仮の枠になる（左右とも）', all(len(x) == 2 and min(x) > 100 for x in r[2]), r[2])
