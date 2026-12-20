@@ -117,6 +117,9 @@ async def main():
         keys = "Object.keys(localStorage).filter(k => /^doccmp:(ann|notes|rot):/.test(k)).length"
         await t.js(seed); await reload(t)
         await t.click('#btnSettings'); await p.click('#modal [data-k="persist"]'); await t.settle(cap=300)
+        # 設定のダイアログが開いている間は settle が答え待ちとみなしてすぐ戻るので、次のダイアログが出るのを待つ
+        try: await t.wait_for("document.querySelector('#modal h3').textContent === '保存済みのデータ'", 10)
+        except TimeoutError: pass
         body = await p.inner_text('#modal .body')
         ck('オフにすると、保存済みのデータを残すか聞く（アプリのダイアログ）', await title() == '保存済みのデータ' and '変更点のコメント 1 件' in body and '注釈 1 件' in body and 'ページの回転 1 件' in body, body[:80])
         await p.click('#modal .foot button:has-text("残す")'); await t.settle(cap=300)

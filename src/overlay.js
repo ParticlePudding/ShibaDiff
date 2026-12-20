@@ -1540,7 +1540,10 @@ const OV = (() => {
       (pl.length !== pr.length && !PageMatch.ready() ? `<br><span style="color:#b42318">ページ数が違います（左 ${pl.length} / 右 ${pr.length}）</span>` : '') + '</div>' +
       `<table class="scan-table"><tr><th>左</th><th>右</th><th>箇所</th><th style="width:45%">変化量</th></tr>` +
       rows.map((r, k) => `<tr data-k="${k}"><td>${pg(r.l)}</td><td>${pg(r.r)}</td><td>${r.kind === 'add' ? '<b style="color:#1a5fb4">追加</b>' : r.kind === 'del' ? '<b style="color:#b42318">削除</b>' : r.regs ? `<b style="color:#b42318">${r.regs}</b>` : '<span class="muted">0</span>'}</td><td>${r.kind === 'pair' ? `<div class="barw"><span class="bt"><span class="bar" style="width:${r.regs ? Math.max(3, r.pct / mx * 100) : 0}%"></span></span>${r.regs ? `<span class="pv">${pctText(r.pct)}</span>` : ''}</div>` : ''}</td></tr>`).join('') + '</table>';
-    const open = tr => { const r = rows[+tr.dataset.k]; st.l = r.l; st.r = r.r; setMode('diff'); };
+    /* 行を押したら、今の表示方法（透かし重ね・点滅など）のまま、その組へ移る。
+       以前は「違いを色分け」に切り替えていたが、見ていた表示方法が変わってしまう（利用者の指摘 2026-12-20） */
+    const goPair = go;
+    const open = tr => { const r = rows[+tr.dataset.k]; st.l = r.l; st.r = r.r; goPair(); };
     $$('tr[data-k]', res).forEach(tr => {
       // 行は Tab で選べ、Enter・Space で開ける
       tr.tabIndex = 0; tr.title = 'このページの組を表示'; tr.onclick = () => open(tr);

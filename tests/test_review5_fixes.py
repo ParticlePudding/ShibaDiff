@@ -196,8 +196,11 @@ async def main():
         await p.click('#ovScan'); await t.wait_for("document.querySelectorAll('#ovScanRes tr[data-k]').length > 0", 60)
         r = await t.js("(() => { const tr = document.querySelector('#ovScanRes tr[data-k]'); return [tr.tabIndex, (tr.querySelector('.pv') || {}).textContent || '', document.querySelector('#busyLive').textContent]; })()")
         ck('一括の結果：行は Tab で選べ、変化量を数値でも示し、読み上げにも伝える', r[0] == 0 and r[1].endswith('%') and '変更ありのページ 1 / 1' in r[2], r)
+        await p.click('#ovModes button[data-mode=blink]'); await t.settle(cap=300)
         await p.focus('#ovScanRes tr[data-k]'); await p.keyboard.press('Enter'); await t.settle(cap=300)
-        ck('一括の結果の行は、Enter で開ける', await t.js("OV.st.mode") == 'diff')
+        r = await t.js("[OV.st.mode, OV.st.l, OV.st.r]")
+        ck('一括の結果の行は、Enter で開ける。表示方法（点滅）は変えない', r == ['blink', 0, 0], r)
+        await p.click('#ovModes button[data-mode=diff]'); await t.settle(cap=300)
 
         # ---- ページ表示：変更箇所の番号札は、文字のない場所に置く ----
         # 変更箇所の枠は画素の比較（重ね合わせ）から作るので、PDF・画像どうしでないと出ない（v1.5.15）。
