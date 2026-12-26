@@ -91,7 +91,7 @@ async def dl(t, sel):
 
 
 async def reload(t):
-    await t.page.reload()
+    await t.page.reload(); await t.page.wait_for_load_state('load')
     await t.page.evaluate("window.showSaveFilePicker = undefined")
     await t.settle(cap=300)
 
@@ -106,6 +106,9 @@ async def main():
         # ---- 比較条件のバッジ：前回の条件を戻した直後（起動時）から出す ----
         await t.js("localStorage.setItem('doccmp:textopts', JSON.stringify({ ws: 'all', ignoreCase: true, blank: false, zen: false, fold: false }))")
         await reload(t)
+        # 遅いマシン（GitHub Actions）では、開き直した直後はまだ条件を戻していないことがあるので、戻るまで待つ
+        try: await t.wait_for("document.querySelector('#oWs').value === 'all' && !document.querySelector('#oBadge').hidden", 15)
+        except TimeoutError: pass
         ck('起動時：戻した比較条件の数をバッジに出す', await p.is_visible('#oBadge') and await p.inner_text('#oBadge') == '2', await p.inner_text('#oBadge'))
         ck('起動時：比較条件そのものも戻っている', await t.js("[document.querySelector('#oWs').value, document.querySelector('#oCase').checked]") == ['all', True])
         await t.js("localStorage.removeItem('doccmp:textopts')"); await reload(t)
