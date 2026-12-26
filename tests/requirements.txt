@@ -1,7 +1,7 @@
 # テスト（tests/）とテスト用データの作成（tools/）に使う Python のパッケージ。
 # GitHub Actions の test.yml もこのファイルで入れる。版は 2026-12 に全テストが通ったもの
 playwright==1.65.2
-pillow==13.0.0.post1
+pillow==13.0.0
 numpy==2.5.3
 openpyxl==3.1.5
 xlsxwriter==3.2.9
